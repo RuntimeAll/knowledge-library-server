@@ -10,6 +10,7 @@ import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.domain.KbSource;
+import com.ruoyi.knowledge.mapper.KbOutlineMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import java.util.List;
 import java.util.Objects;
@@ -31,14 +32,16 @@ public class KbQualityWriteAspect {
     private final KbReviewGate gate;
     private final KbReviewService reviews;
     private final KbReviewMapper mapper;
+    private final KbOutlineMapper outlines;
     private final KbOutlineNodeMapper nodes;
     private final TransactionTemplate transaction;
 
     public KbQualityWriteAspect(KbReviewGate gate, KbReviewService reviews, KbReviewMapper mapper,
-            KbOutlineNodeMapper nodes, PlatformTransactionManager manager) {
+            KbOutlineMapper outlines, KbOutlineNodeMapper nodes, PlatformTransactionManager manager) {
         this.gate = gate;
         this.reviews = reviews;
         this.mapper = mapper;
+        this.outlines = outlines;
         this.nodes = nodes;
         transaction = new TransactionTemplate(manager);
     }
@@ -87,6 +90,11 @@ public class KbQualityWriteAspect {
     }
 
     private String impactScope(String dependency, String method, Object input) {
+        if ("OUTLINE".equals(dependency) && "update".equals(method)
+                && input instanceof KbOutline request && request.getId() != null
+                && KbOutlineVerification.completes(outlines.selectById(request.getId()), request)) {
+            return "OUTLINE_VERIFICATION";
+        }
         if (!"OUTLINE".equals(dependency) || !"updateNode".equals(method)
                 || !(input instanceof KbOutlineNode update) || update.getId() == null) {
             return dependency;
@@ -105,6 +113,7 @@ public class KbQualityWriteAspect {
     }
 
     private List<Long> impact(String kind, Object input) {
+        if ("OUTLINE_VERIFICATION".equals(kind)) { return List.of(); }
         if ("NODE_BINDINGS".equals(kind) && input instanceof KbOutlineNode node) {
             // Even retained links use the chapter row version in approval facts.
             return impacted("NODE", node.getId());

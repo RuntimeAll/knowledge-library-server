@@ -16,6 +16,7 @@ public interface KbOutlineMapper {
     int insert(KbOutline entity);
 
     int update(KbOutline entity);
+    int completeVerification(KbOutline entity);
 
     int updateCoverage(KbOutline entity);
 

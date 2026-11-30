@@ -114,6 +114,29 @@ class KbOutlineCoverageTest {
     }
 
     @Test
+    void completingVerificationWritesOnlyTextbookEvidenceAndStatus() {
+        var stored = branch();
+        stored.setStatus("DRAFT");
+        stored.setEdition(null);
+        when(outlines.lockById(41L)).thenReturn(stored);
+        when(outlines.countNodes(41L)).thenReturn(1L);
+        when(outlines.completeVerification(any())).thenReturn(1);
+        when(outlines.selectById(41L)).thenReturn(stored);
+        when(chapters.selectList(any())).thenReturn(List.of(chapter()));
+
+        var input = branch();
+        input.setCatalogSource("电子课本网新版目录");
+        input.setEdition("2025版");
+        service.update(input);
+
+        verify(outlines).completeVerification(input);
+        verify(outlines, never()).update(any());
+        verify(outlines, never()).countCatalogReferences(any());
+        verify(chapters, never()).update(any());
+        verify(points, never()).insertOutline(any(), any());
+    }
+
+    @Test
     void appendingAChapterInvalidatesPriorCompleteClaim() {
         var stored = branch();
         stored.setCoverageStatus("COMPLETE");

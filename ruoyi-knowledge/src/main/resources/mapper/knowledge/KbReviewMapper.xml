@@ -11,7 +11,7 @@
       SELECT 'KP' kind,CAST(k.id AS CHAR) identity,CAST(JSON_ARRAY(k.row_version,k.subject) AS CHAR) stamp
       FROM kb_question_kp qk JOIN kb_kp k ON k.id=qk.kp_id WHERE qk.question_id=#{questionId}
       UNION
-      SELECT 'OUTLINE',CAST(o.id AS CHAR),CAST(JSON_ARRAY(o.row_version,o.status,o.subject,o.catalog_kind) AS CHAR)
+      SELECT 'OUTLINE',CAST(o.id AS CHAR),CAST(COALESCE(o.review_stamp,JSON_ARRAY(o.row_version,o.status,o.subject,o.catalog_kind)) AS CHAR)
       FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=#{questionId}
       UNION
       SELECT 'NODE',CONCAT(nk.kp_id,':',n.id),CAST(JSON_ARRAY(n.row_version,n.outline_id) AS CHAR)
@@ -106,7 +106,7 @@
       )) f WHERE NOT ((f.kind='CONTENT' AND f.identity=CAST(kb_question.id AS CHAR) AND f.stamp=SHA2(CAST(JSON_ARRAY(kb_question.title,kb_question.stem_html,kb_question.answer_html,kb_question.analysis_html,kb_question.stem_hash,kb_question.subject,kb_question.question_type,kb_question.content_kind,kb_question.difficulty,kb_question.creation_kind,kb_question.source_note,kb_question.layout_mode,kb_question.unit_kind,kb_question.pagination_mode,kb_question.layout_note,kb_question.item_count,kb_question.has_image) AS CHAR),256))
  OR (f.kind='EVIDENCE_ASSET' AND EXISTS(SELECT 1 FROM kb_question_source qs JOIN kb_asset a ON a.asset_id=qs.evidence_asset_id WHERE qs.question_id=kb_question.id AND CAST(a.asset_id AS CHAR)=f.identity AND CAST(JSON_ARRAY(a.status,a.sha256,a.file_size) AS CHAR)=f.stamp))
  OR (f.kind='KP' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp k ON k.id=qk.kp_id WHERE qk.question_id=kb_question.id AND CAST(k.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(k.row_version,k.subject) AS CHAR)=f.stamp))
- OR (f.kind='OUTLINE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=kb_question.id AND CAST(o.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(o.row_version,o.status,o.subject,o.catalog_kind) AS CHAR)=f.stamp))
+ OR (f.kind='OUTLINE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=kb_question.id AND CAST(o.id AS CHAR)=f.identity AND CAST(COALESCE(o.review_stamp,JSON_ARRAY(o.row_version,o.status,o.subject,o.catalog_kind)) AS CHAR)=f.stamp))
  OR (f.kind='NODE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id JOIN kb_outline_node n ON n.id=nk.node_id WHERE qk.question_id=kb_question.id AND CONCAT(nk.kp_id,':',n.id)=f.identity AND CAST(JSON_ARRAY(n.row_version,n.outline_id) AS CHAR)=f.stamp))
  OR (f.kind='SOURCE' AND EXISTS(SELECT 1 FROM kb_question_source qs JOIN kb_source s ON s.id=qs.source_id WHERE qs.question_id=kb_question.id AND CAST(s.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(s.row_version,s.source_kind) AS CHAR)=f.stamp))
  OR (f.kind='OCCURRENCE' AND EXISTS(SELECT 1 FROM kb_question_source qs WHERE qs.question_id=kb_question.id AND CAST(qs.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(qs.row_version,qs.source_id,qs.match_status,qs.matched_stem_hash) AS CHAR)=f.stamp))

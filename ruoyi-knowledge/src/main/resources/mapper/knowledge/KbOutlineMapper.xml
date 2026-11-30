@@ -83,7 +83,14 @@
           <if test="id != null">AND id != #{id}</if>
     </select>
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">INSERT INTO kb_outline (title,description,catalog_kind,subject,textbook_version,grade,term,edition,catalog_source,status,row_version,create_by,create_time,update_by,update_time,remark) VALUES (#{title},#{description},#{catalogKind},#{subject},#{textbookVersion},#{grade},#{term},#{edition},#{catalogSource},#{status},0,#{createBy},NOW(),#{createBy},NOW(),#{remark})</insert>
-    <update id="update">UPDATE kb_outline SET title=#{title},description=#{description},catalog_kind=#{catalogKind},subject=#{subject},textbook_version=#{textbookVersion},grade=#{grade},term=#{term},edition=#{edition},catalog_source=#{catalogSource},status=#{status},coverage_status=#{coverageStatus},coverage_note=#{coverageNote},coverage_version=#{coverageVersion},row_version=row_version+1,update_by=#{updateBy},update_time=NOW(),remark=#{remark} WHERE id=#{id} AND row_version=#{rowVersion}</update>
+    <update id="update">UPDATE kb_outline SET review_stamp=NULL,title=#{title},description=#{description},catalog_kind=#{catalogKind},subject=#{subject},textbook_version=#{textbookVersion},grade=#{grade},term=#{term},edition=#{edition},catalog_source=#{catalogSource},status=#{status},coverage_status=#{coverageStatus},coverage_note=#{coverageNote},coverage_version=#{coverageVersion},row_version=row_version+1,update_by=#{updateBy},update_time=NOW(),remark=#{remark} WHERE id=#{id} AND row_version=#{rowVersion}</update>
+    <update id="completeVerification">
+        UPDATE kb_outline
+        SET review_stamp=COALESCE(review_stamp,JSON_ARRAY(row_version,status,subject,catalog_kind)),
+            edition=#{edition},catalog_source=#{catalogSource},status=#{status},row_version=row_version+1,
+            update_by=#{updateBy},update_time=NOW()
+        WHERE id=#{id} AND row_version=#{rowVersion}
+    </update>
     <update id="updateCoverage">
         UPDATE kb_outline
         SET coverage_status=#{coverageStatus},coverage_note=#{coverageNote},coverage_version=coverage_version+1,

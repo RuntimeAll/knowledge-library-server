@@ -1,6 +1,7 @@
 package com.ruoyi.knowledge.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -12,7 +13,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
+import com.ruoyi.knowledge.mapper.KbOutlineMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import com.ruoyi.knowledge.mapper.KbReviewMapper;
 import com.ruoyi.knowledge.service.impl.KbOutlineServiceImpl;
@@ -28,11 +31,12 @@ class KbQualityWriteAspectTest {
     private static final long OUTLINE = 1L;
     private static final long NODE = 2L;
 
+    private final KbOutlineMapper outlines = mock(KbOutlineMapper.class);
     private final KbOutlineNodeMapper nodes = mock(KbOutlineNodeMapper.class);
     private final KbReviewMapper reviews = mock(KbReviewMapper.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final KbQualityWriteAspect aspect = new KbQualityWriteAspect(new KbReviewGate(),
-            mock(KbReviewService.class), reviews, nodes, transactions);
+            mock(KbReviewService.class), reviews, outlines, nodes, transactions);
 
     @BeforeEach
     void setupTransaction() {
@@ -72,6 +76,64 @@ class KbQualityWriteAspectTest {
         assertEquals(List.of("21", "31"), update(request).getAffectedQuestionIds());
         verify(reviews).draft(eq(List.of(21L, 31L)), anyString());
         verify(reviews, never()).impacted(eq("NODE"), anyLong(), anyInt());
+    }
+
+    @Test
+    void verifiedEditionMetadataDoesNotLoadOrDraftDependentQuestions() throws Throwable {
+        KbOutline current = textbook("DRAFT", null);
+        KbOutline request = textbook("CONFIRMED", "2025版");
+        request.setCatalogSource("新版教材目录");
+        when(outlines.selectById(OUTLINE)).thenReturn(current);
+
+        assertEquals(List.of(), updateOutline(request).getAffectedQuestionIds());
+        verify(reviews, never()).impacted(anyString(), anyLong(), anyInt());
+        verify(reviews, never()).draft(anyList(), anyString());
+    }
+
+    @Test
+    void changingAnEstablishedEditionStillInvalidatesDependentApprovals() throws Throwable {
+        when(outlines.selectById(OUTLINE)).thenReturn(textbook("DRAFT", "2024版"));
+        when(reviews.impacted(eq("OUTLINE"), eq(OUTLINE), anyInt())).thenReturn(List.of(21L));
+
+        assertEquals(List.of("21"), updateOutline(textbook("CONFIRMED", "2025版")).getAffectedQuestionIds());
+        verify(reviews).draft(eq(List.of(21L)), anyString());
+    }
+
+    @Test
+    void staleUpdatesAndScopeChangesAreNotVerificationOnly() {
+        KbOutline current = textbook("DRAFT", null);
+        KbOutline request = textbook("CONFIRMED", "2025版");
+        request.setGrade("G8");
+        assertFalse(KbOutlineVerification.completes(current, request));
+        request.setGrade("G7");
+        request.setRowVersion(1L);
+        assertFalse(KbOutlineVerification.completes(current, request));
+    }
+
+    private KbOutline updateOutline(KbOutline outline) throws Throwable {
+        KbQualityWrite qualityWrite = KbOutlineServiceImpl.class
+                .getMethod("update", KbOutline.class).getAnnotation(KbQualityWrite.class);
+        ProceedingJoinPoint invocation = mock(ProceedingJoinPoint.class);
+        Signature signature = mock(Signature.class);
+        when(signature.getName()).thenReturn("update");
+        when(invocation.getSignature()).thenReturn(signature);
+        when(invocation.getArgs()).thenReturn(new Object[]{outline});
+        when(invocation.proceed()).thenReturn(outline);
+        return (KbOutline) aspect.write(invocation, qualityWrite);
+    }
+
+    private static KbOutline textbook(String status, String edition) {
+        KbOutline result = new KbOutline();
+        result.setId(OUTLINE);
+        result.setRowVersion(2L);
+        result.setCatalogKind("TEXTBOOK");
+        result.setTextbookVersion("ZHEJIAO");
+        result.setSubject("MATH");
+        result.setGrade("G7");
+        result.setTerm("SECOND");
+        result.setStatus(status);
+        result.setEdition(edition);
+        return result;
     }
 
     private KbOutlineNode update(KbOutlineNode node) throws Throwable {

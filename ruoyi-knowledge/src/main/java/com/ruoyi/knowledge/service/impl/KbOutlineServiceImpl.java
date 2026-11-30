@@ -14,6 +14,7 @@ import com.ruoyi.knowledge.domain.dto.KbOutlineCoverageUpdate;
 import com.ruoyi.knowledge.dto.KbOutlineNodeKp;
 import com.ruoyi.knowledge.mapper.KbKpMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineMapper;
+import com.ruoyi.knowledge.review.KbOutlineVerification;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import com.ruoyi.knowledge.service.IKbOutlineService;
 
@@ -95,6 +96,11 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
         KbOutline current = found(mapper.lockById(data.getId()));
         version(data.getRowVersion(), current.getRowVersion());
         data.setTextbookVersion(TextbookOptions.normalizeVersion(data.getTextbookVersion()));
+        if (KbOutlineVerification.completes(current, data)) {
+            validate(data);
+            changed(mapper.completeVerification(data));
+            return get(data.getId());
+        }
         if (catalogIdentityChanged(current, data))
             unreferenced(mapper.countCatalogReferences(data.getId()), "教材已被来源或成品引用，不能改变教材身份");
         if ((points.countOutlinePoints(data.getId()) > 0 || mapper.countNodes(data.getId()) > 0)
