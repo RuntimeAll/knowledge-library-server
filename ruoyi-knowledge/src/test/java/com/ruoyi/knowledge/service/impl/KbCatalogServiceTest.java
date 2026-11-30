@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.*;
@@ -90,6 +91,15 @@ class KbCatalogServiceTest {
         n.setOutlineId(outlineId);
         n.setParentId(parent);
         return n;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"WORKBOOK,WORKSHEET", "QUESTION_COLLECTION,WORKSHEET", "UNKNOWN,OTHER", "HANDOUT,OTHER", "LESSON_PLAN,TEACHING_PLAN", "ANSWER_EXPLANATION,OTHER", "SPECIAL_PRACTICE,SPECIAL_PRACTICE"})
+    void productClassificationAliasesNormalizeWithoutChangingTheSourceVocabulary(String submitted, String expected) {
+        KbProduct input = new KbProduct(); input.setAssetId(9L);
+        KbCatalogProfile profile = source().getProfile(); profile.setResourceType(submitted); input.setProfile(profile);
+        service.prepareProduct(input, null); assertEquals(expected, input.getProfile().getResourceType());
+        KbSource original = source(); assertEquals("HANDOUT", original.getProfile().getResourceType());
     }
 
     @Test

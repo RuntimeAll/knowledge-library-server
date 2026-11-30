@@ -105,7 +105,7 @@ class PublicationTopicsTest {
         String legacyDependency = PublicationSupport.digest("[" + LEGACY_INPUT + ",[],[],[],[]]");
         var frozen = new CheckResult(); frozen.status = "PASSED"; frozen.dependencyHash = legacyDependency;
         var sale = f.mapper.getOperation(1L, 3L); sale.snapshotJson = support.encode(new Snapshot(support.decode(LEGACY_INPUT, Input.class), frozen));
-        when(f.checks.evaluate(eq(f.row), eq(sale))).thenAnswer(invocation -> {
+        when(f.checks.evaluate(eq(f.row), eq(sale), any(Snapshot.class), nullable(Input.class))).thenAnswer(invocation -> {
             CheckResult result = new CheckResult(); result.status = "PASSED";
             result.dependencyHash = support.hash(List.of(current, List.of(), List.of(), List.of(), List.of())); return result;
         });

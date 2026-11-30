@@ -2,6 +2,7 @@ package com.ruoyi.knowledge.service;
 
 import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
+import com.ruoyi.knowledge.domain.dto.KbOutlineCoverageUpdate;
 
 import java.util.List;
 
@@ -15,6 +16,8 @@ public interface IKbOutlineService {
     KbOutline create(KbOutline data);
 
     KbOutline update(KbOutline data);
+
+    KbOutline updateCoverage(KbOutlineCoverageUpdate data, String actor);
 
     void delete(Long[] ids);
 

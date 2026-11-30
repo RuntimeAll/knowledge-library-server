@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @Order(-10)
-@RestControllerAdvice(assignableTypes = {PublicationController.class, PublicationPublicController.class})
+@RestControllerAdvice(assignableTypes = {PublicationController.class, PublicationPublicController.class,
+        PublicationMaterialLinkController.class, PublicationMaterialPublicController.class})
 public class PublicationErrorHandler {
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentNotValidException.class, BindException.class})
     public AjaxResult invalidRequest(Exception error, HttpServletRequest request, HttpServletResponse response) {

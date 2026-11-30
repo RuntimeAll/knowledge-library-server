@@ -10,6 +10,7 @@ public class KbTemplateOrganization {
     private Boolean sectionPageBreak;
     private Boolean dayPageBreak;
     private Boolean answerOnlyContinuous;
+    private Boolean repeatHeadingPerSection;
     private String numbering;
 
     public Boolean getSectionPageBreak() {
@@ -34,6 +35,14 @@ public class KbTemplateOrganization {
 
     public void setAnswerOnlyContinuous(Boolean value) {
         answerOnlyContinuous = value;
+    }
+
+    public Boolean getRepeatHeadingPerSection() {
+        return repeatHeadingPerSection;
+    }
+
+    public void setRepeatHeadingPerSection(Boolean value) {
+        repeatHeadingPerSection = value;
     }
 
     public String getNumbering() {

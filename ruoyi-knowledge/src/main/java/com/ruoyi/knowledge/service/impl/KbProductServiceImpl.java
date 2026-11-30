@@ -33,19 +33,22 @@ public class KbProductServiceImpl implements IKbProductService {
     private final IKbMaterialService materialService;
     private final IKbCatalogService catalog;
     private final com.ruoyi.knowledge.review.KbReviewService reviews;
+    private final com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar library;
 
     public KbProductServiceImpl(
             KbProductMapper mapper,
             KbMaterialMapper materials,
             IKbAssetService assets,
             IKbMaterialService materialService,
-            IKbCatalogService catalog, com.ruoyi.knowledge.review.KbReviewService reviews) {
+            IKbCatalogService catalog, com.ruoyi.knowledge.review.KbReviewService reviews,
+            com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar library) {
         this.mapper = mapper;
         this.materials = materials;
         this.assets = assets;
         this.materialService = materialService;
         this.catalog = catalog;
         this.reviews = reviews;
+        this.library = library;
     }
 
     public void prepareQuery(KbCatalogQuery query) {
@@ -102,6 +105,19 @@ public class KbProductServiceImpl implements IKbProductService {
     @com.ruoyi.knowledge.review.KbQualityWrite
     @Transactional
     public KbProduct create(KbProduct data) {
+        return create(data, true);
+    }
+
+    @com.ruoyi.knowledge.review.KbQualityWrite
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public KbProduct createForComposition(KbProduct data) {
+        if (data.getPrimaryProductId() != null) {
+            throw new ServiceException("完整配套登记不能自动建立单件关联", 400);
+        }
+        return create(data, false);
+    }
+
+    private KbProduct create(KbProduct data, boolean registerStandalone) {
         if (data.getRenderJobId() != null || data.getRenderOutputKey() != null)
             throw new ServiceException("生成依据只允许由后台任务归档", 403);
         data.setTitle(text(data.getTitle(), "成品标题", 300));
@@ -169,7 +185,15 @@ public class KbProductServiceImpl implements IKbProductService {
         mapper.insert(data);
         if (data.getRootProductId() == null) mapper.initializeRoot(data.getId());
         catalog.persist("PRODUCT", data.getId(), data, data.getCreateBy(), true);
-        return get(data.getId());
+        KbProduct created = get(data.getId());
+        if (registerStandalone) {
+            if (data.getPrimaryProductId() != null) {
+                library.registerAttached(created, data.getPrimaryProductId());
+            } else {
+                library.registerLocal(created);
+            }
+        }
+        return created;
     }
 
     private String productSnapshot(KbProduct data, KbMaterial material) {
@@ -214,6 +238,7 @@ public class KbProductServiceImpl implements IKbProductService {
         data.setVersionNo(old.getVersionNo());
         data.setSnapshotJson(old.getSnapshotJson());
         catalog.prepareProduct(data, old);
+        library.assertMetadataChange(old, data);
         if (old.getRenderOutputKey() != null
                 && !old.getRenderOutputKey().equals(audienceRole(data)))
             throw new ServiceException("生成成品的使用角色由冻结输出确定，不能修改", 409);
@@ -221,7 +246,7 @@ public class KbProductServiceImpl implements IKbProductService {
                 && (audienceRole(old) != null
                         || old.getPreviousProductId() != null
                         || mapper.countNewerVersions(old.getId()) != 0))
-            throw new ServiceException("成品使用角色已固定，请作为独立成品登记", 409);
+            throw new ServiceException("文件内容类型已固定，请通过主成品配套登记调整归属", 409);
         validate(data);
         changed(mapper.update(data));
         catalog.persist("PRODUCT", data.getId(), data, data.getUpdateBy(), false);
@@ -233,6 +258,7 @@ public class KbProductServiceImpl implements IKbProductService {
     public void delete(Long[] values) {
         for (Long id : values) {
             found(mapper.lockById(id));
+            library.assertFileNotReferenced(id);
             unreferenced(mapper.countNewerVersions(id), "该成品还有后续版本引用，请从最新版本处理");
             catalog.delete("PRODUCT", id);
             mapper.deleteById(id);

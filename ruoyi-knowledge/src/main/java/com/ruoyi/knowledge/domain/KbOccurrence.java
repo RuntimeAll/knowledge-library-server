@@ -20,6 +20,24 @@ public class KbOccurrence extends BaseEntity implements com.ruoyi.knowledge.revi
     private Integer pageFrom;
     private Integer pageTo;
     private BigDecimal score;
+    private String v2PartScoresJson;
+    private boolean intakeV2;
+
+    public record PartScore(String partKey, BigDecimal score) {}
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getV2PartScoresJson() { return v2PartScoresJson; }
+    public void setV2PartScoresJson(String json) { this.v2PartScoresJson = json; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isIntakeV2() { return intakeV2; }
+    public void setIntakeV2(boolean value) { this.intakeV2 = value; }
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public java.util.List<PartScore> getV2PartScores() {
+        return v2PartScoresJson == null ? null : com.alibaba.fastjson2.JSON.parseArray(v2PartScoresJson, PartScore.class);
+    }
     private String matchStatus;
     private String matchedStemHash;
     private Long evidenceAssetId;

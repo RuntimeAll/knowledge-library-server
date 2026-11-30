@@ -16,6 +16,14 @@ public class KbProduct extends com.ruoyi.knowledge.catalog.KbCatalogDocument {
     private String renderOutputKey;
     /** Request-only optimistic guard; never a persisted column. */
     private Long expectedMaterialRowVersion;
+    /** Input-only parent main file when archiving an attached answer. */
+    private Long primaryProductId;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
+    public Long getPrimaryProductId() { return primaryProductId; }
+
+    public void setPrimaryProductId(Long value) { primaryProductId = value; }
 
     public Long getExpectedMaterialRowVersion() {
         return expectedMaterialRowVersion;

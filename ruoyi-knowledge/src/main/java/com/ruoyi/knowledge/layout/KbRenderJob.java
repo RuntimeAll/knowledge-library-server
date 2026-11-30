@@ -25,6 +25,11 @@ public class KbRenderJob extends com.ruoyi.common.core.domain.BaseEntity {
     private String errorCode;
     private String errorMessage;
     private KbRenderRequest configSnapshot;
+    private KbRenderV2Snapshot productV2;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public KbRenderV2Snapshot getProductV2() { return productV2; }
+    public void setProductV2(KbRenderV2Snapshot value) { productV2 = value; }
     private KbExperienceVersion templateSnapshot;
     private List<KbRenderItem> items;
     private List<KbLayoutAsset> assets;

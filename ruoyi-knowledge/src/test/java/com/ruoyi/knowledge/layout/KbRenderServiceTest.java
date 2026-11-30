@@ -132,6 +132,16 @@ class KbRenderServiceTest {
     }
 
     @Test
+    void sourceTemplateCannotEnterNativePrintValidationOrSubmit() {
+        var source = KbSourceTemplateTest.sourceTemplate();
+        when(templates.usableVersion(1L)).thenReturn(source);
+        assertEquals(400, assertThrows(ServiceException.class, () -> service.validate(request())).getCode());
+        assertEquals(400, assertThrows(ServiceException.class, () -> service.submit(request())).getCode());
+        verify(mapper, never()).insertJob(any());
+        verifyNoInteractions(questions, questionMapper, catalog, sources, assets);
+    }
+
+    @Test
     void exactKeyLookupUsesActualActorAndDoesNotRevalidateOrWriteFrozenJob() {
         var query = new KbRenderJob();query.setIdempotencyKey("test:key");query.setActorUserId(999L);
         var found = new KbRenderJob();found.setId(88L);found.setIdempotencyKey("test:key");found.setRequestHash("a".repeat(64));
@@ -141,6 +151,19 @@ class KbRenderServiceTest {
         verify(mapper).jobs(query);
         verifyNoMoreInteractions(mapper);
         verifyNoInteractions(questions,questionMapper,templates,catalog,sources,assets);
+    }
+
+    @Test
+    void renderVersionLookupKeepsLoggedInActorScope() {
+        var query = new KbRenderJob();
+        query.setTemplateVersionId(300L);
+        query.setActorUserId(99L);
+        query.setStatus("SUCCEEDED");
+        service.list(query);
+        assertEquals(42L, query.getActorUserId());
+        assertEquals(300L, query.getTemplateVersionId());
+        verify(mapper).jobs(query);
+        verifyNoMoreInteractions(mapper);
     }
 
     @Test
@@ -222,6 +245,68 @@ class KbRenderServiceTest {
                 .getJSONObject("template").getJSONObject("definition");
         assertTrue(definition.getJSONObject("organization").getBoolean("answerOnlyContinuous"));
         assertEquals("MATCH_NUMBERED", definition.getJSONObject("content").getString("subquestionLayout"));
+    }
+
+    @Test
+    void firstSubmitFreezesDefaultPageNumberStyleWithoutChangingOriginalRequestOrTemplate() {
+        var r = request();
+        var rawHash = KbLayoutProtocol.hash(r);
+        var template = templates.usableVersion(1L);
+        var templateHash = KbLayoutProtocol.hash(template);
+        assertEquals(KbPageNumberStyle.CORN_FRAME, service.validate(r).getNormalizedRequest().getPageNumberStyle());
+        assertNull(r.getPageNumberStyle());
+
+        var job = service.submit(r);
+        assertEquals(rawHash, job.getRequestHash());
+        assertEquals(templateHash, KbLayoutProtocol.hash(template));
+        assertEquals("CORN_FRAME", renderConfig(job).getString("pageNumberStyle"));
+        assertNull(r.getPageNumberStyle());
+        when(mapper.ownKey(42L, "test:key")).thenReturn(saved);
+        assertEquals(job.getId(), service.submit(r).getId());
+        r.setPageNumberStyle(KbPageNumberStyle.NONE);
+        assertEquals(409, assertThrows(ServiceException.class, () -> service.submit(r)).getCode());
+    }
+
+    @Test
+    void explicitPageNumberOverridesAreFrozenAndLegacySnapshotStaysUnspecified() {
+        for (var style : List.of(KbPageNumberStyle.PLAIN, KbPageNumberStyle.NONE)) {
+            var r = request();
+            r.setPageNumberStyle(style);
+            var job = service.submit(r);
+            assertEquals(style.name(), renderConfig(job).getString("pageNumberStyle"));
+        }
+
+        var job = saved;
+        var oldConfig = JSON.parseObject(job.getConfigSnapshotJson());
+        oldConfig.getJSONObject("request").remove("pageNumberStyle");
+        job.setConfigSnapshotJson(KbLayoutProtocol.json(oldConfig));
+        when(mapper.ownKey(42L, "test:key")).thenReturn(job);
+        var original = request();
+        job.setRequestHash(KbLayoutProtocol.hash(original));
+        var same = service.submit(original);
+        assertFalse(renderConfig(same).containsKey("pageNumberStyle"));
+    }
+
+    @Test
+    void pageNumberStyleAcceptsOnlyNamedModesAtTheHttpBoundary() {
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        assertNull(json.readValue("{}", KbRenderRequest.class).getPageNumberStyle());
+        for (var style : KbPageNumberStyle.values()) {
+            assertEquals(style, json.readValue("{\"pageNumberStyle\":\"" + style.name() + "\"}",
+                    KbRenderRequest.class).getPageNumberStyle());
+        }
+        for (String bad : List.of("\"UNKNOWN\"", "1", "\"plain\"")) {
+            assertThrows(tools.jackson.core.JacksonException.class,
+                    () -> json.readValue("{\"pageNumberStyle\":" + bad + "}", KbRenderRequest.class));
+        }
+    }
+
+    private JSONObject renderConfig(KbRenderJob job) {
+        service.hydrate(job);
+        var input = new KbRendererInput(
+                "kb-render-input/v1", job.getId().toString(), job.getTemplateSnapshot(),
+                job.getConfigSnapshot(), job.getItems(), job.getAssets());
+        return JSON.parseObject(KbLayoutProtocol.json(input)).getJSONObject("config");
     }
 
     @Test

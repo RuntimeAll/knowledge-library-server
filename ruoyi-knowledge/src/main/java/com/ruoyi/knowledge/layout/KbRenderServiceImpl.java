@@ -101,7 +101,23 @@ public class KbRenderServiceImpl implements IKbRenderService {
         Long actor = SecurityUtils.getUserId();
         var prior = mapper.ownKey(actor, key);
         if (prior != null) return repeat(prior, hash);
-        var p = prepare(request);
+        return enqueue(prepare(request), actor, key, hash, null);
+    }
+
+    @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "NONE")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public KbRenderJob submitV2(KbProductV2Preflight preflight, KbProductV2Preflight.Request request, String testRunId) {
+        String key = text(request.idempotencyKey(), "幂等键", 128);
+        String hash = KbLayoutProtocol.hash(List.of("kb-product/v2", request, Objects.toString(testRunId, "")));
+        Long actor = SecurityUtils.getUserId();
+        var prior = mapper.ownKey(actor, key);
+        if (prior != null) return repeat(prior, hash);
+        var nativePlan = preflight.prepare(request, true);
+        var projected = KbRenderV2Bridge.renderRequest(request, nativePlan, key, testRunId);
+        return enqueue(prepare(projected, nativePlan.version()), actor, key, hash, nativePlan.snapshot());
+    }
+
+    private KbRenderJob enqueue(Prepared p, Long actor, String key, String hash, KbRenderV2Snapshot productV2) {
         var job = new KbRenderJob();
         job.setTemplateVersionId(p.template.getId());
         job.setActorUserId(actor);
@@ -113,12 +129,13 @@ public class KbRenderServiceImpl implements IKbRenderService {
         var frozen = new KbRenderFrozenConfig();
         frozen.setRequest(p.request);
         frozen.setProductCatalog(p.product);
+        frozen.setProductV2(productV2);
         job.setConfigSnapshotJson(KbLayoutProtocol.json(frozen));
         job.setTemplateSnapshotJson(KbLayoutProtocol.json(p.template));
         try {
             mapper.insertJob(job);
         } catch (DuplicateKeyException e) {
-            prior = mapper.lockOwnKey(actor, key);
+            var prior = mapper.lockOwnKey(actor, key);
             if (prior == null) throw e;
             return repeat(prior, hash);
         }
@@ -139,18 +156,31 @@ public class KbRenderServiceImpl implements IKbRenderService {
     }
 
     private Prepared prepare(KbRenderRequest original) {
+        return prepare(original, null);
+    }
+
+    private Prepared prepare(KbRenderRequest original, KbExperienceVersion nativeTemplate) {
         KbRenderRequest r =
                 JSON.parseObject(KbLayoutProtocol.json(original), KbRenderRequest.class);
         if (r.getTemplateVersionId() == null)
             throw new ServiceException("缺少templateVersionId", 400);
-        found(mapper.lockVersion(r.getTemplateVersionId()));
-        var template = experiences.usableVersion(r.getTemplateVersionId());
-        r.setParameters(KbLayoutProtocol.parameters(template, r.getParameters(), true));
+        var template = nativeTemplate;
+        if (template == null) {
+            found(mapper.lockVersion(r.getTemplateVersionId()));
+            template = experiences.usableVersion(r.getTemplateVersionId());
+            if (!"kb-layout-template/v1".equals(template.getSchemaVersion())) {
+                throw new ServiceException("打印生成只支持kb-layout-template/v1；源模板仅供取用", 400);
+            }
+            r.setParameters(KbLayoutProtocol.parameters(template, r.getParameters(), true));
+        }
+        if (r.getPageNumberStyle() == null) {
+            r.setPageNumberStyle(KbPageNumberStyle.CORN_FRAME);
+        }
         if (r.getParameters().getString("title") == null
                 || r.getParameters().getString("title").isBlank())
             throw new ServiceException("缺少成品标题title", 400);
         text(r.getParameters().getString("title"), "成品标题", 260);
-        assets.validateTestRunId(r.getTestRunId());
+        r.setTestRunId(assets.validateTestRunId(r.getTestRunId()));
         if (KbLayoutProtocol.list(r.getOutputRoles()).isEmpty()
                 || r.getOutputRoles().size() > 3
                 || new HashSet<>(r.getOutputRoles()).size() != r.getOutputRoles().size())
@@ -172,10 +202,12 @@ public class KbRenderServiceImpl implements IKbRenderService {
         if (KbLayoutProtocol.list(r.getOutlineScopes()).isEmpty())
             throw new ServiceException("生成成品必须声明教材范围", 400);
         KbMaterial material = null;
-        if (r.getMaterialId() != null) {
+        if (r.getMaterialId() != null && nativeTemplate == null) {
             if (!KbLayoutProtocol.list(r.getSections()).isEmpty())
-                throw new ServiceException("专项题单与sections只能选一种", 400);
+                throw new ServiceException("历史题单与sections只能选一种", 400);
             var locked = found(materials.lockById(r.getMaterialId()));
+            if (locked.getV2StructureJson() != null)
+                throw new ServiceException("VERSIONED_COMPOSITION_REQUIRED｜版本化组合不可按旧题单生成", 409);
             version(r.getMaterialRowVersion(), locked.getRowVersion());
             material = materialService.get(r.getMaterialId());
             if (!Boolean.TRUE.equals(material.getSelectionValid()))
@@ -192,7 +224,7 @@ public class KbRenderServiceImpl implements IKbRenderService {
             }
             section.setQuestionRefs(refs);
             r.setSections(List.of(section));
-        } else if (r.getMaterialRowVersion() != null)
+        } else if (r.getMaterialRowVersion() != null && nativeTemplate == null)
             throw new ServiceException("materialRowVersion须与materialId一起提交", 400);
         Set<String> sections = new HashSet<>();
         List<KbProductQuestionRef> refs = new ArrayList<>();
@@ -265,7 +297,7 @@ public class KbRenderServiceImpl implements IKbRenderService {
         profile.setOriginKind("AUTHORED");
         profile.setAudienceRole(r.getOutputRoles().get(0));
         profile.setProvenanceStatus("TRACEABLE");
-        profile.setDescription("由已发布排版经验装配的知识库成品");
+        profile.setDescription("由已发布资料模板装配的知识库成品");
         product.setProfile(profile);
         product.setOutlineScopes(r.getOutlineScopes());
         product.setDeclaredKpIds(new ArrayList<>(kpIds));
@@ -396,6 +428,7 @@ public class KbRenderServiceImpl implements IKbRenderService {
     public KbRenderJob hydrate(KbRenderJob job) {
         var f = JSON.parseObject(job.getConfigSnapshotJson(), KbRenderFrozenConfig.class);
         job.setConfigSnapshot(f.getRequest());
+        job.setProductV2(f.getProductV2());
         job.setTemplateSnapshot(
                 JSON.parseObject(job.getTemplateSnapshotJson(), KbExperienceVersion.class));
         var items = mapper.items(job.getId());

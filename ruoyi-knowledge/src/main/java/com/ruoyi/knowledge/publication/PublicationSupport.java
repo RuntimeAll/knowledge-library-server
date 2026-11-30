@@ -39,6 +39,10 @@ public class PublicationSupport {
     public void enabled() {
         if (!properties.isEnabled()) { throw fail(503, "DEPENDENCY_UNAVAILABLE", "发布台尚未启用"); }
     }
+    public boolean distributionEnabled() { return properties.isDistributionEnabled(); }
+    public void requireDistribution() {
+        if (!distributionEnabled()) { throw fail(503, "DEPENDENCY_UNAVAILABLE", "当前环境未启用发售与取用"); }
+    }
     public void permission(String action) {
         enabled();
         if (!SecurityUtils.hasPermi("knowledge:publication:" + action)) {
@@ -86,9 +90,10 @@ public class PublicationSupport {
     public boolean productDownloadsEnabled() { return properties.isProductDownloadsEnabled(); }
     public String deliveryMode() { return properties.getDeliveryMode().name(); }
     public String publicUrl(String code) {
-        if (properties.getDeliveryMode() != PublicationProperties.DeliveryMode.PUBLIC_PAGE) { return null; }
+        if (!distributionEnabled() || properties.getDeliveryMode() != PublicationProperties.DeliveryMode.PUBLIC_PAGE) { return null; }
         return publicOrigin() + "/p/" + code;
     }
+    String publicMaterialUrl(String path) { return publicOrigin() + path; }
     private String publicOrigin() {
         try {
             String base = properties.getPublicBaseUrl();

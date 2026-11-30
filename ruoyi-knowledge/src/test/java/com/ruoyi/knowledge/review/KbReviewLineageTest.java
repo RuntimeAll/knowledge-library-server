@@ -10,16 +10,19 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.alibaba.fastjson2.JSON;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /** Corrupt/legacy immutable evidence is checked without any database read before paging. */
@@ -28,6 +31,27 @@ class KbReviewLineageTest {
         var graph = graph(4,false,false);
         assertTrue(graph.lineage.evidenceValid(graph.approvals.get("approve-1")));
         verifyNoInteractions(graph.mapper,graph.questions);
+    }
+
+    @Test void projectionIndexesBindingsOnceOnlyWhenAnApprovalHasFrozenAncestry() {
+        var graph = graph(4, false, false);
+        var indexed = new AtomicInteger();
+        when(graph.ledger.bindings()).thenReturn(new AbstractList<>() {
+            @Override public ReviewModels.ImportBinding get(int index) {
+                indexed.incrementAndGet();
+                return graph.bindings.get(index);
+            }
+
+            @Override public int size() { return graph.bindings.size(); }
+        });
+        var validate = graph.lineage.projectionEvidenceValidator(List.copyOf(graph.approvals.values()));
+        assertTrue(validate.test(graph.approvals.get("approve-4")));
+        assertEquals(0, indexed.get());
+        assertTrue(validate.test(graph.approvals.get("approve-1")));
+        assertTrue(validate.test(graph.approvals.get("approve-2")));
+        assertEquals(graph.bindings.size(), indexed.get());
+        verify(graph.ledger).bindings();
+        verifyNoInteractions(graph.mapper, graph.questions);
     }
 
     @Test void cycleInFrozenApprovalGraphFailsClosedWithoutRecursingForever() {
@@ -135,10 +159,10 @@ class KbReviewLineageTest {
         when(ledger.bindings()).thenReturn(bindings);
         when(ledger.prepared(anyString())).thenAnswer(call -> approvals.get(call.getArgument(0)));
         when(ledger.terminal(anyString())).thenAnswer(call -> new ReviewModels.Terminal(call.getArgument(0),"a".repeat(64),"CONFIRMED"));
-        return new Graph(new KbReviewLineage(ledger,mapper,questions),mapper,questions,approvals,bindings,frozen);
+        return new Graph(new KbReviewLineage(ledger,mapper,questions),ledger,mapper,questions,approvals,bindings,frozen);
     }
 
-    private record Graph(KbReviewLineage lineage,KbReviewMapper mapper,KbQuestionMapper questions,
+    private record Graph(KbReviewLineage lineage,KbReviewLedger ledger,KbReviewMapper mapper,KbQuestionMapper questions,
             Map<String,ReviewModels.Prepared> approvals,List<ReviewModels.ImportBinding> bindings,
             List<ReviewModels.ParentFreeze> frozen) { }
 }

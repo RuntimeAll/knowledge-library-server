@@ -205,10 +205,15 @@ public final class PublicationModels {
     public record SaleResult(String publicationId, String status, String rowVersion, String contentVersion,
             OperationReceipt sale, OperationReceipt generation, String shareUrl, String deliveryMode) { }
     public record Download(String url, int expiresInSeconds, String fileName, String assetId, String sha256) { }
-    public record Snapshot(Input publication, CheckResult check, Command originalCommand, String deliveryMode) {
+    public record Snapshot(Input publication, CheckResult check, Command originalCommand, String deliveryMode,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ReleaseFacts releaseFacts) {
+        public Snapshot(Input publication, CheckResult check, Command originalCommand, String deliveryMode) {
+            this(publication, check, originalCommand, deliveryMode, null);
+        }
         public Snapshot(Input publication, CheckResult check, Command originalCommand) { this(publication, check, originalCommand, null); }
         public Snapshot(Input publication, CheckResult check) { this(publication, check, null); }
     }
+    public record ReleaseFacts(List<ProductFact> products, RelationCounts relationCounts) { }
     public static class ProductFact {
         @JsonFormat(shape = JsonFormat.Shape.STRING) public Long id;
         public String title;

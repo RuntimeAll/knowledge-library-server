@@ -11,6 +11,7 @@
         <result property="selectionMode" column="selection_mode"/>
         <result property="questionCount" column="question_count"/>
         <result property="rowVersion" column="row_version"/>
+        <result property="v2StructureJson" column="v2_structure_json"/>
         <result property="createBy" column="create_by"/>
         <result property="createTime" column="create_time"/>
         <result property="updateBy" column="update_by"/>

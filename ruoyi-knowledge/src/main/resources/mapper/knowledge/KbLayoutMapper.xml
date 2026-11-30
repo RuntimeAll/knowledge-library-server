@@ -28,6 +28,7 @@
 <result property="defaultValuesJson" column="default_values_json"/>
 <result property="definitionJson" column="definition_json"/>
 <result property="definitionHash" column="definition_hash"/>
+<result property="v2DefinitionJson" column="v2_definition_json"/>
 <result property="changeNote" column="change_note"/>
 <result property="publishBy" column="publish_by"/>
 <result property="publishTime" column="publish_time"/>
@@ -91,31 +92,40 @@
 <result property="pageCount" column="page_count"/>
 </resultMap>
 
-<select id="experiences" resultMap="exp">SELECT * FROM kb_experience <where><if test="name != null and name != ''">AND name LIKE CONCAT('%',#{name},'%')</if><if test="status != null and status != ''">AND status=#{status}</if><if test="idempotencyKey != null">AND idempotency_key=#{idempotencyKey}</if></where> ORDER BY id DESC</select>
+<select id="experiences" resultMap="exp">SELECT * FROM kb_experience <where><if test="name != null and name != ''">AND name LIKE CONCAT('%',#{name},'%')</if><if test="status != null and status != ''">AND status=#{status}</if></where> ORDER BY id DESC</select>
 <select id="experience" resultMap="exp">SELECT * FROM kb_experience WHERE id=#{id}</select>
 <select id="lockExperience" resultMap="exp">SELECT * FROM kb_experience WHERE id=#{id} FOR UPDATE</select>
 <insert id="insertExperience" useGeneratedKeys="true" keyProperty="id">INSERT INTO kb_experience(code,name,experience_type,description,usage_notes,status,create_by,update_by) VALUES(#{code},#{name},#{experienceType},#{description},#{usageNotes},#{status},#{createBy},#{createBy})</insert>
 <update id="updateExperience">UPDATE kb_experience SET name=#{name},description=#{description},usage_notes=#{usageNotes},status=#{status},row_version=row_version+1,update_by=#{updateBy},update_time=NOW() WHERE id=#{id} AND row_version=#{rowVersion}</update>
 <delete id="deleteExperience">DELETE FROM kb_experience WHERE id=#{id}</delete>
 <select id="versions" resultMap="ver">SELECT v.*,e.name FROM kb_experience_version v JOIN kb_experience e ON e.id=v.experience_id WHERE experience_id=#{experienceId}<if test="status != null and status != ''"> AND v.status=#{status}</if> ORDER BY version_no DESC</select>
-<select id="options" resultMap="ver">SELECT v.id,v.experience_id,v.version_no,v.status,e.name FROM kb_experience_version v JOIN kb_experience e ON e.id=v.experience_id WHERE v.status='PUBLISHED' AND e.status='ACTIVE' ORDER BY e.id DESC,v.version_no DESC LIMIT 200</select>
+<select id="lockVersionsForDeletion" resultMap="ver">SELECT id,status FROM kb_experience_version WHERE experience_id=#{experienceId} ORDER BY id FOR UPDATE</select>
+<select id="options" resultMap="ver">SELECT v.id,v.experience_id,v.version_no,v.status,v.schema_version,e.name FROM kb_experience_version v JOIN kb_experience e ON e.id=v.experience_id WHERE v.status='PUBLISHED' AND e.status='ACTIVE' ORDER BY e.id DESC,v.version_no DESC LIMIT 200</select>
 <select id="version" resultMap="ver">SELECT v.*,e.name FROM kb_experience_version v JOIN kb_experience e ON e.id=v.experience_id WHERE v.id=#{id}</select>
 <select id="lockVersion" resultMap="ver">SELECT * FROM kb_experience_version WHERE id=#{id} FOR UPDATE</select>
 <select id="nextVersion" resultType="int">SELECT COALESCE(MAX(version_no),0)+1 FROM kb_experience_version WHERE experience_id=#{id}</select>
-<insert id="insertVersion" useGeneratedKeys="true" keyProperty="id">INSERT INTO kb_experience_version(experience_id,version_no,status,schema_version,field_schema_json,default_values_json,definition_json,definition_hash,change_note,create_by,update_by) VALUES(#{experienceId},#{versionNo},'DRAFT',#{schemaVersion},#{fieldSchemaJson},#{defaultValuesJson},#{definitionJson},#{definitionHash},#{changeNote},#{createBy},#{createBy})</insert>
-<update id="updateVersion">UPDATE kb_experience_version SET schema_version=#{schemaVersion},field_schema_json=#{fieldSchemaJson},default_values_json=#{defaultValuesJson},definition_json=#{definitionJson},definition_hash=#{definitionHash},change_note=#{changeNote},row_version=row_version+1,update_by=#{updateBy},update_time=NOW() WHERE id=#{id} AND status='DRAFT' AND row_version=#{rowVersion}</update>
+<select id="findVersionBySaveKey" resultMap="ver">
+  SELECT id,v2_definition_json FROM kb_experience_version
+  WHERE experience_id=#{experienceId} AND create_by=#{actor} AND schema_version='kb-template/v2'
+    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(v2_definition_json, '$._saveKey'))=#{key}
+  ORDER BY id LIMIT 1
+</select>
+<insert id="insertVersion" useGeneratedKeys="true" keyProperty="id">INSERT INTO kb_experience_version(experience_id,version_no,status,schema_version,field_schema_json,default_values_json,definition_json,definition_hash,change_note,create_by,update_by<if test="v2DefinitionJson != null">,v2_definition_json</if>) VALUES(#{experienceId},#{versionNo},'DRAFT',#{schemaVersion},#{fieldSchemaJson},#{defaultValuesJson},#{definitionJson},#{definitionHash},#{changeNote},#{createBy},#{createBy}<if test="v2DefinitionJson != null">,#{v2DefinitionJson}</if>)</insert>
+<update id="updateVersion">UPDATE kb_experience_version SET schema_version=#{schemaVersion},field_schema_json=#{fieldSchemaJson},default_values_json=#{defaultValuesJson},definition_json=#{definitionJson},definition_hash=#{definitionHash},change_note=#{changeNote}<if test="v2DefinitionJson != null">,v2_definition_json=#{v2DefinitionJson}</if>,row_version=row_version+1,update_by=#{updateBy},update_time=NOW() WHERE id=#{id} AND status='DRAFT' AND row_version=#{rowVersion}</update>
 <update id="publishVersion">UPDATE kb_experience_version SET status='PUBLISHED',publish_by=#{publishBy},publish_time=NOW(),row_version=row_version+1,update_by=#{publishBy},update_time=NOW() WHERE id=#{id} AND status='DRAFT' AND row_version=#{rowVersion}</update>
-<delete id="deleteVersion">DELETE FROM kb_experience_version WHERE id=#{id}</delete>
+<delete id="deleteVersion">DELETE FROM kb_experience_version WHERE id=#{id} AND status='DRAFT'</delete>
 <select id="versionAssets" resultMap="asset">SELECT va.*,a.sha256,a.content_type mime_type FROM kb_experience_version_asset va JOIN kb_asset a ON a.asset_id=va.asset_id WHERE version_id=#{id} ORDER BY resource_key</select>
 <insert id="insertVersionAsset">INSERT INTO kb_experience_version_asset(version_id,resource_key,asset_id,asset_role) VALUES(#{versionId},#{resourceKey},#{assetId},#{assetRole})</insert>
 <delete id="deleteVersionAssets">DELETE FROM kb_experience_version_asset WHERE version_id=#{id}</delete>
 <select id="versionJobs" resultType="long">SELECT COUNT(*) FROM kb_render_job WHERE template_version_id=#{id}</select>
+<select id="versionSubmissions" resultType="long">SELECT EXISTS(SELECT 1 FROM kb_client_submission WHERE layout_version_id=#{id})</select>
 <select id="jobs" resultMap="job">
   SELECT id,row_version,template_version_id,actor_user_id,idempotency_key,request_hash,material_id,
     material_row_version,renderer_fingerprint,status,retry_count,error_code,error_message,create_by,create_time,update_time
   FROM kb_render_job
   <where>
     <if test="actorUserId != null"> AND actor_user_id=#{actorUserId} </if>
+    <if test="templateVersionId != null"> AND template_version_id=#{templateVersionId} </if>
     <if test="status != null and status != ''"> AND status=#{status} </if>
     <if test="idempotencyKey != null"> AND idempotency_key=#{idempotencyKey} </if>
   </where>
@@ -134,7 +144,14 @@
 <select id="jobAssets" resultMap="asset">SELECT ja.*,a.content_type mime_type FROM kb_render_job_asset ja JOIN kb_asset a ON a.asset_id=ja.asset_id WHERE job_id=#{id} ORDER BY resource_key</select>
 <insert id="insertJobAsset">INSERT INTO kb_render_job_asset(job_id,resource_key,asset_id,asset_role,sha256) VALUES(#{jobId},#{resourceKey},#{assetId},#{assetRole},#{sha256})</insert>
 <select id="outputs" resultMap="output">SELECT p.id product_id,p.asset_id,p.render_output_key output_key,a.sha256,pa.asset_id package_asset_id,pa.sha256 package_sha256 FROM kb_product p JOIN kb_asset a ON a.asset_id=p.asset_id LEFT JOIN kb_render_job_asset pa ON pa.job_id=p.render_job_id AND pa.resource_key=CONCAT('output:',p.render_output_key,':package') WHERE p.render_job_id=#{id} ORDER BY p.id</select>
-<select id="nextJob" resultType="long">SELECT id FROM kb_render_job WHERE status='QUEUED' OR (status='RUNNING' AND lease_until &lt; NOW()) ORDER BY id LIMIT 1</select>
+<select id="nextJob" resultType="long">
+    SELECT id FROM kb_render_job
+    WHERE (status='QUEUED' OR (status='RUNNING' AND lease_until &lt; NOW()))
+      AND (JSON_EXTRACT(config_snapshot_json, '$.request.testRunId') IS NULL
+           OR JSON_TYPE(JSON_EXTRACT(config_snapshot_json, '$.request.testRunId')) = 'NULL'
+           OR TRIM(JSON_UNQUOTE(JSON_EXTRACT(config_snapshot_json, '$.request.testRunId'))) = '')
+    ORDER BY id LIMIT 1
+</select>
 <update id="claim">UPDATE kb_render_job SET status='RUNNING',lease_token=#{leaseToken},lease_until=DATE_ADD(NOW(),INTERVAL 3 MINUTE),retry_count=retry_count+1,row_version=row_version+1,update_time=NOW(),error_code=NULL,error_message=NULL WHERE id=#{id} AND (status='QUEUED' OR (status='RUNNING' AND lease_until &lt; NOW()))</update>
 <update id="heartbeat">UPDATE kb_render_job SET lease_until=DATE_ADD(NOW(),INTERVAL 3 MINUTE),update_time=NOW() WHERE id=#{id} AND status='RUNNING' AND lease_token=#{leaseToken}</update>
 <update id="finish">UPDATE kb_render_job SET status=#{status},renderer_fingerprint=#{rendererFingerprint},error_code=#{errorCode},error_message=#{errorMessage},lease_until=NULL,lease_token=NULL,row_version=row_version+1,update_time=NOW() WHERE id=#{id} AND status='RUNNING' AND lease_token=#{leaseToken}</update>

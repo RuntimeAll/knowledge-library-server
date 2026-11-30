@@ -67,9 +67,19 @@ public class KbHtmlCodec {
         Element article = original.clone();
         String key = article.attr("data-client-key").trim();
         if (key.isEmpty() || key.length() > 160) { throw new ServiceException("clientKey长度必须为1至160字符"); }
-        String intent = article.attr("data-intent");
+        Long id = number(article, "data-question-id");
+        Long version = number(article, "data-row-version");
+        boolean hasQuestionIdentity = id != null || version != null;
+        String intent = !article.hasAttr("data-intent") && hasQuestionIdentity ? "update" : article.attr("data-intent");
         if (!Set.of("create", "update", "derive").contains(intent)) {
             throw new ServiceException("data-intent必须为create、update或derive");
+        }
+        if ("update".equals(intent)) {
+            if (id == null || id <= 0 || version == null) {
+                throw new ServiceException("修改原题必须提供有效的question-id和row-version");
+            }
+        } else if (hasQuestionIdentity) {
+            throw new ServiceException("新建或变式不能携带原题question-id或row-version；修改原题请使用update");
         }
         Element stem = onePart(article, "stem", true);
         Element answer = onePart(article, "answer", false);
@@ -92,12 +102,7 @@ public class KbHtmlCodec {
             catch (RuntimeException e) { throw new ServiceException("metadata不是有效的标准JSON"); }
             if (metadata == null) { metadata = HtmlMetadata.empty(); }
         }
-        Long id = number(article, "data-question-id");
-        Long version = number(article, "data-row-version");
         Long parent = number(article, "data-parent-id");
-        if ("update".equals(intent) && (id == null || version == null)) {
-            throw new ServiceException("修改原题必须提供question-id和row-version");
-        }
         if ("derive".equals(intent) && parent == null) { throw new ServiceException("变式必须提供parent-id"); }
         String fingerprint = KbAssetServiceImpl.sha256(original.outerHtml().getBytes(StandardCharsets.UTF_8));
         for (Element math : article.select("script[type^=math/tex]")) {

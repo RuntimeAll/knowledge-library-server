@@ -32,12 +32,14 @@ public class PublicationReadGate {
         this.service = service; this.checks = checks; this.reviews = reviews; this.bridge = bridge;
     }
     public CheckResult evaluate(Publication row, PublicationOperation sale) {
-        Snapshot snapshot = service.support.decode(sale.snapshotJson, Snapshot.class);
+        return evaluate(row, sale, service.support.decode(sale.snapshotJson, Snapshot.class), service.graph.read(row));
+    }
+    CheckResult evaluate(Publication row, PublicationOperation sale, Snapshot snapshot, Input input) {
         OperationResult receipt = service.support.decode(sale.resultJson, OperationResult.class);
         if (snapshot == null || snapshot.check() == null || receipt == null || receipt.questionResults == null) {
             throw PublicationSupport.fail(503, "DEPENDENCY_UNAVAILABLE", "发售证据暂不可核对");
         }
-        Input input = service.graph.read(row); CheckResult result = new CheckResult();
+        CheckResult result = new CheckResult();
         result.items = snapshot.check().items;
         result.issues.addAll(checks.materialIssues(input));
         List<Long> ids = input.products.stream().flatMap(p -> p.questions.stream()).map(q -> q.questionId).distinct().sorted().toList();

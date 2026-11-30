@@ -33,7 +33,7 @@ public class KbKpController extends BaseController {
 
     @PreAuthorize("@ss.hasPermi('knowledge:kp:list')")
     @GetMapping("/list")
-    @com.ruoyi.web.core.docs.CoreApi(value = "reference.kpList", response = com.ruoyi.knowledge.domain.KbKp.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"name", "subject", "parentId", "outlineId", "outlineNodeId"})
+    @com.ruoyi.web.core.docs.CoreApi(value = "reference.kpList", response = com.ruoyi.knowledge.domain.KbKp.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"name", "subject", "parentId", "outlineId", "outlineNodeId", "missingChapter"})
     public TableDataInfo list(KbKp query) {
         startPage();
         return getDataTable(service.list(query));

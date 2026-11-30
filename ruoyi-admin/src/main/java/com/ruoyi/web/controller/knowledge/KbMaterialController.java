@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 专项资料的管理接口。正文导入和文件流量使用独立接口。 */
+/** 历史题单的管理接口。正文导入和文件流量使用独立接口。 */
 @RestController
 @RequestMapping("/knowledge/material")
 public class KbMaterialController extends BaseController {
@@ -49,7 +49,7 @@ public class KbMaterialController extends BaseController {
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:material:add')")
-    @Log(title = "专项资料", businessType = BusinessType.INSERT)
+    @Log(title = "历史题单", businessType = BusinessType.INSERT)
     @PostMapping
     @com.ruoyi.web.core.docs.CoreApi(value = "reference.materialCreate", response = com.ruoyi.knowledge.domain.KbMaterial.class, published = false)
     public AjaxResult create(@RequestBody KbMaterial data) {
@@ -58,7 +58,7 @@ public class KbMaterialController extends BaseController {
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:material:edit')")
-    @Log(title = "专项资料", businessType = BusinessType.UPDATE)
+    @Log(title = "历史题单", businessType = BusinessType.UPDATE)
     @PutMapping
     @com.ruoyi.web.core.docs.CoreApi(value = "reference.materialUpdate", response = com.ruoyi.knowledge.domain.KbMaterial.class, published = false)
     public AjaxResult update(@RequestBody KbMaterial data) {
@@ -67,7 +67,7 @@ public class KbMaterialController extends BaseController {
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:material:remove')")
-    @Log(title = "专项资料", businessType = BusinessType.DELETE)
+    @Log(title = "历史题单", businessType = BusinessType.DELETE)
     @DeleteMapping("/{ids}")
     @com.ruoyi.web.core.docs.CoreApi(value = "reference.materialDelete", response = Void.class, published = false)
     public AjaxResult delete(@PathVariable Long[] ids) {

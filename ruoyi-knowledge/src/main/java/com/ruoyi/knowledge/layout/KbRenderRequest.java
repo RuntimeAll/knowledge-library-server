@@ -17,6 +17,15 @@ public class KbRenderRequest {
     private Long materialRowVersion;
     private String testRunId;
     private String resourceType;
+    private KbPageNumberStyle pageNumberStyle;
+
+    public KbPageNumberStyle getPageNumberStyle() {
+        return pageNumberStyle;
+    }
+
+    public void setPageNumberStyle(KbPageNumberStyle value) {
+        pageNumberStyle = value;
+    }
 
     public String getResourceType() {
         return resourceType;

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.clientpreference.mapper.ClientPreferenceMapper">
+<resultMap id="row" type="com.ruoyi.knowledge.clientpreference.ClientPreferenceModels$Row" autoMapping="false">
+<id property="userId" column="user_id"/><result property="subject" column="subject"/><result property="textbookVersion" column="textbook_version"/>
+<result property="grade" column="grade"/><result property="term" column="term"/><result property="rowVersion" column="row_version"/><result property="updatedAt" column="updated_at"/>
+<result property="workspacePreferencesJson" column="workspace_preferences_json"/>
+</resultMap>
+<select id="get" resultMap="row">SELECT * FROM kb_client_preference WHERE user_id=#{userId}</select>
+<select id="lock" resultMap="row">SELECT * FROM kb_client_preference WHERE user_id=#{userId} FOR UPDATE</select>
+<insert id="ensure">INSERT INTO kb_client_preference(user_id,row_version,updated_at) VALUES(#{userId},0,0) ON DUPLICATE KEY UPDATE user_id=VALUES(user_id)</insert>
+<update id="update">UPDATE kb_client_preference SET subject=#{row.subject},textbook_version=#{row.textbookVersion},grade=#{row.grade},term=#{row.term},row_version=row_version+1,updated_at=#{row.updatedAt} WHERE user_id=#{row.userId} AND row_version=#{expected}</update>
+<update id="updateWorkspace">
+  UPDATE kb_client_preference SET subject=#{row.subject},textbook_version=#{row.textbookVersion},grade=#{row.grade},term=#{row.term},
+    workspace_preferences_json=#{row.workspacePreferencesJson},row_version=row_version+1,updated_at=#{row.updatedAt}
+  WHERE user_id=#{row.userId} AND row_version=#{expected}
+</update>
+</mapper>

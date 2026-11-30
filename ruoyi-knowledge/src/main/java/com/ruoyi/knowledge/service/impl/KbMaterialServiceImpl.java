@@ -63,7 +63,9 @@ public class KbMaterialServiceImpl implements IKbMaterialService {
     }
 
     public List<KbMaterial> list(KbMaterial query) {
-        return mapper.selectList(query);
+        List<KbMaterial> rows = mapper.selectList(query);
+        rows.forEach(row -> row.prepareV2Read(false));
+        return rows;
     }
 
     @com.ruoyi.knowledge.review.KbQualityRead
@@ -76,6 +78,7 @@ public class KbMaterialServiceImpl implements IKbMaterialService {
         data.setQuestionCount(data.getQuestionIds().size());
         data.setUnavailableQuestionIds(reviews.unavailableIds(data.getQuestionIds()).stream().map(String::valueOf).toList());
         data.setSelectionValid(data.getUnavailableQuestionIds().isEmpty() && valid(data));
+        data.prepareV2Read(true);
         return data;
     }
 
@@ -92,6 +95,7 @@ public class KbMaterialServiceImpl implements IKbMaterialService {
     @Transactional
     public KbMaterial update(KbMaterial data) {
         KbMaterial old = found(mapper.lockById(data.getId()));
+        requireLegacyStructure(old);
         version(data.getRowVersion(), old.getRowVersion());
         if (data.getQuestionIds() == null)
             data.setQuestionIds(mapper.selectQuestionIds(data.getId()));
@@ -107,11 +111,17 @@ public class KbMaterialServiceImpl implements IKbMaterialService {
     @Transactional
     public void delete(Long[] values) {
         for (Long id : values) {
-            found(mapper.lockById(id));
+            requireLegacyStructure(found(mapper.lockById(id)));
             unreferenced(mapper.countProducts(id), "专项已有成品引用，不能删除");
             mapper.deleteItems(id);
             mapper.deleteReferences(id);
             mapper.deleteById(id);
+        }
+    }
+
+    private void requireLegacyStructure(KbMaterial material) {
+        if (material.getV2StructureJson() != null) {
+            throw new ServiceException("VERSIONED_COMPOSITION_REQUIRED｜版本化组合须使用组合版本入口", 409);
         }
     }
 

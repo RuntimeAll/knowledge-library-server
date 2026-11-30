@@ -1,12 +1,21 @@
 package com.ruoyi.knowledge.mapper;
 
+import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInterceptor;
+import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.dto.KbKpOutlineRow;
 import com.ruoyi.knowledge.dto.KbQuestionQuery;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.cache.CacheKey;
 import org.apache.ibatis.executor.Executor;
 import org.apache.ibatis.executor.resultset.DefaultResultSetHandler;
+import org.apache.ibatis.mapping.BoundSql;
 import org.apache.ibatis.mapping.MappedStatement;
+import org.apache.ibatis.mapping.ParameterMapping;
+import org.apache.ibatis.plugin.Invocation;
 import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.RowBounds;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,7 +28,9 @@ import java.sql.ResultSetMetaData;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -51,6 +62,103 @@ class KbQuestionBatchMapperTest {
         assertFalse(identity.contains("?"), "List scope must not change the global real-exam identity");
         assertTrue(sql.contains("vqs.source_id=?"));
         assertTrue(sql.contains("wqs.source_id=?"));
+    }
+
+    @Test
+    void normalListAndItsPageHelperCountReadApprovalsBeforeLookingUpQuestionRows() {
+        KbQuestionQuery query = new KbQuestionQuery();
+        query.setPurpose("NORMAL");
+        query.setApprovalJson("[]");
+        query.setQuery("面积");
+        query.setMatchMode("CONTAINS");
+        query.setIds(List.of(9L, 3L));
+        var bound = statement("KbQuestionMapper.selectList").getBoundSql(query);
+        String join = "STRAIGHT_JOIN kb_question ON kb_question.id=a.question_id AND kb_question.row_version=a.row_version";
+        String sql = bound.getSql().replaceAll("\\s+", " ");
+        assertTrue(sql.contains(") AS is_real_exam FROM JSON_TABLE(?"));
+        assertTrue(sql.contains(join));
+        assertTrue(sql.contains("kb_question.status='READY' AND JSON_LENGTH(a.facts)"));
+        assertTrue(sql.contains("NOT EXISTS(SELECT 1 FROM JSON_TABLE(a.facts"));
+        assertTrue(sql.contains("stem_text LIKE"));
+        assertTrue(sql.endsWith("ORDER BY id DESC"));
+        assertEquals(1, sql.split("JSON_TABLE\\(\\?", -1).length - 1);
+
+        var count = assertMatchingCountScope(query);
+        assertTrue(count.getSql().replaceAll("\\s+", " ").startsWith("SELECT COUNT(*) FROM JSON_TABLE(?"));
+        var properties = count.getParameterMappings().stream().map(ParameterMapping::getProperty).toList();
+        assertEquals("approvalJson", properties.get(0));
+        assertEquals("escapedQuery", properties.get(properties.size() - 1));
+    }
+
+    @Test
+    void pageHelperUsesMappedCountAndKeepsReturnedRowsAndTotal() throws Throwable {
+        var executor = mock(Executor.class);
+        when(executor.createCacheKey(any(), any(), any(), any())).thenAnswer(call -> new CacheKey());
+        var interceptor = new PageInterceptor();
+        var properties = new Properties();
+        properties.setProperty("helperDialect", "mysql");
+        interceptor.setProperties(properties);
+        var query = new KbQuestionQuery();
+        query.setPurpose("NORMAL");
+        query.setApprovalJson("[{\"questionId\":\"9\",\"rowVersion\":\"1\",\"facts\":[]}]");
+        var count = statement("KbQuestionMapper.selectList_COUNT");
+        var list = statement("KbQuestionMapper.selectList");
+        var row = new KbQuestion();
+        row.setId(9L);
+        when(executor.query(eq(count), same(query), any(), isNull(), any(), any(BoundSql.class))).thenReturn(List.of(1L));
+        when(executor.query(eq(list), any(), any(), isNull(), any(), any(BoundSql.class))).thenReturn(List.of(row));
+        var method = Executor.class.getMethod("query", MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class);
+        var invocation = new Invocation(executor, method, new Object[]{list, query, RowBounds.DEFAULT, null});
+        PageHelper.startPage(1, 10).setReasonable(false);
+        try {
+            var page = assertInstanceOf(Page.class, interceptor.intercept(invocation));
+            assertEquals(1, page.getTotal());
+            assertEquals(List.of(row), page);
+            var order = inOrder(executor);
+            order.verify(executor).query(eq(count), same(query), any(), isNull(), any(), argThat(sql ->
+                    sql.getSql().replaceAll("\\s+", " ").startsWith("SELECT COUNT(*) FROM JSON_TABLE(?")));
+            order.verify(executor).query(eq(list), any(), any(), isNull(), any(), argThat(sql ->
+                    sql.getSql().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT).contains("ORDER BY ID DESC LIMIT ?")));
+        } finally {
+            PageHelper.clearPage();
+        }
+    }
+
+    @Test
+    void explicitFullTextAndMaintenanceKeepTheirExistingSearchPaths() {
+        KbQuestionQuery query = new KbQuestionQuery();
+        query.setPurpose("NORMAL");
+        query.setApprovalJson("[]");
+        query.setQuery("面积");
+        query.setMatchMode("FULLTEXT");
+        var mapped = statement("KbQuestionMapper.selectList");
+        String fullText = mapped.getBoundSql(query).getSql().replaceAll("\\s+", " ");
+        assertTrue(fullText.contains(") AS is_real_exam FROM kb_question WHERE"));
+        assertTrue(fullText.contains("MATCH(stem_text) AGAINST(? IN NATURAL LANGUAGE MODE)"));
+        assertTrue(fullText.contains("kb_question.status='READY' AND EXISTS( SELECT 1 FROM JSON_TABLE(?"));
+        assertFalse(fullText.contains("STRAIGHT_JOIN"));
+        assertEquals(List.of("approvalJson", "query"), assertMatchingCountScope(query).getParameterMappings()
+                .stream().map(ParameterMapping::getProperty).toList());
+
+        query.setPurpose("MAINTENANCE");
+        String maintenance = mapped.getBoundSql(query).getSql().replaceAll("\\s+", " ");
+        assertTrue(maintenance.contains("MATCH(stem_text) AGAINST(? IN NATURAL LANGUAGE MODE)"));
+        assertFalse(maintenance.contains("JSON_TABLE"));
+        assertFalse(maintenance.contains("STRAIGHT_JOIN"));
+        assertEquals(List.of("query"), assertMatchingCountScope(query).getParameterMappings()
+                .stream().map(ParameterMapping::getProperty).toList());
+    }
+
+    private BoundSql assertMatchingCountScope(KbQuestionQuery query) {
+        var list = statement("KbQuestionMapper.selectList").getBoundSql(query);
+        var count = statement("KbQuestionMapper.selectList_COUNT").getBoundSql(query);
+        String listSql = list.getSql().replaceAll("\\s+", " ");
+        String countSql = count.getSql().replaceAll("\\s+", " ");
+        assertEquals("SELECT COUNT(*)" + listSql.substring(listSql.indexOf(" FROM ", listSql.indexOf("AS is_real_exam")),
+                listSql.lastIndexOf(" ORDER BY id DESC")), countSql);
+        assertEquals(list.getParameterMappings().stream().map(ParameterMapping::getProperty).toList(),
+                count.getParameterMappings().stream().map(ParameterMapping::getProperty).toList());
+        return count;
     }
 
     @Test

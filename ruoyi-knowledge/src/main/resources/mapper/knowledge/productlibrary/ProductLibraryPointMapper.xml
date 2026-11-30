@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.productlibrary.mapper.ProductLibraryPointMapper">
+<resultMap id="row" type="com.ruoyi.knowledge.productlibrary.ProductLibraryPointModels$Row" autoMapping="false"><id property="id" column="id"/><result property="label" column="label"/><result property="parentId" column="parent_id"/><result property="hasChildren" column="has_children"/></resultMap>
+<resultMap id="ancestor" type="com.ruoyi.knowledge.productlibrary.ProductLibraryPointModels$Ancestor" autoMapping="false"><id property="id" column="id"/><result property="rootId" column="root_id"/><result property="label" column="label"/><result property="parentId" column="parent_id"/></resultMap>
+<sql id="visible">WITH RECURSIVE visible(id) AS (
+ SELECT k.id FROM kb_kp k WHERE 1=1 <if test="q.subject != null and q.subject != ''">AND k.subject=#{q.subject}</if>
+ <if test="q.outlineId != null">AND EXISTS(SELECT 1 FROM kb_kp_outline b WHERE b.kp_id=k.id AND b.outline_id=#{q.outlineId})</if>
+ UNION DISTINCT SELECT e.from_kp_id FROM kb_kp_edge e JOIN visible v ON v.id=e.to_kp_id JOIN kb_kp p ON p.id=e.from_kp_id WHERE e.kind='NEST'
+ <if test="q.subject != null and q.subject != ''">AND p.subject=#{q.subject}</if>)</sql>
+<sql id="filters">WHERE k.id IN (SELECT id FROM visible)
+ <choose><when test="q.keyword != null and q.keyword != ''">AND k.name LIKE CONCAT('%',#{q.keyword},'%')</when>
+ <when test='q.parentId == "0"'>AND NOT EXISTS(SELECT 1 FROM kb_kp_edge p WHERE p.to_kp_id=k.id AND p.kind='NEST')</when>
+ <otherwise>AND EXISTS(SELECT 1 FROM kb_kp_edge p WHERE p.to_kp_id=k.id AND p.kind='NEST' AND p.from_kp_id=#{q.parentId})</otherwise></choose></sql>
+<select id="count" resultType="long"><include refid="visible"/> SELECT COUNT(*) FROM kb_kp k <include refid="filters"/></select>
+<select id="list" resultMap="row"><include refid="visible"/> SELECT k.id,k.name label,(SELECT from_kp_id FROM kb_kp_edge p WHERE p.to_kp_id=k.id AND p.kind='NEST') parent_id,
+ EXISTS(SELECT 1 FROM kb_kp_edge c JOIN visible v ON v.id=c.to_kp_id WHERE c.from_kp_id=k.id AND c.kind='NEST') has_children
+ FROM kb_kp k <include refid="filters"/> ORDER BY k.id LIMIT #{limit} OFFSET #{offset}</select>
+<select id="ancestors" resultMap="ancestor">WITH RECURSIVE ancestors(root_id,id,parent_id,label) AS (
+ SELECT k.id,k.id,p.from_kp_id,k.name FROM kb_kp k LEFT JOIN kb_kp_edge p ON p.to_kp_id=k.id AND p.kind='NEST' WHERE k.id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+ UNION DISTINCT SELECT a.root_id,k.id,p.from_kp_id,k.name FROM ancestors a JOIN kb_kp k ON k.id=a.parent_id LEFT JOIN kb_kp_edge p ON p.to_kp_id=k.id AND p.kind='NEST')
+ SELECT root_id,id,parent_id,label FROM ancestors</select>
+<select id="descendants" resultType="long">WITH RECURSIVE descendants(id) AS (SELECT id FROM kb_kp WHERE id=#{kpId}
+ UNION DISTINCT SELECT e.to_kp_id FROM kb_kp_edge e JOIN descendants d ON d.id=e.from_kp_id WHERE e.kind='NEST') SELECT id FROM descendants ORDER BY id</select>
+</mapper>

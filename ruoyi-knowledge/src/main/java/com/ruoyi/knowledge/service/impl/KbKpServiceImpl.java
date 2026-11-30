@@ -43,6 +43,8 @@ public class KbKpServiceImpl implements IKbKpService {
     }
 
     public List<KbKp> list(KbKp query) {
+        if (Boolean.TRUE.equals(query.getMissingChapter()) && (query.getOutlineId() == null || query.getOutlineId() <= 0))
+            throw new ServiceException("待挂章节查询须指定教材分册", 400);
         List<KbKp> page = mapper.selectList(query);
         if (page.isEmpty()) return page;
         List<Long> ids = page.stream().map(KbKp::getId).toList();

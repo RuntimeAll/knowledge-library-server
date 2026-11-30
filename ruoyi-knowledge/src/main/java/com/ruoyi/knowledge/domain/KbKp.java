@@ -25,6 +25,7 @@ public class KbKp extends BaseEntity implements com.ruoyi.knowledge.review.KbQua
     private List<KbKpOutlineBinding> outlineBindings;
     private Long outlineId;
     private Long outlineNodeId;
+    private Boolean missingChapter;
     private List<Long> nestedIds;
     private List<Long> componentIds;
 
@@ -85,6 +86,9 @@ public class KbKp extends BaseEntity implements com.ruoyi.knowledge.review.KbQua
     public void setOutlineId(Long outlineId) { this.outlineId = outlineId; }
     public Long getOutlineNodeId() { return outlineNodeId; }
     public void setOutlineNodeId(Long outlineNodeId) { this.outlineNodeId = outlineNodeId; }
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    public Boolean getMissingChapter() { return missingChapter; }
+    public void setMissingChapter(Boolean value) { missingChapter = value; }
 
     @tools.jackson.databind.annotation.JsonSerialize(
             contentUsing = tools.jackson.databind.ser.std.ToStringSerializer.class)

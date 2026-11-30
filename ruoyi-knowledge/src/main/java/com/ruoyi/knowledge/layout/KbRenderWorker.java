@@ -36,6 +36,7 @@ public class KbRenderWorker {
     private final IKbAssetService assets;
     private final KbRenderProperties properties;
     private final KbFrozenProductArchiver archiver;
+    private final com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar library;
     private final TransactionTemplate tx;
     private final ScheduledExecutorService executor =
             Executors.newSingleThreadScheduledExecutor(
@@ -54,6 +55,14 @@ public class KbRenderWorker {
     private volatile Process process;
     private volatile long lastWarning;
     private volatile boolean stopping;
+    private boolean localTestRender;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void bindTestEnvironment(org.springframework.core.env.Environment environment,
+                             com.ruoyi.knowledge.storage.ObjectStorage storage) {
+        localTestRender = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("task-center-local"))
+                && "LOCAL_FS".equals(storage.provider());
+    }
 
     public KbRenderWorker(
             KbLayoutMapper mapper,
@@ -61,18 +70,22 @@ public class KbRenderWorker {
             IKbAssetService assets,
             KbRenderProperties properties,
             KbFrozenProductArchiver archiver,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions,
+            com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar library) {
         this.mapper = mapper;
         this.service = service;
         this.assets = assets;
         this.properties = properties;
         this.archiver = archiver;
+        this.library = library;
         this.tx = new TransactionTemplate(transactions);
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void start() {
-        if (properties.isEnabled())
+        String runId = properties.getTestRunId();
+        boolean test = localTestRender && runId != null && runId.matches("prd108-render-[a-f0-9]{32}");
+        if (runId == null ? properties.isEnabled() : test)
             executor.scheduleWithFixedDelay(this::poll, 5, 5, TimeUnit.SECONDS);
     }
 
@@ -101,7 +114,8 @@ public class KbRenderWorker {
     private void poll() {
         if (stopping) return;
         try {
-            Long id = mapper.nextJob();
+            String testRunId = properties.getTestRunId();
+            Long id = testRunId == null ? mapper.nextJob() : mapper.nextTestJob(testRunId);
             if (id == null) return;
             var claim = new KbRenderJob();
             claim.setId(id);
@@ -185,12 +199,13 @@ public class KbRenderWorker {
                     }
                 var input =
                         new KbRendererInput(
-                                "kb-render-input/v1",
+                                job.getProductV2() == null ? "kb-render-input/v1" : "kb-render-input/v2",
                                 job.getId().toString(),
                                 job.getTemplateSnapshot(),
                                 job.getConfigSnapshot(),
                                 job.getItems(),
-                                inputsAssets);
+                                inputsAssets,
+                                job.getProductV2());
                 byte[] requestBytes = KbLayoutProtocol.json(input).getBytes(StandardCharsets.UTF_8);
                 Files.write(request, requestBytes);
                 Path attempt = base.resolve("attempt-" + claim.getLeaseToken());
@@ -215,6 +230,7 @@ public class KbRenderWorker {
                                 "WINDIR",
                                 "TEMP",
                                 "TMP",
+                                "TMPDIR",
                                 "USERPROFILE",
                                 "HOME",
                                 "LOCALAPPDATA",
@@ -306,6 +322,13 @@ public class KbRenderWorker {
                         fence(claim);
                         if (mapper.finish(claim) != 1)
                             throw new RenderFailure("LEASE_LOST", "任务已转交其他执行器");
+                        var completed = mapper.outputs(claim.getId());
+                        for (var output : completed) {
+                            manifest.getOutputs().stream()
+                                    .filter(item -> item.getOutputKey().equals(output.getOutputKey()))
+                                    .findFirst().ifPresent(item -> output.setPageCount(item.getPageCount()));
+                        }
+                        library.registerRender(claim.getId(), completed);
                     });
         } catch (Exception failure) {
             var p = process;

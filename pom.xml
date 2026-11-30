@@ -233,6 +233,12 @@
                 <directory>${maven.multiModuleProjectDirectory}/../.runtime/work/prd-009/backend-build/${project.artifactId}</directory>
             </build>
         </profile>
+        <profile>
+            <id>prd101-verification</id>
+            <build>
+                <directory>${maven.multiModuleProjectDirectory}/../.runtime/work/prd101-p0-20261109/backend-build/${project.artifactId}</directory>
+            </build>
+        </profile>
     </profiles>
 
     <repositories>

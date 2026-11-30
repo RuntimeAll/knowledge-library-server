@@ -4,6 +4,7 @@ import java.io.InputStream;
 
 /** Infrastructure boundary; business services never depend on an OSS SDK. */
 public interface ObjectStorage {
+    default String provider() { return "ALIYUN_OSS"; }
     record PutResult(String versionId) { }
     record StoredObject(String versionId, long contentLength, String sha256) { }
     StoredObject stat(String bucket, String objectKey);

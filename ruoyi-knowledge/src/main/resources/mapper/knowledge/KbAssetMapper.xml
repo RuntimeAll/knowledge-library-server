@@ -25,7 +25,7 @@
   <select id="selectByRunId" resultMap="Asset">SELECT * FROM kb_asset WHERE test_run_id=#{testRunId} ORDER BY asset_id</select>
   <insert id="insert" useGeneratedKeys="true" keyProperty="assetId">
     INSERT INTO kb_asset(purpose,storage_provider,bucket_name,object_key,original_name,content_type,file_size,sha256,status,test_run_id,external_key,create_by,upload_token)
-    VALUES(#{purpose},'ALIYUN_OSS',#{bucketName},#{objectKey},#{originalName},#{contentType},#{fileSize},#{sha256},#{status},#{testRunId},#{externalKey},#{createBy},#{uploadToken})
+    VALUES(#{purpose},#{storageProvider},#{bucketName},#{objectKey},#{originalName},#{contentType},#{fileSize},#{sha256},#{status},#{testRunId},#{externalKey},#{createBy},#{uploadToken})
   </insert>
   <update id="finishUpload">
     UPDATE kb_asset SET status=#{status},oss_version_id=#{ossVersionId},failure_message=#{failureMessage},update_by=#{updateBy},update_time=NOW()
@@ -53,5 +53,7 @@
       + (SELECT COUNT(*) FROM kb_publication_image WHERE asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_publication_product WHERE evidence_asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_publication WHERE share_asset_id=#{assetId})
+      + (SELECT COUNT(*) FROM kb_client_input_asset WHERE asset_id=#{assetId})
+      + (SELECT COUNT(*) FROM kb_client_result_file WHERE asset_id=#{assetId})
   </select>
 </mapper>

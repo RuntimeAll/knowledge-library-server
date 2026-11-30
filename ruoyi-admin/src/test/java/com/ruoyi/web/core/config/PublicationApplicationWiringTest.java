@@ -40,7 +40,7 @@ class PublicationApplicationWiringTest {
             context.register(ApplicationConfig.class, PublicationProperties.class, PublicationSupport.class,
                     PublicationService.class, PublicationGraph.class, PublicationCheckService.class, PublicationSaleService.class,
                     PublicationShareService.class, com.ruoyi.knowledge.publication.PublicationBundleService.class, com.ruoyi.knowledge.publication.PublicationDownloadService.class, PublicationReadGate.class, PublicationPublicService.class, PublicationReviewValidator.class,
-                    PublicationController.class, PublicationPublicController.class);
+                    PublicationController.class, PublicationPublicController.class, PublicationPageShell.class);
             context.registerBean(SqlSessionFactory.class, () -> new DefaultSqlSessionFactory(configuration));
             context.registerBean(PlatformTransactionManager.class, () -> new DataSourceTransactionManager(source));
             context.registerBean(KbReviewGate.class, KbReviewGate::new);

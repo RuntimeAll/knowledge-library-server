@@ -25,6 +25,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 /** Durable input intake followed by separately committed, fenced question transactions. */
@@ -59,6 +60,26 @@ public class KbImportServiceImpl implements IKbImportService {
         if (batch == null || !SecurityUtils.getUsername().equals(batch.getCreateBy())) {
             throw new ServiceException("导入批次不存在或无权读取");
         }
+        return withDetails(batch);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public KbImportBatch getByKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
+            throw new ServiceException("幂等键长度必须为1至128字符", 400);
+        }
+        String actor = SecurityUtils.getUsername();
+        KbImportBatch batch = mapper.selectByKey(actor, idempotencyKey);
+        // The existing MySQL index may use a case or accent insensitive collation.
+        if (batch == null || !actor.equals(batch.getCreateBy()) || !idempotencyKey.equals(batch.getIdempotencyKey())) {
+            throw new ServiceException("导入批次不存在或无权读取", 404);
+        }
+        return withDetails(batch);
+    }
+
+    private KbImportBatch withDetails(KbImportBatch batch) {
+        Long batchId = batch.getBatchId();
         batch.setItems(mapper.selectItems(batchId));
         batch.setResources(mapper.selectResources(batchId));
         return batch;
@@ -135,6 +156,10 @@ public class KbImportServiceImpl implements IKbImportService {
             throw new ServiceException("恢复请求必须保持原批次测试命名空间", 409);
         }
         if (terminal(batch)) return batch;
+        KbAsset source = batch.getInputAssetId() == null ? null : assets.getAsset(batch.getInputAssetId());
+        if (source != null && QuestionIntakeService.ASSET_PURPOSE.equals(source.getPurpose())) {
+            throw new ServiceException("v2 批次请使用原录题信封和幂等键恢复", 409);
+        }
         if (!Boolean.TRUE.equals(batch.getInputReady())) {
             throw new ServiceException("原始文件尚未全部接收，请用相同幂等键和原文件重新提交以继续接收", 409);
         }

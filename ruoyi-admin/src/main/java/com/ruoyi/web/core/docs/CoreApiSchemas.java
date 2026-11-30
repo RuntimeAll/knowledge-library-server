@@ -2,6 +2,7 @@ package com.ruoyi.web.core.docs;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.converter.ResolvedSchema;
@@ -195,6 +196,12 @@ public final class CoreApiSchemas {
         if (property == null) {
             return;
         }
+        if (property.getTypes() != null && property.getTypes().contains("null")
+                || property.getAnyOf() != null && property.getAnyOf().stream().anyMatch(branch ->
+                        "null".equals(((Schema) branch).getType())
+                                || ((Schema) branch).getTypes() != null && ((Schema) branch).getTypes().contains("null"))) {
+            return;
+        }
         Set<String> types = new LinkedHashSet<>();
         if (property.getTypes() != null) {
             types.addAll(property.getTypes());
@@ -217,6 +224,14 @@ public final class CoreApiSchemas {
             schema.set$ref(schema.get$ref() + ".Response");
         }
         if (schema.getProperties() != null) {
+            Set<String> requestOnly = new LinkedHashSet<>();
+            schema.getProperties().forEach((name, property) -> {
+                if (Boolean.TRUE.equals(((Schema) property).getWriteOnly())) { requestOnly.add((String) name); }
+            });
+            requestOnly.forEach(schema.getProperties()::remove);
+            if (schema.getRequired() != null) {
+                schema.setRequired(schema.getRequired().stream().filter(name -> !requestOnly.contains(name)).toList());
+            }
             schema.getProperties().values().forEach(child -> responseReferences((Schema) child));
         }
         if (schema.getItems() != null) {
@@ -238,6 +253,9 @@ public final class CoreApiSchemas {
                 collect(argument);
             }
         } else if (type instanceof Class<?> bean && bean.getName().startsWith("com.ruoyi.") && classes.add(bean)) {
+            if (bean.isSealed()) {
+                for (Class<?> subtype : bean.getPermittedSubclasses()) { collect(subtype); }
+            }
             for (Field field : publicFields(bean)) { collect(field.getGenericType()); }
             for (Method method : bean.getMethods()) {
                 if (isGetter(method) && !method.isAnnotationPresent(JsonIgnore.class)) {
@@ -259,9 +277,16 @@ public final class CoreApiSchemas {
             return;
         }
         Schema model = schemas.get(resolved.schema.get$ref().substring("#/components/schemas/".length()));
-        if (model == null || model.getProperties() == null) {
+        if (model == null) {
             return;
         }
+        if (bean.isSealed()) {
+            model.setOneOf(java.util.Arrays.stream(bean.getPermittedSubclasses())
+                    .map(subtype -> new Schema<>().$ref("#/components/schemas/" + subtype.getName().replace('$', '.')))
+                    .map(schema -> (Schema) schema).toList());
+            model.setAdditionalProperties(false);
+        }
+        if (model.getProperties() == null) { return; }
         for (Field field : publicFields(bean)) {
             patchProperty(model, field.getName(), field.getGenericType(), field);
         }
@@ -295,6 +320,30 @@ public final class CoreApiSchemas {
     }
 
     private void patchRequestBoundary(Class<?> bean, Schema model) {
+        if (bean.getName().startsWith("com.ruoyi.knowledge.taskcenter.TaskCenterModels$") && bean.isRecord()) {
+            switch (bean.getSimpleName()) {
+                case "TaskPayload" -> model.setRequired(List.of("taskId", "submissionId", "executionId", "inputHash", "inputEnvelope"));
+                case "DraftPayload" -> model.setRequired(List.of("draftId", "draftRevision", "requestHash", "messagesSnapshot"));
+                case "Spec" -> model.setRequired(List.of("type", "taskType", "parameters", "deliverables"));
+                case "Manifest" -> model.setRequired(List.of("schemaVersion", "files", "knowledgeReceipt", "templateResolution", "selfCheck"));
+                default -> { }
+            }
+            for (var field : bean.getRecordComponents()) {
+                Method accessor = field.getAccessor();
+                if (field.getType() == com.alibaba.fastjson2.JSONObject.class
+                        && !accessor.isAnnotationPresent(JsonIgnore.class)) {
+                    // JSONObject is an arbitrary frozen JSON document. Its Java isEmpty
+                    // accessor must not become an invented public business field.
+                    model.addProperty(field.getName(), new ObjectSchema().additionalProperties(true));
+                }
+                boolean required = java.util.Arrays.stream(field.getDeclaredAnnotations())
+                        .anyMatch(annotation -> annotation.annotationType().getSimpleName().matches("NotNull|NotBlank"));
+                required = required || model.getRequired() != null && model.getRequired().contains(field.getName());
+                if (!field.getType().isPrimitive() && !required && !accessor.isAnnotationPresent(JsonIgnore.class)) {
+                    nullableProperty(model, field.getName());
+                }
+            }
+        }
         // These records explicitly reject unknown JSON members through JsonAnySetter.
         if (bean.getName().startsWith("com.ruoyi.knowledge.importing.dto.KbRecordsRequest")
                 || bean == com.ruoyi.knowledge.html.HtmlMetadata.class
@@ -306,8 +355,18 @@ public final class CoreApiSchemas {
             case "KbAgentSourceRequest" -> List.of("profile", "outlineScopes", "declaredKpIds", "regions", "examDetail");
             case "KbAgentProductRequest" -> List.of("profile", "outlineScopes", "declaredKpIds", "regions",
                     "questionRefs", "referenceSources", "expectedMaterialRowVersion");
+            case "KbTemplateOrganization" -> List.of("repeatHeadingPerSection");
             default -> List.of();
         };
+        if (bean == com.ruoyi.knowledge.clientpreference.ClientPreferenceModels.Update.class) {
+            nullable = List.of("subject", "textbookVersion", "grade", "term");
+        } else if (bean == com.ruoyi.knowledge.clientpreference.WorkspacePreferenceModels.Preferences.class) {
+            nullable = List.of("primarySubject");
+        } else if (bean == com.ruoyi.knowledge.clientpreference.WorkspacePreferenceModels.Scope.class) {
+            nullable = List.of("textbookVersion", "grade", "term");
+        } else if (bean == com.ruoyi.knowledge.clientpreference.WorkspacePreferenceModels.Config.class) {
+            nullable = List.of("configSchemaVersion", "materialTemplateSelection", "answerMode");
+        }
         nullable.forEach(field -> nullableProperty(model, field));
     }
 
@@ -320,15 +379,22 @@ public final class CoreApiSchemas {
         if (property == null) {
             return;
         }
+        JsonProperty access = accessor.getAnnotation(JsonProperty.class);
+        if (access != null) {
+            if (access.access() == JsonProperty.Access.WRITE_ONLY) { property.setWriteOnly(true); }
+            else if (access.access() == JsonProperty.Access.READ_ONLY) { property.setReadOnly(true); }
+        }
         JsonFormat format = accessor.getAnnotation(JsonFormat.class);
         boolean serializedString = format != null && format.shape() == JsonFormat.Shape.STRING;
         boolean id = name.equals("id") || name.endsWith("Id") || name.endsWith("Ids") || name.equals("rowVersion")
                 || name.endsWith("RowVersion");
         if (type == Long.class && (serializedString || id)) {
-            model.addProperty(name, new StringSchema().description(property.getDescription()));
+            model.addProperty(name, new StringSchema().description(property.getDescription())
+                    .readOnly(property.getReadOnly()).writeOnly(property.getWriteOnly()));
         } else if (type instanceof ParameterizedType parameterized && id
                 && parameterized.getActualTypeArguments()[0] == Long.class) {
-            model.addProperty(name, new ArraySchema().items(new StringSchema()).description(property.getDescription()));
+            model.addProperty(name, new ArraySchema().items(new StringSchema()).description(property.getDescription())
+                    .readOnly(property.getReadOnly()).writeOnly(property.getWriteOnly()));
         }
     }
 

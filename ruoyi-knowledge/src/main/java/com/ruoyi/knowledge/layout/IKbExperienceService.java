@@ -17,6 +17,11 @@ public interface IKbExperienceService {
 
     List<KbExperienceVersion> options();
 
+    List<KbExperienceVersion> options(String taskType, String exerciseTypeCode);
+
+    List<KbExperienceVersion> latest(String taskType, String exerciseTypeCode,
+            String subject, String textbookVersion, String grade, String term);
+
     KbExperienceVersion version(Long id);
 
     KbExperienceVersion usableVersion(Long id);
@@ -26,6 +31,10 @@ public interface IKbExperienceService {
     KbExperienceVersion updateVersion(Long id, KbExperienceVersion data);
 
     KbExperienceVersion publish(Long id, Long rowVersion, String actor);
+
+    default KbExperienceVersion publish(Long id, Long rowVersion, String actor, String expectedDefinitionHash) {
+        return publish(id, rowVersion, actor);
+    }
 
     void deleteVersion(Long id);
 }

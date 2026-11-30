@@ -19,6 +19,7 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.context.annotation.Profile("!task-center-local")
 public class AliyunObjectStorage implements ObjectStorage {
     static final String PUBLICATION_IMAGE_PROCESS = "image/resize,m_lfit,w_720,h_1280,limit_1/quality,q_75/format,webp";
     private final KbStorageProperties properties;

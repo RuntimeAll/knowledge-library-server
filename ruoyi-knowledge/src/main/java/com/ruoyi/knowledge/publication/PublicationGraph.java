@@ -41,7 +41,8 @@ public class PublicationGraph {
         out.topicKeywords = PublicationTopics.read(row.topicKeywordsJson, support);
         List<PublicationQuestion> questions = mapper.questions(row.id);
         out.products = new ArrayList<>();
-        for (PublicationProduct p : mapper.products(row.id)) {
+        List<PublicationProduct> products = mapper.products(row.id);
+        for (PublicationProduct p : products) {
             ProductInput value = support.json.convertValue(p, ProductInput.class);
             value.questions = questions.stream().filter(q -> q.publicationProductId.equals(p.id))
                     .map(q -> support.json.convertValue(q, QuestionInput.class)).toList();
@@ -52,7 +53,6 @@ public class PublicationGraph {
         out.images = mapper.images(row.id).stream().map(x -> support.json.convertValue(x, ImageInput.class)).toList();
         List<PublicationBaiduFile> files = mapper.files(row.id);
         out.baiduShares = new ArrayList<>();
-        List<PublicationProduct> products = mapper.products(row.id);
         for (PublicationBaiduShare share : mapper.shares(row.id)) {
             ShareInput item = support.json.convertValue(share, ShareInput.class);
             item.files = new ArrayList<>();

@@ -44,6 +44,23 @@ class KbLayoutMapperTest {
     }
 
     @Test
+    void normalAndTestRenderWorkersUseDifferentQueueScopes() throws Exception {
+        Configuration configuration = new Configuration();
+        String resource = "mapper/knowledge/KbLayoutMapper.xml";
+        try (var input = getClass().getClassLoader().getResourceAsStream(resource)) {
+            new XMLMapperBuilder(input, configuration, resource, configuration.getSqlFragments()).parse();
+        }
+        String mapper = "com.ruoyi.knowledge.mapper.KbLayoutMapper.";
+        String normal = configuration.getMappedStatement(mapper + "nextJob").getBoundSql(null)
+                .getSql().replaceAll("\\s+", " ");
+        assertTrue(normal.contains("WHERE (status='QUEUED' OR (status='RUNNING' AND lease_until < NOW()))"));
+        assertTrue(normal.contains("AND (JSON_EXTRACT(config_snapshot_json, '$.request.testRunId') IS NULL"));
+        String test = configuration.getMappedStatement(mapper + "nextTestJob").getBoundSql(Map.of("runId", "test-run"))
+                .getSql();
+        assertTrue(test.contains("JSON_UNQUOTE(JSON_EXTRACT(config_snapshot_json, '$.request.testRunId')) = ?"));
+    }
+
+    @Test
     void leaseMutationsAndFencedArchiveUseDatabaseClock() throws Exception {
         Configuration c = new Configuration();
         String resource = "mapper/knowledge/KbLayoutMapper.xml";

@@ -70,9 +70,7 @@ public class KbFrozenProductArchiver {
             }
         data.getProfile().setAudienceRole(outputKey);
         data.getProfile().setCatalogStatus("READY");
-        data.setSnapshotJson(
-                KbLayoutProtocol.json(
-                        new KbProductCatalogSnapshot(
+        var catalogSnapshot = new KbProductCatalogSnapshot(
                                 "kb-product-snapshot/v2",
                                 data.getMaterialId(),
                                 job.getMaterialRowVersion(),
@@ -82,7 +80,18 @@ public class KbFrozenProductArchiver {
                                 data.getDeclaredKpIds(),
                                 data.getRegions(),
                                 data.getQuestionRefs(),
-                                data.getReferenceSources())));
+                                data.getReferenceSources());
+        if (frozen.getProductV2() == null) {
+            data.setSnapshotJson(KbLayoutProtocol.json(catalogSnapshot));
+        } else {
+            var stored = JSON.parseObject(KbLayoutProtocol.json(catalogSnapshot));
+            var version = JSON.parseObject(KbLayoutProtocol.json(frozen.getProductV2()));
+            version.put("questionRefs", version.get("slots"));
+            version.put("rendererFingerprint", claim.getRendererFingerprint());
+            version.put("audienceRole", outputKey);
+            stored.put("v2Archive", version);
+            data.setSnapshotJson(KbLayoutProtocol.json(stored));
+        }
         products.insert(data);
         if (data.getRootProductId() == null) products.initializeRoot(data.getId());
         catalog.persist("PRODUCT", data.getId(), data, job.getCreateBy(), true);

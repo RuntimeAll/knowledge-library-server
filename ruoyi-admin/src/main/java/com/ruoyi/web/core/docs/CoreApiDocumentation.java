@@ -38,7 +38,7 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
     private static final Map<String, String> TAGS = Map.of(
             "asset", "01 文件资产", "source", "02 来源资料", "question", "03 题目与知识内容",
             "product", "04 成品归档", "reference", "05 分类与参数支撑",
-            "review", "06 题目审核", "rendering", "07 模板生成");
+            "review", "06 题目审核", "rendering", "07 模板生成", "pipeline", "08 制作任务");
     private final CoreApiContracts contracts;
     private final boolean published;
     private final CoreApiSchemas schemas = new CoreApiSchemas();
@@ -138,7 +138,25 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
                 addPaginationParameter(parameters, parameter("reasonable", "query", false, new BooleanSchema()._default(reasonable), contract));
             }
         }
+        if (Set.of("productLibrary.list", "productLibrary.knowledgePoints").contains(api.value()) || api.value().startsWith("taskCenter.")) {
+            productLibraryPagination(parameters);
+        }
+        if ("productLibrary.knowledgePoints".equals(api.value())) {
+            parameters.stream().filter(value -> "parentId".equals(value.getName()))
+                    .forEach(value -> value.setSchema(new StringSchema()._default("0")));
+        }
         operation.setParameters(parameters.isEmpty() ? null : parameters);
+    }
+
+    private static void productLibraryPagination(List<Parameter> parameters) {
+        for (Parameter parameter : parameters) {
+            if ("pageNum".equals(parameter.getName())) {
+                parameter.setSchema(new IntegerSchema()._default(1).minimum(java.math.BigDecimal.ONE));
+            } else if ("pageSize".equals(parameter.getName())) {
+                parameter.setSchema(new IntegerSchema()._default(20).minimum(java.math.BigDecimal.ONE)
+                        .maximum(java.math.BigDecimal.valueOf(100)));
+            }
+        }
     }
 
     private static void addPaginationParameter(List<Parameter> parameters, Parameter fallback) {
@@ -307,6 +325,7 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
 
     private static void verifyPermission(HandlerMethod handler, CoreApi api, CoreApiContracts.Contract contract) {
         PreAuthorize permission = handler.getMethodAnnotation(PreAuthorize.class);
+        if (permission == null) { permission = handler.getBeanType().getAnnotation(PreAuthorize.class); }
         if (api.anonymous() && (permission != null
                 || handler.getMethodAnnotation(org.springframework.web.bind.annotation.GetMapping.class) == null)) {
             throw new IllegalStateException("Anonymous contract marker requires a GET handler without PreAuthorize");

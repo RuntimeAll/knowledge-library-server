@@ -17,6 +17,24 @@ public class KbMaterial extends BaseEntity {
     private List<KbQuestion> questions;
     private Boolean selectionValid;
     private Integer questionCount;
+    private String v2StructureJson;
+    private java.util.Map<String, Object> v2Structure;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getV2StructureJson() { return v2StructureJson; }
+    public void setV2StructureJson(String value) { v2StructureJson = value; }
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public java.util.Map<String, Object> getV2Structure() { return v2Structure; }
+
+    public void prepareV2Read(boolean includeStructure) {
+        if (v2StructureJson == null) return;
+        var structure = com.alibaba.fastjson2.JSON.parseObject(v2StructureJson);
+        if (includeStructure) v2Structure = structure;
+        var slots = structure.getJSONArray("slots");
+        if (slots != null) questionCount = slots.size();
+    }
     private List<String> unavailableQuestionIds = List.of();
     public List<String> getUnavailableQuestionIds() { return unavailableQuestionIds; }
     public void setUnavailableQuestionIds(List<String> value) { unavailableQuestionIds = value; }

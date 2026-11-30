@@ -40,6 +40,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     "springdoc.use-fqn=true", "springdoc.swagger-ui.disable-swagger-default-url=true",
     "springdoc.swagger-ui.persist-authorization=false", "springdoc.swagger-ui.deep-linking=true", "springdoc.swagger-ui.query-config-enabled=false",
     "springdoc.swagger-ui.validator-url=", "springdoc.swagger-ui.try-it-out-enabled=false",
+    "knowledge.task-center.enabled=true",
     "logging.config=classpath:logback-test.xml", "logging.level.root=WARN", "spring.main.banner-mode=off"
 })
 class CoreApiExportTest {
@@ -51,12 +52,14 @@ class CoreApiExportTest {
     @Autowired private com.ruoyi.knowledge.importing.IKbRecordImportService imports;
     @Autowired private com.ruoyi.knowledge.storage.IKbAssetService assets;
     @Autowired private com.ruoyi.knowledge.exporting.IKbExportService exports;
+    @Autowired private com.ruoyi.knowledge.taskcenter.TaskCenterInputService taskInputs;
+    @Autowired private com.ruoyi.knowledge.taskcenter.TaskCenterTeachingArchiveService teachingArchive;
     private MockMvc mvc;
     private final ObjectMapper json = new ObjectMapper();
 
     @BeforeEach
     void setup() {
-        reset(tokens, questions, regions, ingestion, imports, assets, exports);
+        reset(tokens, questions, regions, ingestion, imports, assets, exports, taskInputs, teachingArchive);
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(new ForwardedHeaderFilter(),
                 context.getBean("springSecurityFilterChain", Filter.class)).build();
     }
@@ -141,8 +144,42 @@ class CoreApiExportTest {
         observed.stream().filter(item -> Boolean.FALSE.equals(item.get("core")) && item.containsKey("operationId"))
                 .forEach(item -> selected.add(item.get("method") + " " + item.get("path")));
         assertEquals(selected, exported);
-        assertEquals(72, exported.size());
-        assertEquals(20, exported.stream().filter(route -> route.contains("/publications") || route.equals("GET /p/{shareCode}")).count());
+        var prd102 = Set.of(
+                "GET /knowledge/task-center/workspace-threads",
+                "GET /knowledge/task-center/workspace-threads/{rootTaskId}/rounds",
+                "GET /knowledge/task-center/workspace-preferences",
+                "PUT /knowledge/task-center/workspace-preferences",
+                "POST /knowledge/task-center/tasks/{id}/withdraw",
+                "POST /knowledge/task-center/product-reference-tasks",
+                "POST /knowledge/task-center/executions/{id}/reference-resources/{referenceId}/content",
+                "POST /knowledge/task-center/executions/{id}/agent-checkpoints",
+                "POST /knowledge/task-center/executions/{id}/input-requests",
+                "POST /knowledge/task-center/tasks/{id}/input-answers",
+                "GET /knowledge/product-library/{id}/versions",
+                "GET /knowledge/product-library/{id}/versions/{versionId}/origins",
+                "POST /knowledge/agent/product-composition",
+                "POST /knowledge/task-center/executions/{id}/teaching-archive",
+                "GET /knowledge/agent/product-composition/by-key",
+                "GET /knowledge/import/by-key");
+        assertTrue(exported.containsAll(prd102));
+        var followupRoutes = Set.of("GET /knowledge/task-center/drafts/{id}/message-operations/{operationKey}",
+                "POST /knowledge/question/granularity-exceptions/manual",
+                "POST /knowledge/task-center/executions/{id}/technical-retry");
+        assertTrue(exported.containsAll(followupRoutes));
+        var expedited = Set.of("GET /knowledge/publications/{id}/material-link", "POST /knowledge/publications/{id}/material-link",
+                "POST /knowledge/publications/{id}/material-link/revoke", "GET /public/publications/material-links/{id}/{operationId}/{token}",
+                "GET /public/publications/material-links/{id}/{operationId}/{token}/view",
+                "GET /public/publications/material-links/{id}/{operationId}/{token}/materials",
+                "GET /public/publications/material-links/{id}/{operationId}/{token}/assets/{assetId}");
+        assertTrue(exported.containsAll(expedited));
+        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size(), exported.size());
+        assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
+                        .filter(route -> route.contains("/task-center/")).count(),
+                exported.stream().filter(route -> route.contains("/task-center/")).count());
+        assertTrue(exported.contains("POST /knowledge/client/tasks"));
+        assertTrue(exported.contains("POST /knowledge/client/executions/claim"));
+        assertTrue(exported.contains("GET /knowledge/experience-versions/options"));
+        assertEquals(27, exported.stream().filter(route -> route.contains("/publications") || route.equals("GET /p/{shareCode}")).count());
         assertTrue(exported.contains("POST /knowledge/question/{id}/approve"));
         assertFalse(exported.contains("GET /knowledge/question/list"));
         Path root = projectRoot();
@@ -156,6 +193,14 @@ class CoreApiExportTest {
         assertBooleanQueryParameters(exportedSpec, false);
         assertInternalParameterShapes(exportedSpec);
         assertPublicationContracts(exportedSpec);
+        assertProductLibraryContracts(exportedSpec);
+        assertClassificationContracts(exportedSpec);
+        assertTaskCenterContracts(exportedSpec);
+        JsonNode importLookup = exportedSpec.path("paths").path("/knowledge/import/by-key").path("get");
+        assertEquals("question.getImportResultByKey", importLookup.path("operationId").asText());
+        assertEquals("idempotencyKey", importLookup.path("parameters").get(0).path("name").asText());
+        assertEquals("query", importLookup.path("parameters").get(0).path("in").asText());
+        assertTrue(importLookup.path("x-kb-business-errors").toString().contains("\"code\":404"));
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("serviceId", "knowledge");
         envelope.put("sourceKind", "registered-mappings");
@@ -182,6 +227,49 @@ class CoreApiExportTest {
         }));
     }
 
+    private static void assertTaskCenterContracts(JsonNode spec) {
+        String prefix = "/components/schemas/com.ruoyi.knowledge.taskcenter.TaskCenterModels.";
+        JsonNode submit = spec.at(prefix + "Submit");
+        assertTrue(submit.path("properties").has("spec"));
+        assertTrue(submit.at("/properties/spec/$ref").asText().endsWith(".Spec"));
+        JsonNode taskSpec = spec.at(prefix + "Spec");
+        assertFalse(taskSpec.path("properties").has("raw"), "canonical input cache is not a public field");
+        assertTrue(taskSpec.path("properties").has("deliverables"));
+        assertTrue(taskSpec.at("/properties/parameters/additionalProperties").asBoolean());
+        assertFalse(taskSpec.at("/properties/parameters/properties").has("empty"));
+        JsonNode manifest = spec.at(prefix + "Manifest");
+        assertFalse(manifest.path("properties").has("raw"));
+        assertTrue(manifest.at("/properties/files/items/$ref").asText().endsWith(".ManifestFile"));
+        assertEquals(2, spec.at(prefix + "Assignment.Response/properties/payload/anyOf/0/oneOf").size());
+        assertTrue(spec.at(prefix + "TaskPage.Response/properties/rows/items/$ref").asText().endsWith(".TaskView.Response"));
+        assertTrue(spec.at(prefix + "ResultPage.Response/properties/rows/items/$ref").asText().endsWith(".ResultView.Response"));
+        assertTrue(spec.at(prefix + "ResultView.Response/properties/manifest/additionalProperties").asBoolean());
+        assertFalse(spec.at(prefix + "ResultView.Response/properties/manifest/properties").has("empty"));
+        assertEquals("string", spec.at(prefix + "Confirm/properties/expectedRowVersion/type").asText());
+        JsonNode continuation = spec.at(prefix + "Continue");
+        assertTrue(continuation.path("required").toString().contains("\"operationKey\""));
+        assertTrue(continuation.path("required").toString().contains("\"expectedRowVersion\""));
+        assertTrue(continuation.path("properties").has("supplement"));
+        assertTrue(continuation.path("properties").has("attachments"));
+        for (String field : List.of("parentTaskId", "relationType", "queuedContinuation", "confirmationAvailable")) {
+            assertTrue(spec.at(prefix + "TaskView.Response/properties").has(field));
+        }
+        for (String field : List.of("historyRef", "continuationContext", "inputFiles")) {
+            assertTrue(spec.at(prefix + "TaskPayload.Response/properties").has(field));
+        }
+        assertEquals("taskCenter.continue", spec.at("/paths/~1knowledge~1task-center~1tasks~1{id}~1continue/post/operationId").asText());
+        assertEquals("taskCenter.listRounds", spec.at("/paths/~1knowledge~1task-center~1tasks~1{id}~1rounds/get/operationId").asText());
+        assertTrue(spec.at(prefix + "RoundPage.Response/properties/rows/items/$ref").asText().endsWith(".RoundView.Response"));
+        for (String path : List.of("rounds", "files/{fileId}")) {
+            Set<String> names = new java.util.HashSet<>();
+            spec.path("paths").path("/knowledge/task-center/tasks/{id}/"+path).path("get").path("parameters")
+                    .forEach(parameter -> names.add(parameter.path("name").asText()));
+            assertTrue(names.containsAll(List.of("executorId", "executionId")));
+        }
+        assertEquals("binary",spec.path("paths").path("/knowledge/task-center/executions/{id}/inputs/{assetId}").path("get")
+                .path("responses").path("200").path("content").path("application/octet-stream").path("schema").path("format").asText());
+    }
+
     private static void assertPublicationContracts(JsonNode spec) {
         Set<String> anonymous = new java.util.HashSet<>();
         spec.path("paths").properties().forEach(path -> path.getValue().properties().forEach(method -> {
@@ -194,7 +282,13 @@ class CoreApiExportTest {
             assertTrue(operation.path("responses").has("404"));
         }));
         assertEquals(Set.of("publication.publicGet", "publication.publicMaterials", "publication.publicRelations",
-                "publication.publicAsset", "publication.publicPage"), anonymous);
+                "publication.publicAsset", "publication.publicPage", "publication.publicMaterialLinkPage",
+                "publication.publicMaterialLinkView", "publication.publicMaterialLinkMaterials",
+                "publication.publicMaterialLinkAsset"), anonymous);
+        JsonNode asset = spec.at("/paths/~1public~1publications~1{shareCode}~1assets~1{assetId}~1content/get/parameters");
+        assertTrue(java.util.stream.StreamSupport.stream(asset.spliterator(), false).anyMatch(param ->
+                "scope".equals(param.path("name").asText()) && "query".equals(param.path("in").asText())
+                && !param.path("required").asBoolean(true)));
         JsonNode page = spec.at("/paths/~1knowledge~1publications/get/parameters");
         Set<String> names = new java.util.HashSet<>();
         page.forEach(parameter -> names.add(parameter.path("name").asText()));
@@ -202,6 +296,78 @@ class CoreApiExportTest {
         JsonNode command = spec.at("/components/schemas/com.ruoyi.knowledge.publication.PublicationModels.Command");
         assertEquals("string", command.at("/properties/expectedRowVersion/type").asText());
         assertFalse(command.path("additionalProperties").asBoolean(true));
+        JsonNode materialLink = spec.path("paths").path("/knowledge/publications/{id}/material-link");
+        assertEquals("publication.materialLinkIssue", materialLink.path("post").path("operationId").asText());
+        assertFalse(materialLink.path("post").path("security").isEmpty());
+        assertFalse(materialLink.path("get").path("security").isEmpty());
+        assertEquals("binary", spec.path("paths").path("/public/publications/material-links/{id}/{operationId}/{token}/assets/{assetId}")
+                .at("/get/responses/200/content/application~1octet-stream/schema/format").asText());
+    }
+
+    private static void assertProductLibraryContracts(JsonNode spec) {
+        JsonNode list = spec.at("/paths/~1knowledge~1product-library~1list/get");
+        Set<String> names = new java.util.HashSet<>();
+        list.path("parameters").forEach(parameter -> {
+            String name = parameter.path("name").asText();
+            names.add(name);
+            if ("pageNum".equals(name)) {
+                assertEquals(1, parameter.at("/schema/default").asInt());
+                assertEquals(1, parameter.at("/schema/minimum").asInt());
+            } else if ("pageSize".equals(name)) {
+                assertEquals(20, parameter.at("/schema/default").asInt());
+                assertEquals(1, parameter.at("/schema/minimum").asInt());
+                assertEquals(100, parameter.at("/schema/maximum").asInt());
+            }
+        });
+        assertEquals(Set.of("pageNum", "pageSize", "title", "subject", "subjects", "resourceType", "textbookVersion",
+                "grade", "term", "outlineId", "outlineNodeId", "kpId", "containsRole"), names);
+        assertEquals("productLibrary.list", list.path("operationId").asText());
+        assertFalse(list.path("security").isEmpty());
+        JsonNode models = spec.at("/components/schemas");
+        JsonNode page = models.path("com.ruoyi.knowledge.productlibrary.ProductLibraryModels.Page.Response");
+        assertTrue(page.path("properties").has("rows"));
+        assertTrue(page.path("properties").has("pageSize"));
+        JsonNode file = models.path("com.ruoyi.knowledge.productlibrary.ProductLibraryModels.ContentFile.Response");
+        assertTrue(file.at("/properties/productId/type").toString().contains("string"));
+        assertTrue(file.path("properties").has("answerForId"));
+        JsonNode command = models.path("com.ruoyi.knowledge.productlibrary.ProductLibraryModels.Register");
+        for (String required : List.of("operationKey", "mainProductId", "files")) {
+            assertTrue(command.path("required").toString().contains("\"" + required + "\""));
+        }
+        assertTrue(command.path("properties").has("expectedRowVersion"));
+        assertEquals("binary", spec.at("/paths/~1knowledge~1product-library~1{id}~1files~1{memberId}/get/responses/200/content/application~1octet-stream/schema/format").asText());
+    }
+
+    private static void assertClassificationContracts(JsonNode spec) {
+        JsonNode points = spec.at("/paths/~1knowledge~1product-library~1knowledge-points/get");
+        Set<String> fields = new java.util.HashSet<>();
+        points.path("parameters").forEach(value -> {
+            String name = value.path("name").asText(); fields.add(name);
+            if ("parentId".equals(name)) { assertEquals("0", value.at("/schema/default").asText()); }
+            if ("pageSize".equals(name)) {
+                assertEquals(20, value.at("/schema/default").asInt());
+                assertEquals(100, value.at("/schema/maximum").asInt());
+            }
+        });
+        assertEquals(Set.of("parentId", "keyword", "subject", "outlineId", "pageNum", "pageSize"), fields);
+        assertEquals("productLibrary.options", spec.at("/paths/~1knowledge~1product-library~1options/get/operationId").asText());
+        JsonNode preferences = spec.at("/paths/~1knowledge~1client~1preferences");
+        assertEquals("isAuthenticated()", preferences.at("/put/x-kb-permission-rule").asText());
+        JsonNode models = spec.at("/components/schemas");
+        JsonNode request = models.path("com.ruoyi.knowledge.clientpreference.ClientPreferenceModels.Update");
+        assertEquals(Set.of("subject", "textbookVersion", "grade", "term", "rowVersion"),
+                new java.util.HashSet<>(request.path("properties").properties().stream().map(java.util.Map.Entry::getKey).toList()));
+        assertTrue(request.path("required").toString().contains("rowVersion"));
+        assertTrue(allowsNull(request.at("/properties/subject")));
+        JsonNode workspace = models.path("com.ruoyi.knowledge.clientpreference.WorkspacePreferenceModels.Preferences");
+        assertTrue(allowsNull(workspace.at("/properties/primarySubject")));
+        JsonNode repeat = models.path("com.ruoyi.knowledge.layout.KbTemplateOrganization")
+                .at("/properties/repeatHeadingPerSection");
+        assertTrue(repeat.path("type").toString().contains("boolean"));
+        assertTrue(allowsNull(repeat));
+        assertFalse(repeat.has("default"));
+        assertFalse(models.path("com.ruoyi.knowledge.layout.KbTemplateOrganization")
+                .path("required").toString().contains("repeatHeadingPerSection"));
     }
 
     private void assertBooleanQueryParameters(JsonNode spec, boolean published) throws Exception {
@@ -329,6 +495,11 @@ class CoreApiExportTest {
                 .at("/properties/rowVersion/type").asText());
         assertTrue(models.path("com.ruoyi.knowledge.storage.domain.KbAsset.Response")
                 .at("/properties/fileSize/type").toString().contains("string"));
+        assertTrue(models.path("com.ruoyi.knowledge.domain.KbProduct")
+                .at("/properties/primaryProductId/writeOnly").asBoolean());
+        JsonNode responseParent = models.path("com.ruoyi.knowledge.domain.KbProduct.Response")
+                .at("/properties/primaryProductId");
+        assertTrue(responseParent.isMissingNode() || responseParent.path("writeOnly").asBoolean());
         assertFalse(models.path("com.ruoyi.knowledge.importing.dto.KbRecordsRequest").path("additionalProperties").asBoolean(true));
         assertFalse(models.has("com.ruoyi.common.core.domain.entity.SysUser"));
         assertTrue(models.path("com.ruoyi.knowledge.domain.dto.KbOutlineOptions.Option.Response").path("properties").has("label"));
@@ -502,6 +673,50 @@ class CoreApiExportTest {
     }
 
     @Test
+    void incompatibleSvgQuestionImageReportsBadInputBeforeAssetRegistration() throws Exception {
+        var mapper = mock(com.ruoyi.knowledge.storage.mapper.KbAssetMapper.class);
+        var storage = mock(com.ruoyi.knowledge.storage.ObjectStorage.class);
+        var properties = new com.ruoyi.knowledge.storage.KbStorageProperties();
+        properties.setBucket("fixture-bucket");
+        var tx = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        var actual = new com.ruoyi.knowledge.storage.KbAssetServiceImpl(mapper, storage, properties, tx);
+        authenticate(Set.of("knowledge:asset:upload"));
+        when(assets.upload(any(), eq("QUESTION_IMAGE"), isNull(), eq("svg-fixture"))).thenAnswer(call ->
+                actual.upload(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3)));
+        String svg = "<svg width='1' height='1' aria-labelledby='title'><title id='title'>旋转图</title>"
+                + "<rect width='1' height='1'/></svg>";
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "figure.svg", "image/svg+xml",
+                svg.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        mvc.perform(multipart("/knowledge/asset/upload").file(file).param("purpose", "QUESTION_IMAGE")
+                        .param("idempotencyKey", "svg-fixture").header("Authorization", "Bearer isolated"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.msg").value("题图上传失败：SVG 未通过静态图形校验。请核对原图后导出为同图 PNG 再上传。"));
+        verifyNoInteractions(mapper, storage);
+    }
+
+    @Test
+    void boundExecutionInputStreamsOriginalBytesWithoutGlobalAssetPermission() throws Exception {
+        authenticate(Set.of("knowledge:client:query"));
+        mvc.perform(get("/knowledge/task-center/executions/current/inputs/1").param("executorId","mac").header("Authorization","Bearer isolated"))
+                .andExpect(jsonPath("$.code").value(403)); verifyNoInteractions(taskInputs,assets);
+        authenticate(Set.of("knowledge:client:execute")); byte[] bytes="原始参考文件字节".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(taskInputs.file("current","1","mac")).thenReturn(new com.ruoyi.knowledge.taskcenter.TaskCenterModels.InputFile("1",1,"参考.pdf","application/pdf",bytes.length,"0".repeat(64),null));
+        when(assets.openTaskContent(1L)).thenAnswer(invocation->new java.io.ByteArrayInputStream(bytes));
+        mvc.perform(get("/knowledge/task-center/executions/current/inputs/1").param("executorId","mac").header("Authorization","Bearer isolated"))
+                .andExpect(content().contentType("application/octet-stream")).andExpect(content().bytes(bytes))
+                .andExpect(header().string("X-Content-Type-Options","nosniff")).andExpect(header().string("Cache-Control","private, no-store"));
+        when(taskInputs.file("current","2","mac")).thenThrow(new com.ruoyi.common.exception.ServiceException("文件不属于当前执行的冻结参考",403));
+        mvc.perform(get("/knowledge/task-center/executions/current/inputs/2").param("executorId","mac").header("Authorization","Bearer isolated"))
+                .andExpect(jsonPath("$.code").value(403));
+        mvc.perform(get("/knowledge/asset/1/content").header("Authorization","Bearer isolated")).andExpect(jsonPath("$.code").value(403));
+        verify(assets,times(1)).openTaskContent(1L);
+        verify(assets,never()).openTaskContent(2L);
+        verify(assets,never()).openContent(any());
+    }
+
+    @Test
     void binarySuccessJsonFailureAndPartialImportAreDifferentResults() throws Exception {
         authenticate(Set.of("knowledge:question:export", "knowledge:import:execute"));
         when(exports.export(any())).thenReturn(new byte[]{80, 75, 3, 4});
@@ -544,6 +759,29 @@ class CoreApiExportTest {
                 "GET /knowledge/outline/options", "GET /knowledge/outline/list", "GET /knowledge/outline/{id}",
                 "GET /knowledge/kp/list", "GET /knowledge/kp/{id}", "GET /knowledge/region/list", "GET /knowledge/region/{code}",
                 "GET /knowledge/material/list", "GET /knowledge/material/{id}");
+    }
+
+    @Test
+    void teachingArchiveAcceptsOnlyExecutionPermissionWithoutProductWritePermissions() throws Exception {
+        String route = "/knowledge/task-center/executions/current/teaching-archive";
+        String sha = "a".repeat(64);
+        String request = json.writeValueAsString(Map.of(
+                "lease", Map.of("executorId", "mac", "epoch", "1", "leaseToken", "example-only"),
+                "inputHash", sha, "resolvedInputHash", sha,
+                "files", List.of(Map.of("fileId", "student", "assetId", "10", "role", "STUDENT",
+                        "sha256", sha, "size", 500, "pageCount", 2))));
+        authenticate(Set.of("knowledge:client:query", "knowledge:client:submit"));
+        mvc.perform(post(route).header("Authorization", "Bearer isolated").contentType("application/json").content(request))
+                .andExpect(jsonPath("$.code").value(403));
+        verifyNoInteractions(teachingArchive);
+
+        authenticate(Set.of("knowledge:client:execute"));
+        var exact = new com.ruoyi.knowledge.productlibrary.ProductLibraryModels.VersionView(
+                "version-exact", "work-exact", 1, "READY", List.of(), 1000L, null);
+        when(teachingArchive.archive(eq("current"), any())).thenReturn(exact);
+        mvc.perform(post(route).header("Authorization", "Bearer isolated").contentType("application/json").content(request))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.id").value("version-exact"));
     }
 
     private void authenticate(Set<String> permissions) {

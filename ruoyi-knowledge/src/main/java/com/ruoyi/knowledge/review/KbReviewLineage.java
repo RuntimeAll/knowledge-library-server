@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Validates immutable ancestry separately from the current question's normal-use projection. */
 final class KbReviewLineage {
@@ -57,7 +58,7 @@ final class KbReviewLineage {
                     || !currentParents.equals(parentFacts(binding.facts()))
                     || mapper.frozenParentMatches(child.getId(), Long.valueOf(binding.parentFreeze().questionId())) != 1)
                 { continue; }
-            Traversal traversal = new Traversal(true);
+            Traversal traversal = new Traversal(true, new EvidenceIndex(ledger.operations(), ledger.bindings()));
             traversal.active.add(child.getId().toString());
             if (validParents(binding, traversal, 0)) { return binding; }
         }
@@ -99,7 +100,15 @@ final class KbReviewLineage {
 
     /** Deliberately performs no SQL: safe before PageHelper's first count/page statement. */
     boolean evidenceValid(ReviewModels.Prepared prepared) {
-        return validEvidence(prepared, new Traversal(false), 0);
+        var index = new EvidenceIndex(ledger.operations(), ledger.bindings());
+        return validEvidence(prepared, new Traversal(false, index), 0);
+    }
+
+    /** One ledger view per projection; retain the per-approval traversal limits and evidence checks. */
+    Predicate<ReviewModels.Prepared> projectionEvidenceValidator(List<ReviewModels.Prepared> operations) {
+        // Read the binding records once even for ordinary approvals so corrupt ledger files still fail closed.
+        var index = new EvidenceIndex(operations, operations.isEmpty() ? List.of() : ledger.bindings());
+        return prepared -> validEvidence(prepared, new Traversal(false, index), 0);
     }
 
     private boolean validEvidence(ReviewModels.Prepared prepared, Traversal traversal, int depth) {
@@ -110,7 +119,7 @@ final class KbReviewLineage {
             Object value;
             if ("EXCEPTION".equals(evidence.kind())) { value = ledger.exception(evidence.identity()); }
             else if ("BINDING".equals(evidence.kind())) {
-                ReviewModels.ImportBinding binding = traversal.bindings.get(evidence.identity());
+                ReviewModels.ImportBinding binding = traversal.index.binding(evidence.identity());
                 if (binding == null || !prepared.after().questionId().equals(binding.questionId())
                         || !parentFacts(prepared.after().facts()).equals(parentFacts(binding.facts()))
                         || !validParents(binding, traversal, depth)) { return false; }
@@ -146,7 +155,7 @@ final class KbReviewLineage {
         if (known != null) { return known; }
         if (++traversal.nodes > MAX_NODES) { return false; }
         ReviewModels.Prepared approval = ledger.prepared(frozen.approvalOperationId());
-        if (!matchesApproval(frozen, approval) || invalidated(frozen, traversal.operations)) { return false; }
+        if (!matchesApproval(frozen, approval) || invalidated(frozen, traversal.index.operations)) { return false; }
         if (traversal.live) {
             KbQuestion parent = full(Long.valueOf(frozen.questionId()));
             List<ReviewModels.Fact> currentFacts = mapper.facts(parent.getId());
@@ -214,16 +223,34 @@ final class KbReviewLineage {
         return KbReviewLedger.hash(JSON.toJSONBytes(List.of(KbQuestionFingerprint.content(question), facts)));
     }
 
-    private final class Traversal {
+    private static final class EvidenceIndex {
+        private final List<ReviewModels.Prepared> operations;
+        private final List<ReviewModels.ImportBinding> records;
+        private Map<String, ReviewModels.ImportBinding> bindings;
+
+        private EvidenceIndex(List<ReviewModels.Prepared> operations, List<ReviewModels.ImportBinding> records) {
+            this.operations = operations;
+            this.records = records;
+        }
+
+        private ReviewModels.ImportBinding binding(String id) {
+            if (bindings == null) {
+                bindings = new HashMap<>();
+                for (ReviewModels.ImportBinding record : records) { bindings.put(record.bindingId(), record); }
+            }
+            return bindings.get(id);
+        }
+    }
+
+    private static final class Traversal {
         private final boolean live;
+        private final EvidenceIndex index;
         private final Set<String> active = new HashSet<>();
         private final Map<String, Boolean> completed = new HashMap<>();
-        private final Map<String, ReviewModels.ImportBinding> bindings = new HashMap<>();
-        private final List<ReviewModels.Prepared> operations = ledger.operations();
         private int nodes;
-        private Traversal(boolean live) {
+        private Traversal(boolean live, EvidenceIndex index) {
             this.live = live;
-            for (ReviewModels.ImportBinding binding : ledger.bindings()) { bindings.put(binding.bindingId(), binding); }
+            this.index = index;
         }
     }
 }

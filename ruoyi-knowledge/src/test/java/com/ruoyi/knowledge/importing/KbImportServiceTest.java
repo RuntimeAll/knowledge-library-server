@@ -12,7 +12,9 @@ import java.io.ByteArrayInputStream;
 import java.util.concurrent.atomic.AtomicReference;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.html.KbHtmlCodec;
+import com.ruoyi.knowledge.html.HtmlQuestionDocument;
 import com.ruoyi.knowledge.importing.domain.KbImportBatch;
 import com.ruoyi.knowledge.importing.domain.KbImportItem;
 import com.ruoyi.knowledge.importing.domain.KbImportResource;
@@ -24,6 +26,8 @@ import com.ruoyi.knowledge.storage.KbAssetServiceImpl;
 import com.ruoyi.knowledge.service.IKbQuestionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -107,9 +111,11 @@ class KbImportServiceTest {
         }
     }
 
-    @Test
-    void rejectsCrossInstanceUpdateBeforeTouchingQuestion() {
-        String html = head() + "<meta name='kb-origin' content='another-instance'><article data-client-key='q' data-intent='update' data-question-id='1' data-row-version='1'><section data-part='stem'>2+2</section></article>";
+    @ParameterizedTest
+    @ValueSource(strings = {"data-intent='update'", ""})
+    void rejectsCrossInstanceUpdateBeforeTouchingQuestion(String operation) {
+        String html = head() + "<meta name='kb-origin' content='another-instance'><article data-client-key='q' "
+                + operation + " data-question-id='1' data-row-version='1'><section data-part='stem'>2+2</section></article>";
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::getUsername).thenReturn("agent");
             KbImportBatch result = service.importHtml(file(html), List.of(), "key-1", null, null);
@@ -117,6 +123,48 @@ class KbImportServiceTest {
             verify(worker, never()).write(any(), anyInt(), any());
             verifyNoInteractions(resolver);
             assertTrue(items.get(0).getMessage().contains("kb-origin"));
+        }
+    }
+
+    @Test
+    void sameTargetAndVersionInOneBatchCannotCreateAnotherQuestionOrOverwriteTheFirstRevision() {
+        KbHtmlCodec codec = new KbHtmlCodec();
+        IKbQuestionService questions = mock(IKbQuestionService.class);
+        IKbSourceService sources = mock(IKbSourceService.class);
+        KbImportItemWorker realWorker = new KbImportItemWorker(questions, sources, mapper, codec);
+        service = new KbImportServiceImpl(mapper, codec, resolver, realWorker, assets, sources, leases);
+        when(mapper.lockOwnedBatch(1L, "lease-token")).thenAnswer(invocation -> stored.get());
+        when(mapper.renewClaim(1L, "lease-token")).thenReturn(1);
+        when(resolver.resolve(any(), anyList(), isNull())).thenAnswer(invocation -> {
+            HtmlQuestionDocument document = invocation.getArgument(0);
+            return new ResolvedArticle(document, codec.sanitize(document.stem()), null, null, List.of(), document.fingerprint());
+        });
+        KbQuestion original = new KbQuestion();
+        original.setId(41L);
+        original.setRowVersion(0L);
+        when(questions.get(41L)).thenReturn(original);
+        when(questions.updateImportedQuestion(any())).thenAnswer(invocation -> {
+            KbQuestion changed = invocation.getArgument(0);
+            changed.setRowVersion(changed.getRowVersion() + 1);
+            return changed;
+        });
+        String html = head() + """
+                <meta name='kb-origin' content='current-instance'>
+                <article data-client-key='legacy' data-question-id='41' data-row-version='0'><section data-part='stem'>第一次修订</section></article>
+                <article data-client-key='duplicate' data-intent='update' data-question-id='41' data-row-version='0'><section data-part='stem'>同一旧版本的第二次修订</section></article>
+                """;
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::getUsername).thenReturn("agent");
+            KbImportBatch result = service.importHtml(file(html), List.of(), "same-version", null, null);
+            assertEquals("PARTIAL", result.getStatus());
+            assertEquals(41L, items.get(0).getQuestionId());
+            assertEquals("update", items.get(0).getIntent());
+            assertEquals("FAILED", items.get(1).getStatus());
+            assertTrue(items.get(1).getMessage().contains("题目已被修改"));
+            assertEquals("第一次修订", original.getStemText());
+            verify(questions).updateImportedQuestion(any());
+            verify(questions, never()).createImportedQuestion(any());
+            verify(mapper, never()).insertIdentity(any());
         }
     }
 

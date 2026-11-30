@@ -25,7 +25,11 @@ final class KbReviewCandidateBinding {
         KbOccurrence occurrence = occurrences.get(0);
         if (!"VERIFIED".equals(occurrence.getMatchStatus())
                 || !Objects.equals(question.getStemHash(), occurrence.getMatchedStemHash())
-                || !sameLocation(proof.sourceLocator(), occurrence)) { return false; }
+                || !sameLocation(proof.sourceLocator(), occurrence)
+                || (proof.manualEvidence() != null && (occurrence.getEvidenceAssetId() == null
+                    || !proof.manualEvidence().sourceAssetId().equals(occurrence.getEvidenceAssetId().toString())))) {
+            return false;
+        }
         List<ReviewModels.Fact> before = byKind(binding.facts(), "OCCURRENCE");
         List<ReviewModels.Fact> after = byKind(current, "OCCURRENCE");
         if (before.size() != after.size()) { return false; }

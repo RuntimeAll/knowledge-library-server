@@ -9,4 +9,10 @@ public record KbRendererInput(
         KbExperienceVersion template,
         KbRenderRequest config,
         List<KbRenderItem> items,
-        List<KbLayoutAsset> assets) {}
+        List<KbLayoutAsset> assets,
+        KbRenderV2Snapshot productV2) {
+    public KbRendererInput(String schemaVersion, String jobId, KbExperienceVersion template, KbRenderRequest config,
+            List<KbRenderItem> items, List<KbLayoutAsset> assets) {
+        this(schemaVersion, jobId, template, config, items, assets, null);
+    }
+}

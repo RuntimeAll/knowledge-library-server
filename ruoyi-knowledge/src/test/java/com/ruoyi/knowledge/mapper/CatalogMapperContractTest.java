@@ -59,6 +59,21 @@ class CatalogMapperContractTest {
     }
 
     @Test
+    void occurrenceFiltersComposeWithoutFusingSqlTokens() {
+        KbOccurrenceQuery query = new KbOccurrenceQuery();
+        String statement = "KbOccurrenceMapper.selectCatalogList";
+        assertFalse(sql(statement, query).contains(" WHERE "));
+        query.setSourceId(193L);
+        assertTrue(sql(statement, query).contains("WHERE qs.source_id=? ORDER BY qs.id DESC"));
+        query.setQuestionId(4972L);
+        assertTrue(sql(statement, query).contains("WHERE qs.question_id=? AND qs.source_id=? ORDER BY qs.id DESC"));
+        query.setMatchStatus("VERIFIED");
+        query.setCollectionKind("WRONG_QUESTION");
+        assertTrue(sql(statement, query).contains(
+                "WHERE qs.question_id=? AND qs.source_id=? AND qs.match_status=? AND EXISTS("));
+    }
+
+    @Test
     void actualCoverageAndDeclaredCoverageStaySeparate() {
         KbCatalogQuery q = new KbCatalogQuery();
         q.setKpId(9L);

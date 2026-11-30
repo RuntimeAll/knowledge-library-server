@@ -31,6 +31,7 @@ public class PublicationShareService {
     }
     public PublicationOperation retry(Long id, Command command) {
         service.support.permission("shareRetry");
+        service.support.requireDistribution();
         Publication row = service.require(id); service.support.own(row);
         PublicationOperation op = service.mapper.operation(id, command.operationKey);
         if (op == null || !"GENERATE_LINK".equals(op.action) || !Objects.equals(op.parentOperationId, command.saleOperationId)) {
@@ -41,6 +42,7 @@ public class PublicationShareService {
         return generate(id, command.saleOperationId);
     }
     public PublicationOperation generate(Long id, Long saleId) {
+        service.support.requireDistribution();
         // One server process owns the review ledger. Serialize only this publication's slow OSS work;
         // the global quality gate is deliberately released while bytes are uploaded.
         var lock = generationLocks[Math.floorMod(id.hashCode(), generationLocks.length)];
@@ -148,7 +150,7 @@ public class PublicationShareService {
             Publication locked = service.lock(id); assertCurrent(locked, saleId, sale.contentVersion);
             Command command = new Command(); command.operationKey = "generate:" + saleId;
             command.expectedRowVersion = row.rowVersion; command.contentVersion = row.contentVersion; command.saleOperationId = saleId;
-            PublicationOperation op = service.newOperation(locked, command, "GENERATE_LINK", new Snapshot(snapshot.publication(), snapshot.check(), command, service.support.deliveryMode()));
+            PublicationOperation op = service.newOperation(locked, command, "GENERATE_LINK", new Snapshot(snapshot.publication(), snapshot.check(), command, service.support.deliveryMode(), snapshot.releaseFacts()));
             op.parentOperationId = saleId; op.attemptCount = 1;
             PublicationService.changed(service.mapper.updatePublicationOperation(op)); op.rowVersion++; return op;
         });

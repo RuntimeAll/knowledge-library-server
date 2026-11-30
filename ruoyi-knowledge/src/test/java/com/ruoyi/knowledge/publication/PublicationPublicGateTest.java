@@ -16,29 +16,92 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class PublicationPublicGateTest {
     @Test void temporaryDependencyFailureDoesNotPermanentlyDisableShare() {
-        Fixture f = new Fixture(); when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class))).thenThrow(new IllegalStateException("temporary"));
-        PublicationException error = assertThrows(PublicationException.class, () -> f.publicApi.get(f.row.shareCode));
+        Fixture f = new Fixture(); when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class), any(Snapshot.class), nullable(Input.class))).thenThrow(new IllegalStateException("temporary"));
+        PublicationException error = assertThrows(PublicationException.class, () -> f.publicApi.relations(f.row.shareCode, new RelationQuery()));
         assertEquals(503, error.getCode()); verify(f.mapper, never()).updatePublication(any());
     }
-    @Test void provenDependencyChangeDisablesShareWithoutPublishingChangedContent() {
+    @Test void provenDependencyChangeRejectsLiveRelationsButKeepsFrozenMaterials() {
         Fixture f = new Fixture(); CheckResult changed = new CheckResult(); changed.status = "PASSED"; changed.dependencyHash = "changed";
-        when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class))).thenReturn(changed); when(f.mapper.lock(1L)).thenReturn(f.row);
-        when(f.mapper.updatePublication(f.row)).thenReturn(1);
-        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.get(f.row.shareCode)).getCode());
-        assertEquals("DISABLED", f.row.shareState); verify(f.mapper).updatePublication(f.row);
+        when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class), any(Snapshot.class), nullable(Input.class))).thenReturn(changed);
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.relations(f.row.shareCode, new RelationQuery())).getCode());
+        assertEquals("READY", f.row.shareState); verify(f.mapper, never()).updatePublication(any());
+        assertEquals("定稿标题", f.publicApi.get(f.row.shareCode).title());
         verifyNoInteractions(f.assets);
     }
     @Test void preparingShareCannotReadGraphEvenWithOldReadyAsset() {
         Fixture f = new Fixture(); f.row.status = "PREPARING";
         assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.get(f.row.shareCode)).getCode());
-        verifyNoInteractions(f.checks); verifyNoInteractions(f.assets);
+        verifyNoInteractions(f.checks, f.graph, f.assets);
+        verify(f.mapper, never()).publicSaleSnapshot(any(), any(), any());
+    }
+    @Test void distributionSwitchPreservesSaleStatusAndBlocksAssetAndStateAccess() {
+        Fixture f = new Fixture();
+        f.properties.setDistributionEnabled(false);
+        assertEquals("ON_SALE", f.service.result(f.row).publicationStatus);
+        assertNull(f.service.shareUrl(f.row));
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.get(f.row.shareCode)).getCode());
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.page(f.row.shareCode)).getCode());
+        var links = new PublicationMaterialLinkService(f.service, mock(PublicationMaterialLinkAssets.class));
+        assertEquals(404, assertThrows(PublicationException.class, () -> links.page(1L, 3L, "a".repeat(64))).getCode());
+
+        var shares = new PublicationShareService(f.service, null, f.assets, f.properties, null);
+        var sales = new PublicationSaleService(f.service, null, null, null, shares);
+        var downloads = new PublicationDownloadService(f.service, f.checks, f.assets);
+        PublicationSaleRecoveryTest.login("test-owner", java.util.Set.of("knowledge:publication:sale",
+                "knowledge:publication:shareRetry", "knowledge:publication:query"));
+        try {
+            assertEquals(503, assertThrows(PublicationException.class, () -> sales.sale(1L, new Command())).getCode());
+            assertEquals(503, assertThrows(PublicationException.class, () -> shares.retry(1L, new Command())).getCode());
+            assertEquals(503, assertThrows(PublicationException.class, () -> shares.generate(1L, 3L)).getCode());
+            var linkRequest = new PublicationMaterialLinks.Request("development-link", 1L, 1L, "fixture");
+            assertEquals(503, assertThrows(PublicationException.class, () -> links.issue(1L, linkRequest)).getCode());
+            assertEquals(503, assertThrows(PublicationException.class, () -> downloads.issue(1L)).getCode());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verifyNoInteractions(f.mapper, f.assets);
     }
     @Test void publicHtmlKeepsOnlyScopedProxyImagesAndRemovesExecutableContent() {
         Fixture f = new Fixture();
         String html = f.publicApi.sanitize("<script>alert(1)</script><img data-asset-id='7' src='https://external.invalid/x' onerror='x()'><img data-asset-id='8' src='x'><a href='javascript:alert(1)'>label</a>", f.row, java.util.Set.of(7L));
-        assertTrue(html.contains("/public/publications/" + f.row.shareCode + "/assets/7/content?contentVersion=1"));
+        assertTrue(html.contains("/public/publications/" + f.row.shareCode + "/assets/7/content?contentVersion=1&amp;scope=RELATION"));
         assertFalse(html.contains("script")); assertFalse(html.contains("onerror")); assertFalse(html.contains("external.invalid"));
         assertFalse(html.contains("assets/8")); assertFalse(html.contains("javascript:"));
+    }
+    @Test void pageAndMaterialsUseCurrentSaleAndNeverAuditQuestionsOrWalkRelations() {
+        Fixture f = new Fixture();
+        var archived = new com.ruoyi.knowledge.storage.domain.KbAsset(); archived.setContentType("text/html");
+        when(f.assets.requireReady(8L)).thenReturn(archived);
+        assertSame(archived, f.publicApi.page(f.row.shareCode));
+        assertEquals("定稿标题", f.publicApi.get(f.row.shareCode).title());
+        assertNull(f.publicApi.get(f.row.shareCode).relationCounts());
+        assertEquals("发售时正文", f.publicApi.materials(f.row.shareCode, "BODY", null, null).text());
+        assertEquals(404, assertThrows(PublicationException.class,
+                () -> f.publicApi.asset(f.row.shareCode, 987L, 1L)).getCode());
+        assertEquals(404, assertThrows(PublicationException.class,
+                () -> f.publicApi.asset(f.row.shareCode, 987L, 2L)).getCode());
+        verifyNoInteractions(f.checks, f.graph);
+        verify(f.mapper, never()).getOperation(any(), any());
+        verify(f.mapper, never()).publicRelationCounts(any());
+        verify(f.mapper, never()).allowedAssets(any());
+        verify(f.assets, never()).requireReady(987L);
+        f.row.shareState = "DISABLED";
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.page(f.row.shareCode)).getCode());
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.get(f.row.shareCode)).getCode());
+    }
+    @Test void unrelatedAssetWithExplicitRelationScopeIsRejectedBeforeAudit() {
+        Fixture f = new Fixture();
+        assertEquals(404, assertThrows(PublicationException.class,
+                () -> f.publicApi.asset(f.row.shareCode, 987L, 1L, "RELATION")).getCode());
+        verifyNoInteractions(f.checks, f.graph, f.assets);
+    }
+    @Test void matchingRowStillRequiresSuccessfulSaleForThisEdition() {
+        Fixture f = new Fixture();
+        when(f.mapper.publicSaleExists(1L, 3L, 1L)).thenReturn(false);
+        when(f.mapper.publicSaleSnapshot(1L, 3L, 1L)).thenReturn(null);
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.page(f.row.shareCode)).getCode());
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.get(f.row.shareCode)).getCode());
+        verifyNoInteractions(f.checks, f.graph, f.assets);
     }
     static class Fixture {
         final PublicationMapper mapper = mock(PublicationMapper.class);
@@ -47,18 +110,27 @@ class PublicationPublicGateTest {
         final PublicationGraph graph = mock(PublicationGraph.class);
         final Publication row = new Publication();
         final PublicationPublicService publicApi;
+        final PublicationSupport support;
+        final PublicationProperties properties = new PublicationProperties();
+        final PublicationService service;
+        final PublicationOperation op = new PublicationOperation();
         Fixture() {
-            PublicationProperties properties = new PublicationProperties(); properties.setEnabled(true);
+            properties.setEnabled(true);
             PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
             when(manager.getTransaction(any(TransactionDefinition.class))).thenReturn(new SimpleTransactionStatus());
-            PublicationSupport support = new PublicationSupport(manager, new KbReviewGate(), properties);
-            PublicationService service = new PublicationService(mapper, support, graph, mock(KbAgentSubmissionMapper.class));
+            support = new PublicationSupport(manager, new KbReviewGate(), properties);
+            service = new PublicationService(mapper, support, graph, mock(KbAgentSubmissionMapper.class));
             row.id = 1L; row.rowVersion = 1L; row.contentVersion = 1L; row.sharedContentVersion = 1L;
-            row.status = "ON_SALE"; row.shareState = "READY"; row.shareCode = "a".repeat(32); row.lastSaleOperationId = 3L;
+            row.status = "ON_SALE"; row.shareState = "READY"; row.shareAssetId = 8L; row.shareContentType = "text/html";
+            row.title = "当前行的标题不用于取用"; row.shareCode = "a".repeat(32); row.lastSaleOperationId = 3L;
             when(mapper.byCode(row.shareCode)).thenReturn(row);
-            PublicationOperation op = new PublicationOperation(); op.id = 3L; op.action = "SALE"; op.status = "SUCCEEDED";
+            op.id = 3L; op.action = "SALE"; op.status = "SUCCEEDED"; op.contentVersion = 1L;
             CheckResult result = new CheckResult(); result.status = "PASSED"; result.dependencyHash = "original";
-            op.snapshotJson = support.encode(new Snapshot(new Input(), result));
+            Input input = new Input(); input.title = "定稿标题"; input.postBody = "发售时正文";
+            input.images = java.util.List.of(); input.products = java.util.List.of(); input.baiduShares = java.util.List.of();
+            op.snapshotJson = support.encode(new Snapshot(input, result));
+            when(mapper.publicSaleExists(1L, 3L, 1L)).thenReturn(true);
+            when(mapper.publicSaleSnapshot(1L, 3L, 1L)).thenAnswer(call -> op.snapshotJson);
             when(mapper.getOperation(1L, 3L)).thenReturn(op);
             publicApi = new PublicationPublicService(service, checks, assets, mock(KbAssetMapper.class));
         }

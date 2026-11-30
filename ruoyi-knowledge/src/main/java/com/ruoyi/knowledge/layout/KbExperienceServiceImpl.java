@@ -20,12 +20,15 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
     private final KbLayoutMapper mapper;
     private final IKbAssetService assets;
     private final KnowledgeDictionary dict;
+    private final KbExperienceApplicabilityService applicability;
 
     public KbExperienceServiceImpl(
-            KbLayoutMapper mapper, IKbAssetService assets, KnowledgeDictionary dict) {
+            KbLayoutMapper mapper, IKbAssetService assets, KnowledgeDictionary dict,
+            KbExperienceApplicabilityService applicability) {
         this.mapper = mapper;
         this.assets = assets;
         this.dict = dict;
+        this.applicability = applicability;
     }
 
     public List<KbExperience> list(KbExperience q) {
@@ -38,9 +41,12 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     private void validate(KbExperience d) {
         d.setName(text(d.getName(), "经验名称", 200));
-        d.setExperienceType(choice(d.getExperienceType(), "LAYOUT", "LAYOUT"));
+        d.setExperienceType(choice(d.getExperienceType(), "LAYOUT", "LAYOUT", "SOURCE_TEMPLATE"));
         d.setStatus(choice(d.getStatus(), "ACTIVE", "ACTIVE", "DISABLED"));
-        dict.validate("kb_experience_type", d.getExperienceType(), "经验类型");
+        // Source templates have an explicit built-in type; no dictionary migration is required.
+        if (!KbSourceTemplateProtocol.EXPERIENCE_TYPE.equals(d.getExperienceType())) {
+            dict.validate("kb_experience_type", d.getExperienceType(), "经验类型");
+        }
         dict.validate("kb_experience_status", d.getStatus(), "经验状态");
         KbLayoutProtocol.limit(d.getDescription(), 10000, "说明");
         KbLayoutProtocol.limit(d.getUsageNotes(), 20000, "使用经验");
@@ -64,6 +70,12 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
         if (d.getCode() != null && !d.getCode().equals(old.getCode()))
             throw new ServiceException("经验code不能更换", 409);
         d.setCode(old.getCode());
+        if (d.getExperienceType() == null) {
+            d.setExperienceType(old.getExperienceType());
+        }
+        if (!Objects.equals(d.getExperienceType(), old.getExperienceType())) {
+            throw new ServiceException("经验类型不能更换，请创建新经验", 409);
+        }
         validate(d);
         d.setUpdateBy(SecurityUtils.getUsername());
         changed(mapper.updateExperience(d));
@@ -72,24 +84,38 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     @Transactional
     public void delete(Long[] ids) {
-        for (Long id : ids) {
+        var orderedIds = Arrays.stream(ids).distinct().sorted().toList();
+        List<KbExperienceVersion> versions = new ArrayList<>();
+        for (Long id : orderedIds) {
             found(mapper.lockExperience(id));
-            var versions = mapper.versions(id, null);
-            for (var v : versions) {
-                unreferenced(mapper.versionJobs(v.getId()), "模板版本仍被生成任务引用");
-                mapper.deleteVersionAssets(v.getId());
-                mapper.deleteVersion(v.getId());
-            }
-            mapper.deleteExperience(id);
+            // 创建草稿先锁目录；发布、更新及单版删除锁版本。必须读加锁后的当前状态。
+            versions.addAll(mapper.lockVersionsForDeletion(id));
         }
+        versions.forEach(this::requireDeletableDraft);
+        versions.forEach(v -> removeDraft(v.getId()));
+        orderedIds.forEach(id -> changed(mapper.deleteExperience(id)));
     }
 
     public List<KbExperienceVersion> versions(Long id, String status) {
-        return mapper.versions(id, status);
+        var versions = mapper.versions(id, status);
+        applicability.attach(versions);
+        return versions;
     }
 
     public List<KbExperienceVersion> options() {
-        return mapper.options();
+        var versions = mapper.options();
+        applicability.attach(versions);
+        return versions;
+    }
+
+    public List<KbExperienceVersion> options(String taskType, String exerciseTypeCode) {
+        return applicability.options(taskType, exerciseTypeCode);
+    }
+
+    @Override
+    public List<KbExperienceVersion> latest(String taskType, String exerciseTypeCode,
+            String subject, String textbookVersion, String grade, String term) {
+        return applicability.latest(taskType, exerciseTypeCode, null, subject, textbookVersion, grade, term);
     }
 
     public static KbExperienceVersion decode(KbExperienceVersion v) {
@@ -101,7 +127,9 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     public KbExperienceVersion version(Long id) {
         var v = decode(found(mapper.version(id)));
+        v.includeV2Definition();
         v.setAssets(mapper.versionAssets(id));
+        applicability.attach(List.of(v));
         return v;
     }
 
@@ -113,10 +141,22 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
         return v;
     }
 
-    private void prepare(KbExperienceVersion v) {
-        KbLayoutProtocol.template(v);
+    private void prepare(KbExperienceVersion v, KbExperience experience) {
+        KbSourceTemplateProtocol.experienceType(v, experience.getExperienceType());
+        boolean v2 = KbTemplateV2Contract.SCHEMA.equals(v.getSchemaVersion());
+        if (v2) {
+            KbLayoutProtocol.limit(v.getChangeNote(), 10000, "变更说明");
+        } else {
+            // Legacy reads may expose an imported v2 evidence shadow. Keep it unchanged.
+            v.setV2DefinitionJson(null);
+            KbLayoutProtocol.template(v);
+        }
+        boolean sourceTemplate = KbSourceTemplateProtocol.matches(v);
         Set<String> keys = new HashSet<>();
         Set<Long> ids = new HashSet<>();
+        if (KbLayoutProtocol.list(v.getAssets()).stream().anyMatch(Objects::isNull)) {
+            throw new ServiceException("模板资源不能为空", 400);
+        }
         for (var a :
                 KbLayoutProtocol.list(v.getAssets()).stream()
                         .sorted(
@@ -124,29 +164,31 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
                                         KbLayoutAsset::getAssetId,
                                         Comparator.nullsFirst(Comparator.naturalOrder())))
                         .toList()) {
+            if (a.getAssetId() == null) {
+                throw new ServiceException("模板资源须携带资产ID", 400);
+            }
             KbLayoutProtocol.key(a.getResourceKey(), 128);
             if (a.getResourceKey().matches("^(question|output|source|template):.*"))
                 throw new ServiceException("模板资源不能使用系统保留前缀", 400);
             if (!keys.add(a.getResourceKey())) throw new ServiceException("模板资源标识重复", 400);
             var stored = assets.requireReady(a.getAssetId());
-            if (!stored.getContentType().startsWith("image/"))
+            if (!sourceTemplate && (stored.getContentType() == null
+                    || !stored.getContentType().startsWith("image/"))) {
                 throw new ServiceException("模板资源只支持图片", 400);
-            a.setAssetRole("TEMPLATE_IMAGE");
+            }
+            a.setAssetRole(sourceTemplate ? "TEMPLATE_SOURCE" : "TEMPLATE_IMAGE");
             a.setSha256(stored.getSha256());
             a.setMimeType(stored.getContentType());
             ids.add(a.getAssetId());
         }
-        for (var image : Jsoup.parseBodyFragment(v.getDefinition().getHtml()).select("img")) {
-            if (image.hasAttr("data-kb-resource") && !keys.contains(image.attr("data-kb-resource")))
-                throw new ServiceException("模板缺少资源：" + image.attr("data-kb-resource"), 400);
-            if (image.hasAttr("data-asset-id")) {
-                try {
-                    if (!ids.contains(Long.valueOf(image.attr("data-asset-id"))))
-                        throw new NumberFormatException();
-                } catch (NumberFormatException e) {
-                    throw new ServiceException("模板图片资产未登记", 400);
-                }
-            }
+        if (v2) {
+            prepareV2(v);
+            return;
+        }
+        if (sourceTemplate) {
+            KbSourceTemplateProtocol.resources(v, keys);
+        } else {
+            validateNativeResources(v, keys, ids);
         }
         v.setFieldSchemaJson(KbLayoutProtocol.json(v.getFieldSchema()));
         v.setDefaultValuesJson(KbLayoutProtocol.json(v.getDefaultValues()));
@@ -169,6 +211,34 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
                                         .toList())));
     }
 
+    private void prepareV2(KbExperienceVersion version) {
+        var definition = KbTemplateV2Contract.parse(version.getV2DefinitionJson());
+        KbTemplateV2Contract.verifyAssets(definition, version.getAssets());
+        version.setV2DefinitionJson(definition.body().toString());
+        version.setDefinitionHash(definition.definitionHash());
+        // These existing columns remain valid JSON for readers of the legacy row projection.
+        version.setFieldSchemaJson("[]");
+        version.setDefaultValuesJson("{}");
+        version.setDefinitionJson("{}");
+    }
+
+    private void validateNativeResources(KbExperienceVersion version, Set<String> keys, Set<Long> ids) {
+        for (var image : Jsoup.parseBodyFragment(version.getDefinition().getHtml()).select("img")) {
+            if (image.hasAttr("data-kb-resource") && !keys.contains(image.attr("data-kb-resource"))) {
+                throw new ServiceException("模板缺少资源：" + image.attr("data-kb-resource"), 400);
+            }
+            if (image.hasAttr("data-asset-id")) {
+                try {
+                    if (!ids.contains(Long.valueOf(image.attr("data-asset-id")))) {
+                        throw new NumberFormatException();
+                    }
+                } catch (NumberFormatException e) {
+                    throw new ServiceException("模板图片资产未登记", 400);
+                }
+            }
+        }
+    }
+
     private record ResourceIdentity(
             String resourceKey, Long assetId, String assetRole, String sha256) {}
 
@@ -182,15 +252,54 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     @Transactional
     public KbExperienceVersion createVersion(Long id, KbExperienceVersion d) {
-        found(mapper.lockExperience(id));
-        prepare(d);
+        var experience = found(mapper.lockExperience(id));
+        d.setApplicability(applicability.normalize(d.getApplicability()));
+        prepare(d, experience);
         d.setId(null);
         d.setExperienceId(id);
-        d.setVersionNo(mapper.nextVersion(id));
         d.setCreateBy(SecurityUtils.getUsername());
+        if (KbTemplateV2Contract.SCHEMA.equals(d.getSchemaVersion())) {
+            KbExperienceVersion replay = prepareV2Creation(d);
+            if (replay != null) return replay;
+        } else {
+            d.setVersionNo(mapper.nextVersion(id));
+        }
         mapper.insertVersion(d);
         saveAssets(d);
+        applicability.replaceDraft(d.getId(), d.getApplicability());
         return version(d.getId());
+    }
+
+    private KbExperienceVersion prepareV2Creation(KbExperienceVersion version) {
+        String key = KbLayoutProtocol.key(version.getIdempotencyKey(), 64);
+        Integer expected = version.getExpectedVersionNo();
+        if (expected == null || expected < 0) {
+            throw new ServiceException("TEMPLATE_VERSION_CONFLICT expectedVersionNo 须提供最新版本号", 409);
+        }
+        String hash = KbLayoutProtocol.hash(List.of(version.getDefinitionHash(), expected, version.getApplicability(),
+                Objects.toString(version.getChangeNote(), "")));
+        var old = mapper.findVersionBySaveKey(version.getExperienceId(), version.getCreateBy(), key);
+        if (old != null) {
+            if (!hash.equals(JSON.parseObject(old.getV2DefinitionJson()).getString("_saveRequestHash"))) {
+                throw new ServiceException("TEMPLATE_VERSION_CONFLICT idempotencyKey 已用于其他模板定义", 409);
+            }
+            return version(old.getId());
+        }
+        int next = mapper.nextVersion(version.getExperienceId());
+        if (next - 1 != expected) {
+            throw new ServiceException("TEMPLATE_VERSION_CONFLICT expectedVersionNo 已过期", 409);
+        }
+        version.setVersionNo(next);
+        addV2SaveIdentity(version, key, hash);
+        return null;
+    }
+
+    private void addV2SaveIdentity(KbExperienceVersion version, String key, String hash) {
+        if (key == null) return;
+        var json = JSON.parseObject(version.getV2DefinitionJson());
+        json.put("_saveKey", key);
+        json.put("_saveRequestHash", hash);
+        version.setV2DefinitionJson(json.toJSONString());
     }
 
     @Transactional
@@ -199,22 +308,54 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
         com.ruoyi.knowledge.service.impl.KnowledgeRules.version(
                 d.getRowVersion(), old.getRowVersion());
         if (!"DRAFT".equals(old.getStatus())) throw new ServiceException("已发布模板不可修改，请创建新版本", 409);
+        boolean wasV2 = KbTemplateV2Contract.SCHEMA.equals(old.getSchemaVersion());
+        boolean isV2 = KbTemplateV2Contract.SCHEMA.equals(d.getSchemaVersion());
+        if (wasV2 != isV2) {
+            throw new ServiceException("TEMPLATE_VERSION_CONFLICT 模板协议变更须创建新版本", 409);
+        }
+        if (d.getApplicability() == null) {
+            applicability.attach(List.of(old));
+            d.setApplicability(old.getApplicability());
+        }
+        d.setApplicability(applicability.normalize(d.getApplicability()));
         d.setId(id);
         d.setExperienceId(old.getExperienceId());
-        prepare(d);
+        prepare(d, get(old.getExperienceId()));
+        if (wasV2) {
+            var saved = JSON.parseObject(old.getV2DefinitionJson());
+            addV2SaveIdentity(d, saved.getString("_saveKey"), saved.getString("_saveRequestHash"));
+        }
         d.setUpdateBy(SecurityUtils.getUsername());
         changed(mapper.updateVersion(d));
         saveAssets(d);
+        applicability.replaceDraft(id, d.getApplicability());
         return version(id);
     }
 
     @Transactional
     public KbExperienceVersion publish(Long id, Long rowVersion, String actor) {
+        return publish(id, rowVersion, actor, null);
+    }
+
+    @Override
+    @Transactional
+    public KbExperienceVersion publish(Long id, Long rowVersion, String actor, String expectedDefinitionHash) {
         var old = found(mapper.lockVersion(id));
         com.ruoyi.knowledge.service.impl.KnowledgeRules.version(rowVersion, old.getRowVersion());
         if (!"DRAFT".equals(old.getStatus())) throw new ServiceException("只能发布草稿版本", 409);
         var v = version(id);
-        prepare(v);
+        String storedHash = v.getDefinitionHash();
+        boolean v2 = KbTemplateV2Contract.SCHEMA.equals(v.getSchemaVersion());
+        if (v2 && (expectedDefinitionHash == null || !expectedDefinitionHash.equals(storedHash))) {
+            throw new ServiceException("TEMPLATE_VERSION_CONFLICT expectedDefinitionHash 已过期或未提供", 409);
+        }
+        prepare(v, get(v.getExperienceId()));
+        if (v2 && !Objects.equals(storedHash, v.getDefinitionHash())) {
+            throw new ServiceException("TEMPLATE_VERSION_CONFLICT 草稿定义或资源摘要已变化", 409);
+        }
+        if (KbSourceTemplateProtocol.matches(v) && !Objects.equals(storedHash, v.getDefinitionHash())) {
+            throw new ServiceException("源模板定义或资源身份已变化，请重新保存草稿", 409);
+        }
         dict.validate("kb_experience_version_status", "PUBLISHED", "版本状态");
         v.setPublishBy(actor);
         changed(mapper.publishVersion(v));
@@ -223,9 +364,21 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     @Transactional
     public void deleteVersion(Long id) {
-        found(mapper.lockVersion(id));
-        unreferenced(mapper.versionJobs(id), "模板版本仍被生成任务引用");
+        requireDeletableDraft(found(mapper.lockVersion(id)));
+        removeDraft(id);
+    }
+
+    private void requireDeletableDraft(KbExperienceVersion version) {
+        if (!"DRAFT".equals(version.getStatus())) {
+            throw new ServiceException("已发布模板版本不可删除；可停用模板目录或创建新版本", 409);
+        }
+        unreferenced(mapper.versionJobs(version.getId()), "模板版本仍被生成任务引用");
+        unreferenced(mapper.versionSubmissions(version.getId()), "模板版本仍被制作提交引用");
+    }
+
+    private void removeDraft(Long id) {
+        applicability.deleteForVersion(id);
         mapper.deleteVersionAssets(id);
-        mapper.deleteVersion(id);
+        changed(mapper.deleteVersion(id));
     }
 }

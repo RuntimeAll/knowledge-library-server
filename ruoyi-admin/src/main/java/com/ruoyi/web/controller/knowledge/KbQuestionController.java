@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 题库的管理接口。正文导入和文件流量使用独立接口。 */
@@ -33,7 +34,7 @@ public class KbQuestionController extends BaseController {
 
     @PreAuthorize("@ss.hasPermi('knowledge:question:list')")
     @GetMapping("/list")
-    @com.ruoyi.web.core.docs.CoreApi(value = "question.list", response = com.ruoyi.knowledge.domain.KbQuestion.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"purpose", "ids", "pageNum", "pageSize", "title", "query", "matchMode", "kpId", "expand", "hasImage", "status", "subject", "contentKind", "layoutMode", "unitKind", "paginationMode", "outlineId", "outlineNodeId", "questionType", "difficulty", "creationKind", "sourceId", "verifiedOnly", "wrongOnly", "wrongSourceId", "examSourceId", "examPurpose", "examYear", "examRegionCode", "examRegionDescendants"})
+    @com.ruoyi.web.core.docs.CoreApi(value = "question.list", response = com.ruoyi.knowledge.domain.KbQuestion.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"purpose", "excludeDeleted", "ids", "pageNum", "pageSize", "title", "query", "matchMode", "kpId", "expand", "hasImage", "status", "subject", "contentKind", "layoutMode", "unitKind", "paginationMode", "outlineId", "outlineNodeId", "questionType", "difficulty", "creationKind", "sourceId", "verifiedOnly", "wrongOnly", "wrongSourceId", "examSourceId", "examPurpose", "examYear", "examRegionCode", "examRegionDescendants"})
     public TableDataInfo list(KbQuestionQuery query) {
         query.validatePage();
         service.prepareQuery(query);
@@ -44,8 +45,11 @@ public class KbQuestionController extends BaseController {
     @PreAuthorize("@ss.hasPermi('knowledge:question:query')")
     @GetMapping("/{id}")
     @com.ruoyi.web.core.docs.CoreApi(value = "question.get", response = com.ruoyi.knowledge.domain.KbQuestion.class)
-    public AjaxResult get(@PathVariable Long id) {
-        return success(service.get(id));
+    public AjaxResult get(@PathVariable Long id,
+                          @RequestParam(name = "includeRecord", defaultValue = "false") boolean includeRecord) {
+        KbQuestion question = service.get(id);
+        if (includeRecord) question.includeReadRecord();
+        return success(question);
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:question:edit')")

@@ -35,7 +35,9 @@ public class PublicationSaleService {
         this.service = service; this.checks = checks; this.bridge = bridge; this.reviews = reviews; this.shares = shares;
     }
     public SaleResult sale(Long id, Command command) {
-        service.support.permission("sale"); PublicationService.key(command.operationKey);
+        service.support.permission("sale");
+        service.support.requireDistribution();
+        PublicationService.key(command.operationKey);
         PublicationOperation op = service.support.gated(() -> advance(id, command));
         PublicationOperation generation = null;
         if ("SUCCEEDED".equals(op.status)) { generation = shares.generate(id, op.id); }
@@ -89,7 +91,14 @@ public class PublicationSaleService {
         current.checkId = stored.id;
         return service.support.transaction(() -> {
             Publication locked = service.lock(row.id); service.support.versions(locked, c); service.noActiveSale(row.id);
-            return service.newOperation(locked, c, "SALE", new Snapshot(service.graph.read(locked), current));
+            var input = service.graph.read(locked);
+            if (!"PUBLIC_PAGE".equals(service.support.deliveryMode())) {
+                return service.newOperation(locked, c, "SALE", new Snapshot(input, current));
+            }
+            List<Long> ids = input.products.stream().map(p -> p.productId).toList();
+            var release = new PublicationModels.ReleaseFacts(ids.isEmpty() ? List.of() : service.mapper.productFacts(ids),
+                    service.mapper.publicRelationCounts(PublicationService.scope(locked.id, current)));
+            return service.newOperation(locked, c, "SALE", new Snapshot(input, current, null, null, release));
         });
     }
     private void advanceQuestions(Publication row, PublicationOperation op, Snapshot snapshot,

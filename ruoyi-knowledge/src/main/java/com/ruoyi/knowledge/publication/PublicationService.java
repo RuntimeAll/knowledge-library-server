@@ -80,13 +80,14 @@ public class PublicationService {
         out.latestOperation = receipt(row, mapper.latestOperation(row.id));
         out.relationsSummary = relationSummary(row, out.latestCheck);
         out.permissions = new AllowedActions(support.has("edit") && "PREPARING".equals(row.status),
-                support.has("check"), support.has("sale"), support.has("retract"),
+                support.has("check"), support.distributionEnabled() && support.has("sale"), support.has("retract"),
                 support.has("remove"), support.has("restore"), canRetryGeneration(row), support.has("sale") && support.has("query"));
         if (out.products.isEmpty()) { out.missingItems.add(new Issue("PRODUCT_REQUIRED", "products", null, null, "成品尚未登记")); }
         return out;
     }
     private boolean canRetryGeneration(Publication row) {
-        if (!support.has("shareRetry") || !"ON_SALE".equals(row.status) || row.lastSaleOperationId == null) { return false; }
+        if (!support.distributionEnabled() || !support.has("shareRetry")
+                || !"ON_SALE".equals(row.status) || row.lastSaleOperationId == null) { return false; }
         PublicationOperation generation = mapper.operation(row.id, "generate:" + row.lastSaleOperationId);
         return generation != null && !"SUCCEEDED".equals(generation.status) && support.sameActor(generation);
     }
@@ -116,12 +117,21 @@ public class PublicationService {
         return support.gated(() -> support.transaction(() -> {
             Registration reg = register("publicationUpdate", id(publicationId), command, () -> {
                 Publication row = lock(publicationId); support.own(row); support.versions(row, command);
-                preparing(row); noActiveSale(row.id); graph.validate(command.publication); apply(row, command.publication);
+                preparing(row); noActiveSale(row.id); graph.validate(command.publication);
+                invalidateMaterialLinkOnEdit(row, command.publication);
+                apply(row, command.publication);
                 row.contentVersion++; support.updated(row); changed(mapper.updatePublication(row));
                 graph.replace(publicationId, command.publication); return publicationId;
             });
             Detail out = detailOf(require(publicationId)); out.registration = reg; return out;
         }));
+    }
+    private void invalidateMaterialLinkOnEdit(Publication row, Input input) {
+        if (mapper.activeMaterialLink(row.id) == null) { return; }
+        var current = PublicationMaterialLinks.Selection.read(row, mapper, support);
+        if (!current.equals(PublicationMaterialLinks.Selection.from(input, current.topicKeywords()))) {
+            mapper.invalidateMaterialLinks(row.id, support.actor());
+        }
     }
     public ImportResult importOne(Command command) {
         support.permission("import"); requireInput(command);
@@ -228,6 +238,9 @@ public class PublicationService {
                 case "DELETE" -> !"DELETED".equals(row.status); default -> "DELETED".equals(row.status); };
             if (!allowed) { throw fail(409, "STATE_CONFLICT", "当前状态不能执行此操作"); }
             PublicationOperation op = newOperation(row, command, action, new Snapshot(graph.read(row), null));
+            if ("DELETE".equals(action) || "RETRACT".equals(action)) {
+                mapper.invalidateMaterialLinks(row.id, support.actor());
+            }
             row.status = "DELETE".equals(action) ? "DELETED" : "PREPARING";
             row.deletedAt = "DELETE".equals(action) ? new Date() : null; row.shareState = "DISABLED";
             support.updated(row); changed(mapper.updatePublication(row)); row.rowVersion++;
@@ -240,7 +253,7 @@ public class PublicationService {
         op.publicationId = row.id; op.operationKey = c.operationKey; op.action = action;
         op.requestHash = support.hash(c); op.contentVersion = row.contentVersion; op.expectedRowVersion = c.expectedRowVersion;
         op.actorId = com.ruoyi.common.utils.SecurityUtils.getUserId(); op.actorName = support.actor();
-        op.checkId = c.checkId; op.status = "PENDING"; op.attemptCount = 0; op.snapshotJson = support.encode(new Snapshot(snapshot.publication(), snapshot.check(), c, snapshot.deliveryMode()));
+        op.checkId = c.checkId; op.status = "PENDING"; op.attemptCount = 0; op.snapshotJson = support.encode(new Snapshot(snapshot.publication(), snapshot.check(), c, snapshot.deliveryMode(), snapshot.releaseFacts()));
         mapper.insertPublicationOperation(op); return op;
     }
     public void same(PublicationOperation op, Command c, String action) {

@@ -202,6 +202,16 @@ public class KbSourceServiceImpl implements IKbSourceService {
                 || !Objects.equals(previous.getQuestionId(), data.getQuestionId()))
             throw new ServiceException("出处不能改挂到另一来源或题目", 400);
         version(data.getRowVersion(), previous.getRowVersion());
+        if (q.getV2RecordJson() != null && !data.isIntakeV2()) {
+            boolean sameScore = previous.getScore() == null ? data.getScore() == null
+                    : data.getScore() != null && previous.getScore().compareTo(data.getScore()) == 0;
+            if (!sameScore || !Objects.equals(previous.getQuestionNo(), data.getQuestionNo())
+                    || !Objects.equals(previous.getPageFrom(), data.getPageFrom())
+                    || !Objects.equals(previous.getPageTo(), data.getPageTo())) {
+                throw new ServiceException("v2 原卷题号、页码及分值须通过统一录题修订", 409);
+            }
+            data.setIntakeV2(true);
+        }
         validateOccurrence(data, q);
         changed(occurrences.update(data));
         return flags(found(occurrences.selectById(data.getId())));
@@ -313,11 +323,12 @@ public class KbSourceServiceImpl implements IKbSourceService {
                 || data.getPageTo() != null
                         && (data.getPageFrom() == null || data.getPageTo() < data.getPageFrom()))
             throw new ServiceException("页码范围无效", 400);
-        if (data.getScore() != null
-                && (data.getScore().signum() < 0
-                        || data.getScore().compareTo(new java.math.BigDecimal("9999.9")) > 0
-                        || data.getScore().stripTrailingZeros().scale() > 1))
-            throw new ServiceException("分值须为0至9999.9，最多一位小数", 400);
+        int scoreScale = data.isIntakeV2() ? 2 : 1;
+        java.math.BigDecimal maxScore = new java.math.BigDecimal(data.isIntakeV2() ? "99999.99" : "9999.9");
+        if (data.getScore() != null && (data.getScore().signum() < 0
+                || data.getScore().compareTo(maxScore) > 0 || data.getScore().stripTrailingZeros().scale() > scoreScale)) {
+            throw new ServiceException("分值须为 0 至 " + maxScore + "，最多 " + scoreScale + " 位小数", 400);
+        }
         if (data.getQuestionNo() != null && data.getPageFrom() != null)
             unreferenced(occurrences.countPosition(data), "该页码题号已有出处，请编辑原记录");
         data.setMatchStatus(

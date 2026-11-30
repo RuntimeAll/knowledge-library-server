@@ -11,6 +11,10 @@ public class KbRenderProperties {
     private String script = "../tools/layout-renderer/render.mjs";
     private String workDirectory = "../.runtime/render-jobs";
     private int timeoutSeconds = 1200;
+    private String testRunId;
+
+    public String getTestRunId() { return testRunId; }
+    public void setTestRunId(String value) { testRunId = value; }
 
     public boolean isEnabled() {
         return enabled;

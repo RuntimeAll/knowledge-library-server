@@ -50,8 +50,10 @@ public final class KbLayoutProtocol {
     }
 
     public static void template(KbExperienceVersion version) {
-        if (!"kb-layout-template/v1".equals(version.getSchemaVersion()))
-            throw new ServiceException("模板协议必须为kb-layout-template/v1", 400);
+        if (!"kb-layout-template/v1".equals(version.getSchemaVersion())
+                && !KbSourceTemplateProtocol.matches(version)) {
+            throw new ServiceException("模板协议必须为kb-layout-template/v1或kb-source-template/v1", 400);
+        }
         var fields = list(version.getFieldSchema());
         if (fields.isEmpty() || fields.size() > 64) throw new ServiceException("模板字段须为1至64项", 400);
         Set<String> keys = new HashSet<>();
@@ -70,6 +72,14 @@ public final class KbLayoutProtocol {
         parameters(version, version.getDefaultValues(), false);
         KbTemplateDefinition d = version.getDefinition();
         if (d == null) throw new ServiceException("缺少模板definition", 400);
+        if (KbSourceTemplateProtocol.matches(version)) {
+            KbSourceTemplateProtocol.definition(version);
+            limit(version.getChangeNote(), 10000, "变更说明");
+            return;
+        }
+        if (d.getSource() != null) {
+            throw new ServiceException("原生打印模板不能声明source", 400);
+        }
         d.setHtml(text(d.getHtml(), "模板HTML", 100000));
         if (d.getCss() == null) d.setCss("");
         limit(d.getCss(), 100000, "模板CSS");
@@ -147,6 +157,7 @@ public final class KbLayoutProtocol {
         o.setSectionPageBreak(Boolean.TRUE.equals(o.getSectionPageBreak()));
         o.setDayPageBreak(Boolean.TRUE.equals(o.getDayPageBreak()));
         o.setAnswerOnlyContinuous(Boolean.TRUE.equals(o.getAnswerOnlyContinuous()));
+        validateRepeatedHeading(o, !body.select("[data-kb-field=title]").isEmpty());
         var c = d.getContent();
         if (c == null) {
             c = new KbTemplateContent();
@@ -169,6 +180,23 @@ public final class KbLayoutProtocol {
         c.setShowAnalysis(Boolean.TRUE.equals(c.getShowAnalysis()));
         c.setImageMaxWidthPercent(range(c.getImageMaxWidthPercent(), 100, 10, 100, "图片宽度"));
         limit(version.getChangeNote(), 10000, "变更说明");
+    }
+
+    private static void validateRepeatedHeading(
+            KbTemplateOrganization organization, boolean hasTitleField) {
+        // Keep null omitted: defaulting this new field would change legacy definition hashes.
+        if (!Boolean.TRUE.equals(organization.getRepeatHeadingPerSection())) {
+            return;
+        }
+        if (!hasTitleField) {
+            throw new ServiceException("重复标题区须包含title标题字段", 400);
+        }
+        if (!Boolean.TRUE.equals(organization.getSectionPageBreak())) {
+            throw new ServiceException("重复标题区须按栏目独立起页", 400);
+        }
+        if (Boolean.TRUE.equals(organization.getAnswerOnlyContinuous())) {
+            throw new ServiceException("重复标题区不能与独立答案连续排同时启用", 400);
+        }
     }
 
     public static void css(String css) {

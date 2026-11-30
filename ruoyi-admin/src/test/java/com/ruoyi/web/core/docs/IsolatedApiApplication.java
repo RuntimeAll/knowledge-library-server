@@ -65,6 +65,21 @@ public class IsolatedApiApplication {
     @Bean(name = "ss")
     PermissionService permissions() { return new PermissionService(); }
 
+    @Bean
+    com.ruoyi.knowledge.service.impl.KnowledgeDictionary isolatedSubjectDictionary() {
+        return Mockito.mock(com.ruoyi.knowledge.service.impl.KnowledgeDictionary.class);
+    }
+
+    @Bean
+    com.ruoyi.knowledge.taskcenter.TaskCenterProductReference isolatedTaskProductReferences() {
+        return Mockito.mock(com.ruoyi.knowledge.taskcenter.TaskCenterProductReference.class);
+    }
+
+    @Bean
+    com.ruoyi.knowledge.review.KbManualGranularityReview isolatedManualGranularityReview() {
+        return Mockito.mock(com.ruoyi.knowledge.review.KbManualGranularityReview.class);
+    }
+
     static class ControllerRegistry implements ImportBeanDefinitionRegistrar {
         @Override
         public void registerBeanDefinitions(AnnotationMetadata metadata, BeanDefinitionRegistry registry) {
@@ -91,6 +106,12 @@ public class IsolatedApiApplication {
 
     static Set<Class<?>> controllerTypes() {
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        // This scanner is constructed outside Spring's context. Explicitly enable only
+        // the transport marker; constructors below remain mocked and no services start.
+        var environment = new org.springframework.core.env.StandardEnvironment();
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                "isolated-task-center-contracts", java.util.Map.of("knowledge.task-center.enabled", "true")));
+        scanner.setEnvironment(environment);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         Set<Class<?>> types = new LinkedHashSet<>();
         scanner.findCandidateComponents("com.ruoyi.web.controller.knowledge").forEach(candidate -> {

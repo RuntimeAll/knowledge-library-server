@@ -15,6 +15,11 @@
         <result property="edition" column="edition"/>
         <result property="catalogSource" column="catalog_source"/>
         <result property="status" column="status"/>
+        <result property="coverageStatus" column="coverage_status"/>
+        <result property="coverageNote" column="coverage_note"/>
+        <result property="coverageVersion" column="coverage_version"/>
+        <result property="nodeCount" column="node_count"/>
+        <result property="pendingKpCount" column="pending_kp_count"/>
         <result property="rowVersion" column="row_version"/>
         <result property="createBy" column="create_by"/>
         <result property="createTime" column="create_time"/>
@@ -22,10 +27,23 @@
         <result property="updateTime" column="update_time"/>
         <result property="remark" column="remark"/>
     </resultMap>
-    <select id="selectById" resultMap="result">SELECT * FROM kb_outline WHERE id=#{id}</select>
+    <sql id="coverageCounts">
+        (SELECT COUNT(*) FROM kb_outline_node n WHERE n.outline_id=o.id) AS node_count,
+        (SELECT COUNT(*) FROM kb_kp_outline b WHERE b.outline_id=o.id
+          AND NOT EXISTS (
+            SELECT 1 FROM kb_outline_node_kp m
+            JOIN kb_outline_node n ON n.id=m.node_id
+            WHERE m.kp_id=b.kp_id AND n.outline_id=b.outline_id
+          )) AS pending_kp_count
+    </sql>
+    <select id="selectById" resultMap="result">
+        SELECT o.*, <include refid="coverageCounts"/>
+        FROM kb_outline o WHERE o.id=#{id}
+    </select>
     <select id="lockById" resultMap="result">SELECT * FROM kb_outline WHERE id=#{id} FOR UPDATE</select>
     <select id="selectList" resultMap="result">
-        SELECT * FROM kb_outline
+        SELECT o.*, <include refid="coverageCounts"/>
+        FROM kb_outline o
         <where>
             <if test="title != null and title != ''">AND title LIKE CONCAT('%', #{title}, '%')</if>
             <if test="catalogKind != null and catalogKind != ''">AND catalog_kind=#{catalogKind}</if>
@@ -34,11 +52,44 @@
             <if test="grade != null and grade != ''">AND grade=#{grade}</if>
             <if test="term != null and term != ''">AND term=#{term}</if>
             <if test="status != null and status != ''">AND status=#{status}</if>
+            <if test="coverageStatus != null and coverageStatus != ''">
+                <choose>
+                    <when test="coverageStatus == 'EMPTY'">
+                        AND NOT EXISTS (SELECT 1 FROM kb_outline_node n WHERE n.outline_id=o.id)
+                    </when>
+                    <otherwise>
+                        AND o.coverage_status=#{coverageStatus}
+                        AND EXISTS (SELECT 1 FROM kb_outline_node n WHERE n.outline_id=o.id)
+                    </otherwise>
+                </choose>
+            </if>
         </where>
-         ORDER BY id DESC
+        ORDER BY o.id DESC
+    </select>
+    <select id="countMatchingTextbook" resultType="long">
+        SELECT COUNT(*) FROM kb_outline
+        WHERE catalog_kind='TEXTBOOK' AND subject=#{subject} AND grade=#{grade} AND term=#{term}
+          AND CASE textbook_version
+                  WHEN '浙教版' THEN 'ZHEJIAO'
+                  WHEN '人教版' THEN 'RENJIAO'
+                  ELSE textbook_version
+              END = #{textbookVersion}
+          AND CASE COALESCE(TRIM(edition), '')
+                  WHEN '浙教版（2024）' THEN '2024' WHEN '2024版' THEN '2024' WHEN '2024年版' THEN '2024'
+                  ELSE COALESCE(TRIM(edition), '') END
+              = CASE COALESCE(#{edition}, '')
+                  WHEN '浙教版（2024）' THEN '2024' WHEN '2024版' THEN '2024' WHEN '2024年版' THEN '2024'
+                  ELSE COALESCE(#{edition}, '') END
+          <if test="id != null">AND id != #{id}</if>
     </select>
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">INSERT INTO kb_outline (title,description,catalog_kind,subject,textbook_version,grade,term,edition,catalog_source,status,row_version,create_by,create_time,update_by,update_time,remark) VALUES (#{title},#{description},#{catalogKind},#{subject},#{textbookVersion},#{grade},#{term},#{edition},#{catalogSource},#{status},0,#{createBy},NOW(),#{createBy},NOW(),#{remark})</insert>
-    <update id="update">UPDATE kb_outline SET title=#{title},description=#{description},catalog_kind=#{catalogKind},subject=#{subject},textbook_version=#{textbookVersion},grade=#{grade},term=#{term},edition=#{edition},catalog_source=#{catalogSource},status=#{status},row_version=row_version+1,update_by=#{updateBy},update_time=NOW(),remark=#{remark} WHERE id=#{id} AND row_version=#{rowVersion}</update>
+    <update id="update">UPDATE kb_outline SET title=#{title},description=#{description},catalog_kind=#{catalogKind},subject=#{subject},textbook_version=#{textbookVersion},grade=#{grade},term=#{term},edition=#{edition},catalog_source=#{catalogSource},status=#{status},coverage_status=#{coverageStatus},coverage_note=#{coverageNote},coverage_version=#{coverageVersion},row_version=row_version+1,update_by=#{updateBy},update_time=NOW(),remark=#{remark} WHERE id=#{id} AND row_version=#{rowVersion}</update>
+    <update id="updateCoverage">
+        UPDATE kb_outline
+        SET coverage_status=#{coverageStatus},coverage_note=#{coverageNote},coverage_version=coverage_version+1,
+            update_by=#{updateBy},update_time=NOW()
+        WHERE id=#{id} AND row_version=#{rowVersion} AND coverage_version=#{coverageVersion}
+    </update>
     <delete id="deleteById">DELETE FROM kb_outline WHERE id=#{id}</delete>
     <select id="countNodes" resultType="long">SELECT COUNT(*) FROM kb_outline_node WHERE outline_id=#{id}</select>
     <select id="selectTextbookVersions" resultType="string">SELECT DISTINCT textbook_version FROM kb_outline WHERE textbook_version IS NOT NULL AND textbook_version != '' ORDER BY textbook_version</select>

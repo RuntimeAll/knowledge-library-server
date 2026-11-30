@@ -80,6 +80,32 @@ class KbRecordHtmlConverterTest {
         assertNull(codec.readArticle(articles.get(0)).answer());
         assertNotNull(codec.readArticle(articles.get(1)).answer());
     }
+    @Test void legacyRevisionWithIdentityKeepsOriginalIdWhileNewAndDerivedItemsRemainSeparate() {
+        var articles = codec.readArticles(converter.convert(request("""
+            "origin":"instance","records":[
+              {"clientKey":"legacy","questionId":"41","rowVersion":"0","stem":"修订"},
+              {"clientKey":"new","stem":"新题"},
+              {"clientKey":"child","intent":"derive","parentId":"41","stem":"变式"}]
+            """)));
+        var revision = codec.readArticle(articles.get(0));
+        assertEquals("update", revision.intent());
+        assertEquals(41L, revision.questionId());
+        assertEquals(0L, revision.rowVersion());
+        assertEquals("create", codec.readArticle(articles.get(1)).intent());
+        var derived = codec.readArticle(articles.get(2));
+        assertEquals("derive", derived.intent());
+        assertEquals(41L, derived.parentId());
+        assertNull(derived.questionId());
+    }
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"origin\":\"instance\",\"records\":[{\"clientKey\":\"a\",\"stem\":\"s\",\"intent\":\"create\",\"questionId\":\"1\",\"rowVersion\":\"0\"}]",
+        "\"origin\":\"instance\",\"records\":[{\"clientKey\":\"a\",\"stem\":\"s\",\"questionId\":\"1\"}]",
+        "\"records\":[{\"clientKey\":\"a\",\"stem\":\"s\",\"questionId\":\"1\",\"rowVersion\":\"0\"}]"
+    })
+    void ambiguousOrUnscopedRevisionNeverBecomesCreate(String fields) {
+        assertItemFailure(request(fields));
+    }
     @Test void invalidShapesAndConflictingResourceReferencesRejectEarly() {
         assertItemFailure(request("\"records\":[{\"clientKey\":\"a\",\"stem\":\"s\",\"stemHtml\":\"s\"}]"));
         assertItemFailure(request("\"records\":[{\"clientKey\":\"a\",\"stem\":\"s\",\"intent\":\"update\"}]"));

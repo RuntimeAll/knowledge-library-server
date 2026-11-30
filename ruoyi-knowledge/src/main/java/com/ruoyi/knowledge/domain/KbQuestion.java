@@ -1,6 +1,9 @@
 package com.ruoyi.knowledge.domain;
 
 import com.ruoyi.common.core.domain.BaseEntity;
+import com.ruoyi.knowledge.dto.QuestionReadRecord;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
 
@@ -10,6 +13,48 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
     public java.util.List<String> getAffectedQuestionIds() { return affectedQuestionIds; }
     public void setAffectedQuestionIds(java.util.List<String> value) { affectedQuestionIds = value; }
+
+    private QuestionReadRecord readRecord;
+    private String v2RecordJson;
+    private boolean intakeV2;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getV2RecordJson() { return v2RecordJson; }
+    public void setV2RecordJson(String value) { this.v2RecordJson = value; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isIntakeV2() { return intakeV2; }
+    public void setIntakeV2(boolean value) { this.intakeV2 = value; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public com.alibaba.fastjson2.JSONObject getQuestionV2() {
+        if (readRecord == null || v2RecordJson == null) return null;
+        var projection = com.alibaba.fastjson2.JSON.parseObject(v2RecordJson);
+        projection.put("questionId", id.toString());
+        projection.put("rowVersion", rowVersion.toString());
+        projection.put("status", status);
+        return projection;
+    }
+
+
+    public void includeReadRecord() { this.readRecord = QuestionReadRecord.from(this); }
+
+    @JsonProperty(value = "record", access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public QuestionReadRecord getRecord() { return readRecord; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getRecordProjectionVersion() { return readRecord == null ? null : QuestionReadRecord.VERSION; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getRecordOptionStatus() {
+        if (readRecord == null) return null;
+        if (!"CHOICE".equals(questionType)) return "NOT_APPLICABLE";
+        return readRecord.options() == null ? "UNRESOLVED" : "STRUCTURED";
+    }
 
     private String contentHash;
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)

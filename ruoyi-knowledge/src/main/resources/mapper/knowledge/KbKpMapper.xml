@@ -30,6 +30,13 @@
             <if test="parentId != null and parentId == 0">AND NOT EXISTS(SELECT 1 FROM kb_kp_edge e WHERE e.to_kp_id=k.id AND e.kind='NEST')</if>
             <if test="parentId != null and parentId != 0">AND EXISTS(SELECT 1 FROM kb_kp_edge e WHERE e.to_kp_id=k.id AND e.kind='NEST' AND e.from_kp_id=#{parentId})</if>
             <if test="outlineId != null">AND EXISTS(SELECT 1 FROM kb_kp_outline b WHERE b.kp_id=k.id AND b.outline_id=#{outlineId})</if>
+            <if test="missingChapter == true">
+                AND NOT EXISTS (
+                    SELECT 1 FROM kb_outline_node_kp m
+                    JOIN kb_outline_node n ON n.id=m.node_id
+                    WHERE m.kp_id=k.id AND n.outline_id=#{outlineId}
+                )
+            </if>
             <if test="outlineNodeId != null">AND EXISTS(SELECT 1 FROM kb_outline_node_kp b WHERE b.kp_id=k.id AND b.node_id=#{outlineNodeId})</if>
         </where>
          ORDER BY id DESC

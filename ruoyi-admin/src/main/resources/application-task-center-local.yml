@@ -1,0 +1,13 @@
+# Enable the existing review ledger only for the isolated task-center profile.
+knowledge:
+  review:
+    enabled: true
+  publication:
+    enabled: true
+    distribution-enabled: false
+spring:
+  servlet:
+    multipart:
+      # Preserve original assets in the isolated library, including the 41 MB lesson video.
+      max-file-size: 50MB
+      max-request-size: 52MB

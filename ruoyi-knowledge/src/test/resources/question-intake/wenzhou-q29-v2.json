@@ -1,0 +1,96 @@
+{
+  "schemaVersion": "question-intake/v2",
+  "request": {
+    "schemaVersion": "kb-question-records/v2",
+    "idempotencyKey": "contract-test:wenzhou-science:q29:parts-v1",
+    "sourceId": "328",
+    "records": [
+      {
+        "clientKey": "contract-test:wenzhou-science:q29",
+        "intent": "create",
+        "creationKind": "EXTRACTED",
+        "stem": "小思和小创在公园小河边观察动植物时，小思提出：“河水看起来很清澈，应该可以直接喝。”小创反对他的意见。于是决定开展一次微项目研究，他们准备采集以下三种水样进行比较。\n第21～31题图\n小思和小创借助光学显微镜观察三种水样的玻片标本，获得以下记录：\n水样 | 低倍观察 | 高倍观察 |\n公园河水 | 有许多小点和絮状物 | 可见部分小点缓慢移动，形态不完全相同 |\n煮沸后的河水 | 小点明显减少 | 基本未见明显物体运动的迹象 |\n学校饮用水 | 视野较清洁 | 未见明显物体运动的迹象 |\n小思用显微镜观察河水水样时，发现一种微小生物。",
+        "stemHtml": "<p>小思和小创在公园小河边观察动植物时，小思提出：“河水看起来很清澈，应该可以直接喝。”小创反对他的意见。于是决定开展一次微项目研究，他们准备采集以下三种水样进行比较。</p><img src=\"wenzhou-p3-q21-context.png\" alt=\"原题配图\"><p>第21～31题图</p><p>小思和小创借助光学显微镜观察三种水样的玻片标本，获得以下记录：</p><table><thead><tr><th>水样</th><th>低倍观察</th><th>高倍观察</th></tr></thead><tbody><tr><td>公园河水</td><td>有许多小点和絮状物</td><td>可见部分小点缓慢移动，形态不完全相同</td></tr><tr><td>煮沸后的河水</td><td>小点明显减少</td><td>基本未见明显物体运动的迹象</td></tr><tr><td>学校饮用水</td><td>视野较清洁</td><td>未见明显物体运动的迹象</td></tr></tbody></table><p>小思用显微镜观察河水水样时，发现一种微小生物。</p>",
+        "metadata": {
+          "contentKind": "EXERCISE",
+          "subject": "SCIENCE",
+          "questionType": "INQUIRY",
+          "unitKind": "GROUP",
+          "kpIds": []
+        },
+        "items": [
+          {
+            "key": "q29-1",
+            "questionType": "CHOICE",
+            "stem": "它呈绿色球形，由许多小细胞组成，细胞具有鞭毛，能帮助它在水中缓慢运动。下列图像中，最有可能是该微生物的是（ ）。",
+            "stemHtml": "<p>它呈绿色球形，由许多小细胞组成，细胞具有鞭毛，能帮助它在水中缓慢运动。下列图像中，最有可能是该微生物的是（　　）。</p>",
+            "options": [
+              {
+                "key": "A",
+                "html": "<p><img src=\"wenzhou-p4-q29-a.png\" alt=\"选项 A\"></p>"
+              },
+              {
+                "key": "B",
+                "html": "<p><img src=\"wenzhou-p4-q29-b.png\" alt=\"选项 B\"></p>"
+              },
+              {
+                "key": "C",
+                "html": "<p><img src=\"wenzhou-p4-q29-c.png\" alt=\"选项 C\"></p>"
+              }
+            ],
+            "answerHtml": "<p>B</p>"
+          },
+          {
+            "key": "q29-2",
+            "questionType": "INQUIRY",
+            "stem": "根据以上观察，对于小思提出的：“河水看起来清澈，所以可以直接喝。”你同意吗？请结合观察结果说明理由。",
+            "stemHtml": "<p>根据以上观察，对于小思提出的：“河水看起来清澈，所以可以直接喝。”你同意吗？请结合观察结果说明理由。</p>",
+            "answerHtml": "<p>不同意。公园河水虽然清澈，显微镜下却可见会移动的微小生物。水中可能有有害微生物，不能直接喝。</p>"
+          }
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "key": "wenzhou-p3-q21-context.png",
+        "assetId": "6192"
+      },
+      {
+        "key": "wenzhou-p4-q29-a.png",
+        "assetId": "6197"
+      },
+      {
+        "key": "wenzhou-p4-q29-b.png",
+        "assetId": "6198"
+      },
+      {
+        "key": "wenzhou-p4-q29-c.png",
+        "assetId": "6199"
+      }
+    ]
+  },
+  "intake": [
+    {
+      "clientKey": "contract-test:wenzhou-science:q29",
+      "sourceHasFigure": true,
+      "sourceRef": {
+        "input": "温州五年级上册科学期中学业品质调研",
+        "locator": "印刷第4页第29题，卷首计分说明在第3页",
+        "originalNumber": "29"
+      },
+      "missingKnowledgePointReason": "历史录入样例未配考点，本次仅验证结构。",
+      "examOccurrence": {
+        "questionNo": "29",
+        "pageFrom": 4,
+        "pageTo": 4,
+        "evidenceAssetId": "6168",
+        "partScores": [
+          {
+            "partKey": "q29-2",
+            "score": 3
+          }
+        ]
+      }
+    }
+  ]
+}

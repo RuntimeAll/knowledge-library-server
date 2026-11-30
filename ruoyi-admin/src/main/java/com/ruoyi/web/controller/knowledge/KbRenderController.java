@@ -5,6 +5,7 @@ import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.knowledge.layout.*;
 import com.ruoyi.knowledge.storage.IKbAssetService;
@@ -44,8 +45,11 @@ public class KbRenderController extends BaseController {
 
     @GetMapping("/jobs")
     @PreAuthorize("@ss.hasPermi('knowledge:render:query')")
-    @com.ruoyi.web.core.docs.CoreApi(value = "rendering.list", response = com.ruoyi.knowledge.layout.KbRenderJob.class, published = false, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"status", "materialId", "idempotencyKey"})
+    @com.ruoyi.web.core.docs.CoreApi(value = "rendering.list", response = com.ruoyi.knowledge.layout.KbRenderJob.class, published = false, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"status", "materialId", "idempotencyKey", "templateVersionId"})
     public TableDataInfo list(KbRenderJob query) {
+        if (query.getTemplateVersionId() != null && query.getTemplateVersionId() <= 0) {
+            throw new ServiceException("模板版本ID须为正整数", 400);
+        }
         startPage();
         return getDataTable(service.list(query));
     }

@@ -120,6 +120,16 @@ class KbReviewMysqlIntegrationTest {
         jdbc.update("UPDATE kb_source SET row_version=row_version+1 WHERE id=?", stale);
         assertFalse(mapper.usableIds(ids, projection).contains(stale), "live dependency stamp must filter old evidence before pagination");
         assertTrue(mapper.usableIds(ids, "[]").isEmpty());
+        long oldVersion = ids.get(2);
+        long draft = ids.get(4);
+        jdbc.update("UPDATE kb_question SET row_version=row_version+1 WHERE id=?", oldVersion);
+        jdbc.update("UPDATE kb_question SET status='DRAFT' WHERE id=?", draft);
+        KbQuestionQuery staleQuery = new KbQuestionQuery();
+        staleQuery.setPurpose("NORMAL"); staleQuery.setIds(List.of(stale, oldVersion, draft)); staleQuery.setApprovalJson(projection);
+        PageHelper.startPage(1, 10).setReasonable(false);
+        Page<KbQuestion> stalePage = (Page<KbQuestion>) questions.selectList(staleQuery);
+        assertEquals(0, stalePage.getTotal());
+        assertTrue(stalePage.isEmpty(), "The approval-driven list must still check state, version and live dependency facts");
     }
 
     @Test void lostCommitAcknowledgementRecoversWithoutAnotherStateChange() {

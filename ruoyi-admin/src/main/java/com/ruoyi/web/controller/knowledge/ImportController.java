@@ -72,6 +72,13 @@ public class ImportController extends BaseController {
         return success(imports.importHtml(file, resources, idempotencyKey, sourceId, testRunId));
     }
 
+    @GetMapping("/by-key")
+    @PreAuthorize("@ss.hasPermi('knowledge:import:query')")
+    @com.ruoyi.web.core.docs.CoreApi(value = "question.getImportResultByKey", response = com.ruoyi.knowledge.importing.domain.KbImportBatch.class, published = false)
+    public AjaxResult resultByKey(@RequestParam(value = "idempotencyKey", required = false) String idempotencyKey) {
+        return success(imports.getByKey(idempotencyKey));
+    }
+
     @GetMapping("/{batchId}")
     @PreAuthorize("@ss.hasPermi('knowledge:import:query')")
     @com.ruoyi.web.core.docs.CoreApi(value = "question.getImportResult", response = com.ruoyi.knowledge.importing.domain.KbImportBatch.class)

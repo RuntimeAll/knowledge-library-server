@@ -11,9 +11,13 @@ public interface KbOutlineMapper {
 
     List<KbOutline> selectList(KbOutline query);
 
+    long countMatchingTextbook(KbOutline entity);
+
     int insert(KbOutline entity);
 
     int update(KbOutline entity);
+
+    int updateCoverage(KbOutline entity);
 
     int deleteById(Long id);
 

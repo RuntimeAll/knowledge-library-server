@@ -23,6 +23,11 @@ public class KbOutline extends BaseEntity implements com.ruoyi.knowledge.review.
     private String edition;
     private String catalogSource;
     private String status;
+    private String coverageStatus;
+    private String coverageNote;
+    private Long coverageVersion;
+    private Long nodeCount;
+    private Long pendingKpCount;
     private List<KbOutlineNode> nodes;
 
     public String getCatalogKind() { return catalogKind; }
@@ -41,6 +46,19 @@ public class KbOutline extends BaseEntity implements com.ruoyi.knowledge.review.
     public void setCatalogSource(String value) { catalogSource = value; }
     public String getStatus() { return status; }
     public void setStatus(String value) { status = value; }
+    public String getCoverageStatus() { return coverageStatus; }
+    public void setCoverageStatus(String value) { coverageStatus = value; }
+    public String getCoverageNote() { return coverageNote; }
+    public void setCoverageNote(String value) { coverageNote = value; }
+    @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
+    public Long getCoverageVersion() { return coverageVersion; }
+    public void setCoverageVersion(Long value) { coverageVersion = value; }
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    public Long getNodeCount() { return nodeCount; }
+    public void setNodeCount(Long value) { nodeCount = value; }
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    public Long getPendingKpCount() { return pendingKpCount; }
+    public void setPendingKpCount(Long value) { pendingKpCount = value; }
 
     @com.fasterxml.jackson.annotation.JsonFormat(
             shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)

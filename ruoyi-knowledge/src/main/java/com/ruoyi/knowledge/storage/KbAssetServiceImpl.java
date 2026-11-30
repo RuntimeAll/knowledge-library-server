@@ -27,7 +27,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class KbAssetServiceImpl implements IKbAssetService {
-    private static final Set<String> PURPOSES = Set.of("SOURCE_ORIGINAL", "PRODUCT_ORIGINAL", "QUESTION_IMAGE", "IMPORT_HTML", "IMPORT_RESOURCE");
+    private static final Set<String> PURPOSES = Set.of("SOURCE_ORIGINAL", "PRODUCT_ORIGINAL", "QUESTION_IMAGE",
+            "IMPORT_HTML", "IMPORT_RESOURCE", "IMPORT_INTAKE", TaskPrivateAssetPurpose.INPUT, TaskPrivateAssetPurpose.RESULT);
     private final KbAssetMapper mapper;
     private final ObjectStorage storage;
     private final KbStorageProperties properties;
@@ -45,11 +46,15 @@ public class KbAssetServiceImpl implements IKbAssetService {
     public KbAsset getAsset(Long assetId) {
         KbAsset asset = assetId == null ? null : mapper.selectById(assetId);
         if (asset == null) { throw new ServiceException("文件不存在"); }
-        return asset;
+        return TaskPrivateAssetPurpose.requireGeneric(asset);
     }
 
     @Override
     public KbAsset requireReady(Long assetId) {
+        return TaskPrivateAssetPurpose.requireGeneric(ready(assetId));
+    }
+
+    private KbAsset ready(Long assetId) {
         KbAsset asset = mapper.selectByIdForUpdate(assetId);
         if (asset == null) { throw new ServiceException("文件不存在"); }
         if (!"READY".equals(asset.getStatus())) { throw new ServiceException("文件尚未就绪或已删除"); }
@@ -71,6 +76,7 @@ public class KbAssetServiceImpl implements IKbAssetService {
 
     @Override
     public KbAsset upload(MultipartFile file, String purpose, String testRunId, String idempotencyKey) {
+        if ("IMPORT_INTAKE".equals(purpose)) throw new ServiceException("统一录题回执只由录题服务接收", 403);
         if (file == null || file.isEmpty()) { throw new ServiceException("上传文件不能为空"); }
         if (file.getSize() > properties.getMaxFileSize()) { throw new ServiceException("文件超过知识库上传大小限制"); }
         try {
@@ -94,6 +100,15 @@ public class KbAssetServiceImpl implements IKbAssetService {
 
     @Override
     public KbAsset uploadBytes(byte[] bytes, String originalName, String contentType, String purpose, String testRunId, String externalKey) {
+        if (TaskPrivateAssetPurpose.RESULT.equals(purpose)) {
+            throw new ServiceException("私有结果只能由当前制作任务回传", 403);
+        }
+        return uploadBytesForOwner(bytes, originalName, contentType, purpose, testRunId, externalKey, SecurityUtils.getUsername());
+    }
+
+    @Override
+    public KbAsset uploadBytesForOwner(byte[] bytes, String originalName, String contentType, String purpose, String testRunId, String externalKey, String ownerUsername) {
+        if (ownerUsername == null || ownerUsername.isBlank() || ownerUsername.length() > 30) { throw new ServiceException("文件归属无效", 400); }
         if (bytes == null || bytes.length == 0 || bytes.length > properties.getMaxFileSize()) {
             throw new ServiceException("文件为空或超过知识库上传大小限制");
         }
@@ -101,11 +116,10 @@ public class KbAssetServiceImpl implements IKbAssetService {
         String runId = validateTestRunId(testRunId);
         String name = cleanName(originalName);
         String type = contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType;
-        if ("QUESTION_IMAGE".equals(purpose)) { type = imageType(bytes); }
+        if ("QUESTION_IMAGE".equals(purpose)) { type = imageType(bytes, true); }
         if (properties.getBucket() == null || properties.getBucket().isBlank()) { throw new ServiceException("知识库OSS未配置"); }
         KbAsset asset = new KbAsset();
         asset.setPurpose(purpose);
-        asset.setStorageProvider("ALIYUN_OSS");
         asset.setBucketName(properties.getBucket());
         asset.setObjectKey(objectKey(purpose, name, runId));
         asset.setOriginalName(name);
@@ -115,11 +129,12 @@ public class KbAssetServiceImpl implements IKbAssetService {
         asset.setStatus("UPLOADING");
         asset.setUploadToken(UUID.randomUUID().toString());
         asset.setTestRunId(runId);
-        asset.setCreateBy(SecurityUtils.getUsername());
+        asset.setCreateBy(ownerUsername);
         if (externalKey != null && (externalKey.isBlank() || externalKey.length() > 128)) { throw new ServiceException("文件幂等键长度必须为1至128字符"); }
         asset.setExternalKey(externalKey);
         KbAsset existing = externalKey == null ? null : mapper.selectByExternalKey(asset.getCreateBy(), externalKey);
         if (existing == null) {
+            asset.setStorageProvider(storage.provider());
             try { mapper.insert(asset); }
             catch (DuplicateKeyException e) {
                 if (externalKey == null) { throw e; }
@@ -169,7 +184,15 @@ public class KbAssetServiceImpl implements IKbAssetService {
 
     @Override
     public InputStream openContent(Long assetId) {
-        KbAsset asset = requireReady(assetId);
+        return open(requireReady(assetId));
+    }
+
+    @Override
+    public InputStream openTaskContent(Long assetId) {
+        return open(ready(assetId));
+    }
+
+    private InputStream open(KbAsset asset) {
         try { return storage.open(asset.getBucketName(), asset.getObjectKey(), asset.getOssVersionId()); }
         catch (RuntimeException e) { throw new ServiceException("OSS文件读取失败，请稍后重试"); }
     }
@@ -224,6 +247,7 @@ public class KbAssetServiceImpl implements IKbAssetService {
         if (asset == null || !"READY".equals(asset.getStatus())) {
             throw new ServiceException("发布图片不存在或尚未就绪", 400);
         }
+        TaskPrivateAssetPurpose.requireGeneric(asset);
         if (!"ALIYUN_OSS".equals(asset.getStorageProvider())
                 || asset.getContentType() == null
                 || !Set.of("image/png", "image/jpeg", "image/gif", "image/webp").contains(asset.getContentType())
@@ -246,6 +270,7 @@ public class KbAssetServiceImpl implements IKbAssetService {
         KbAsset asset = transactions.execute(status -> {
             KbAsset locked = mapper.selectByIdForUpdate(assetId);
             if (locked == null) { throw new ServiceException("文件不存在"); }
+            TaskPrivateAssetPurpose.requireGeneric(locked);
             if ("DELETED".equals(locked.getStatus())) { return locked; }
             if (mapper.countReferences(assetId) != 0) { throw new ServiceException("文件仍被题目、来源或成品版本引用，不能删除"); }
             if (!locked.getObjectKey().startsWith(normalizedPrefix() + "/") || !properties.getBucket().equals(locked.getBucketName())) {
@@ -314,9 +339,18 @@ public class KbAssetServiceImpl implements IKbAssetService {
     }
 
     public static String imageType(byte[] data) {
+        return imageType(data, false);
+    }
+
+    private static String imageType(byte[] data, boolean questionImageUpload) {
         String beginning = new String(data, 0, Math.min(data.length, 1024), StandardCharsets.UTF_8).stripLeading();
         if (beginning.startsWith("<svg") || (beginning.startsWith("<?xml") && beginning.contains("<svg"))) {
-            KbSvgSafety.validateBytes(data);
+            try {
+                KbSvgSafety.validateBytes(data);
+            } catch (ServiceException e) {
+                if (!questionImageUpload) { throw e; }
+                throw new ServiceException("题图上传失败：SVG 未通过静态图形校验。请核对原图后导出为同图 PNG 再上传。", 400);
+            }
             return "image/svg+xml";
         }
         if (data.length >= 8 && data[0] == (byte) 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') { return "image/png"; }

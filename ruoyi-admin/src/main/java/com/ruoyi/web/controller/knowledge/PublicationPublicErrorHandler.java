@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Never expose storage, SQL, or ledger diagnostics through anonymous endpoints. */
 @Order(-9)
-@RestControllerAdvice(assignableTypes = PublicationPublicController.class)
+@RestControllerAdvice(assignableTypes = {PublicationPublicController.class, PublicationMaterialPublicController.class})
 public class PublicationPublicErrorHandler {
     @ExceptionHandler(Exception.class)
     public AjaxResult dependency(Exception error, HttpServletResponse response) {

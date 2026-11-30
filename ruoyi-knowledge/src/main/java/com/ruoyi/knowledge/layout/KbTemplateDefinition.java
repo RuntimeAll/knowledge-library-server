@@ -12,6 +12,7 @@ public class KbTemplateDefinition {
     private KbTemplatePage page;
     private KbTemplateOrganization organization;
     private KbTemplateContent content;
+    private KbTemplateSource source;
 
     public String getHtml() {
         return html;
@@ -51,6 +52,15 @@ public class KbTemplateDefinition {
 
     public void setContent(KbTemplateContent value) {
         content = value;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public KbTemplateSource getSource() {
+        return source;
+    }
+
+    public void setSource(KbTemplateSource value) {
+        source = value;
     }
 
     @com.fasterxml.jackson.annotation.JsonAnySetter

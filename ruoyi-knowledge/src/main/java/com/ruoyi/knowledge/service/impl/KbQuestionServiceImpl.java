@@ -131,6 +131,9 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         if (ids == null || ids.size() > 500 || ids.stream().anyMatch(Objects::isNull)) { throw new ServiceException("题目批查最多500个有效ID", 400); }
         if (ids.isEmpty()) { return List.of(); }
         KbQuestionQuery query = new KbQuestionQuery();
+        // This bounded ID lookup must not inherit PageHelper's list-query defaults.
+        query.setPageNum(null);
+        query.setPageSize(null);
         query.setIds(ids.stream().distinct().toList());
         List<KbQuestion> rows = mapper.selectList(query);
         Map<Long, List<Long>> kpIds = mapper.selectKpsForQuestions(query.getIds()).stream().collect(Collectors.groupingBy(KbQuestionKp::getQuestionId, Collectors.mapping(KbQuestionKp::getKpId, Collectors.toList())));
@@ -168,6 +171,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
     @Transactional
     public KbQuestion updateMetadata(KbQuestion input) {
         KbQuestion data = found(mapper.lockById(input.getId()));
+        requireCompatibleIntake(data, input);
         version(input.getRowVersion(), data.getRowVersion());
         if ("DELETED".equals(data.getStatus()) || "RETIRED".equals(data.getStatus()))
             { throw new ServiceException("删除或停用题须先显式恢复草稿", 409); }
@@ -245,6 +249,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
     @Transactional
     public KbQuestion updateImportedQuestion(KbQuestion input) {
         KbQuestion old = found(mapper.lockById(input.getId()));
+        requireCompatibleIntake(old, input);
         version(input.getRowVersion(), old.getRowVersion());
         if ("DELETED".equals(old.getStatus()) || "RETIRED".equals(old.getStatus()))
             { throw new ServiceException("删除或停用题须先显式恢复草稿", 409); }
@@ -285,9 +290,13 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
             String operation,
             String change,
             String preserved) {
-        text(change, "改动说明", 20000);
-        text(preserved, "保留说明", 20000);
-        dictionary.validate("kb_derivation_operation", operation, "变式操作");
+        // V2 requests predating derivation details can still save a draft. Approval requires a complete relation.
+        boolean missingV2Details = data.isIntakeV2() && operation == null && "".equals(change) && "".equals(preserved);
+        if (!missingV2Details) {
+            text(change, "改动说明", 20000);
+            text(preserved, "保留说明", 20000);
+            dictionary.validate("kb_derivation_operation", operation, "变式操作");
+        }
         List<Long> parents = new ArrayList<>(ids(auxiliary));
         if (parents.contains(parentId)) throw new ServiceException("主母题不能重复作为辅助题", 400);
         parents.add(parentId);
@@ -430,6 +439,12 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
             throw new ServiceException("受控选项区域仅适用于CHOICE选择题，请明确题型", 400);
         // Caller-supplied itemCount is never authoritative.
         data.setItemCount(structure.itemCount());
+    }
+
+    private void requireCompatibleIntake(KbQuestion old, KbQuestion input) {
+        if (old.getV2RecordJson() != null && !input.isIntakeV2()) {
+            throw new ServiceException("此题已采用 v2 结构，请通过统一录题 v2 入口修订", 409);
+        }
     }
 
     private void relations(KbQuestion data) {

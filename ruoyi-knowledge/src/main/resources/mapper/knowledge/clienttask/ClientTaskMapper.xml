@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.clienttask.mapper.ClientTaskMapper">
+ <resultMap id="Work" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$Work" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="owner_user_id" property="ownerUserId"/>
+  <result column="owner_username" property="ownerUsername"/>
+  <result column="task_type" property="taskType"/>
+  <result column="display_title" property="displayTitle"/>
+  <result column="state" property="state"/>
+  <result column="current_submission_id" property="currentSubmissionId"/>
+  <result column="current_execution_id" property="currentExecutionId"/>
+  <result column="stage_message" property="stageMessage"/>
+  <result column="revision" property="revision"/>
+  <result column="row_version" property="rowVersion"/>
+  <result column="created_at" property="createdAt"/>
+  <result column="updated_at" property="updatedAt"/>
+ </resultMap>
+ <resultMap id="Submission" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$Submission" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="work_order_id" property="workOrderId"/>
+  <result column="owner_user_id" property="ownerUserId"/>
+  <result column="operation_key" property="operationKey"/>
+  <result column="request_hash" property="requestHash"/>
+  <result column="input_hash" property="inputHash"/>
+  <result column="config_json" property="configJson"/>
+  <result column="template_snapshot_json" property="templateSnapshotJson"/>
+  <result column="layout_version_id" property="layoutVersionId"/>
+  <result column="revision" property="revision"/>
+  <result column="created_at" property="createdAt"/>
+ </resultMap>
+ <resultMap id="Execution" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$Execution" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="submission_id" property="submissionId"/>
+  <result column="work_order_id" property="workOrderId"/>
+  <result column="state" property="state"/>
+  <result column="executor_id" property="executorId"/>
+  <result column="lease_token_hash" property="leaseTokenHash"/>
+  <result column="epoch" property="epoch"/>
+  <result column="lease_until" property="leaseUntil"/>
+  <result column="last_sequence" property="lastSequence"/>
+  <result column="created_at" property="createdAt"/>
+  <result column="updated_at" property="updatedAt"/>
+ </resultMap>
+ <resultMap id="EventRow" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$EventRow" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="execution_id" property="executionId"/>
+  <result column="event_key" property="eventKey"/>
+  <result column="payload_hash" property="payloadHash"/>
+  <result column="payload_json" property="payloadJson"/>
+  <result column="decision" property="decision"/>
+  <result column="result_id" property="resultId"/>
+  <result column="epoch" property="epoch"/>
+  <result column="sequence" property="sequence"/>
+  <result column="received_at" property="receivedAt"/>
+ </resultMap>
+ <resultMap id="Result" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$Result" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="work_order_id" property="workOrderId"/>
+  <result column="submission_id" property="submissionId"/>
+  <result column="execution_id" property="executionId"/>
+  <result column="summary_json" property="summaryJson"/>
+  <result column="knowledge_receipt_json" property="knowledgeReceiptJson"/>
+  <result column="result_version" property="resultVersion"/>
+  <result column="created_at" property="createdAt"/>
+ </resultMap>
+ <resultMap id="FileRow" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$FileRow" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="result_set_id" property="resultSetId"/>
+  <result column="sheet_id" property="sheetId"/>
+  <result column="role" property="role"/>
+  <result column="file_name" property="fileName"/>
+  <result column="content_type" property="contentType"/>
+  <result column="sha256" property="sha256"/>
+  <result column="copy_index" property="copyIndex"/>
+  <result column="page_count" property="pageCount"/>
+  <result column="product_id" property="productId"/>
+  <result column="asset_id" property="assetId"/>
+  <result column="file_size" property="fileSize"/>
+ </resultMap>
+ <resultMap id="Asset" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$Asset" autoMapping="false">
+  <result column="asset_id" property="assetId"/>
+  <result column="file_size" property="fileSize"/>
+  <result column="status" property="status"/>
+  <result column="create_by" property="createBy"/>
+  <result column="original_name" property="originalName"/>
+  <result column="content_type" property="contentType"/>
+  <result column="sha256" property="sha256"/>
+ </resultMap>
+ <resultMap id="Product" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$Product" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="asset_id" property="assetId"/>
+  <result column="version_no" property="versionNo"/>
+  <result column="create_by" property="createBy"/>
+  <result column="audience_role" property="audienceRole"/>
+ </resultMap>
+ <resultMap id="KnowledgeRef" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$KnowledgeRef" autoMapping="false">
+  <id column="id" property="id"/>
+  <result column="create_by" property="createBy"/>
+  <result column="subject" property="subject"/>
+ </resultMap>
+ <resultMap id="ProductQuestion" type="com.ruoyi.knowledge.clienttask.ClientTaskRows$ProductQuestion" autoMapping="false">
+  <result column="product_id" property="productId"/>
+  <result column="question_id" property="questionId"/>
+ </resultMap>
+ <select id="submissionByKey" resultMap="Submission">SELECT * FROM kb_client_submission WHERE owner_user_id=#{owner} AND operation_key=#{key}</select>
+ <select id="submission" resultMap="Submission">SELECT * FROM kb_client_submission WHERE id=#{id}</select>
+ <select id="work" resultMap="Work">SELECT * FROM kb_client_work_order WHERE id=#{id}</select>
+ <select id="lockWork" resultMap="Work">SELECT * FROM kb_client_work_order WHERE id=#{id} FOR UPDATE</select>
+ <insert id="insertWork">INSERT INTO kb_client_work_order(id,owner_user_id,owner_username,task_type,display_title,state,current_submission_id,current_execution_id,revision,row_version,stage_message,created_at,updated_at) VALUES(#{id},#{ownerUserId},#{ownerUsername},#{taskType},#{displayTitle},#{state},#{currentSubmissionId},#{currentExecutionId},#{revision},#{rowVersion},#{stageMessage},#{createdAt},#{updatedAt})</insert>
+ <insert id="insertSubmission">INSERT INTO kb_client_submission(id,work_order_id,owner_user_id,revision,operation_key,request_hash,input_hash,config_json,template_snapshot_json,layout_version_id,created_at) VALUES(#{id},#{workOrderId},#{ownerUserId},#{revision},#{operationKey},#{requestHash},#{inputHash},#{configJson},#{templateSnapshotJson},#{layoutVersionId},#{createdAt})</insert>
+ <insert id="insertInputAsset">INSERT INTO kb_client_input_asset(submission_id,asset_id,seq) VALUES(#{submissionId},#{assetId},#{seq})</insert>
+ <insert id="insertExecution">INSERT INTO kb_client_execution(id,submission_id,work_order_id,state,epoch,lease_until,last_sequence,created_at,updated_at) VALUES(#{id},#{submissionId},#{workOrderId},#{state},#{epoch},#{leaseUntil},#{lastSequence},#{createdAt},#{updatedAt})</insert>
+ <update id="reviseWork">UPDATE kb_client_work_order SET current_submission_id=#{submissionId},current_execution_id=#{executionId},revision=#{revision},display_title=#{title},state='QUEUED',stage_message='等待执行端领取',row_version=row_version+1,updated_at=#{now} WHERE id=#{id}</update>
+ <select id="countWorks" resultType="long">SELECT COUNT(*) FROM kb_client_work_order WHERE owner_user_id=#{owner}</select>
+ <select id="works" resultMap="Work">SELECT * FROM kb_client_work_order WHERE owner_user_id=#{owner} ORDER BY updated_at DESC,id DESC LIMIT #{limit} OFFSET #{offset}</select>
+ <select id="execution" resultMap="Execution">SELECT * FROM kb_client_execution WHERE id=#{id}</select>
+ <select id="executionBySubmission" resultMap="Execution">SELECT * FROM kb_client_execution WHERE submission_id=#{submissionId}</select>
+ <select id="lockExecution" resultMap="Execution">SELECT * FROM kb_client_execution WHERE id=#{id} FOR UPDATE</select>
+ <select id="running" resultMap="Execution">
+ SELECT e.* FROM kb_client_execution e JOIN kb_client_work_order w ON w.id=e.work_order_id
+ WHERE NOT EXISTS (SELECT 1 FROM kb_client_submission cs WHERE cs.id=e.submission_id AND JSON_CONTAINS_PATH(cs.config_json,'one','$.taskType')=1) AND e.state='RUNNING' AND e.executor_id=#{executor} AND w.owner_username=#{owner} AND w.current_execution_id=e.id AND w.task_type IN
+ <foreach collection="modes" item="mode" open="(" separator="," close=")">#{mode}</foreach>
+ ORDER BY e.created_at,e.id LIMIT 1
+ </select>
+ <select id="queued" resultMap="Execution">
+ SELECT e.* FROM kb_client_execution e JOIN kb_client_work_order w ON w.id=e.work_order_id
+ WHERE NOT EXISTS (SELECT 1 FROM kb_client_submission cs WHERE cs.id=e.submission_id AND JSON_CONTAINS_PATH(cs.config_json,'one','$.taskType')=1) AND e.state='QUEUED' AND w.owner_username=#{owner} AND w.current_execution_id=e.id AND w.task_type IN
+ <foreach collection="modes" item="mode" open="(" separator="," close=")">#{mode}</foreach>
+ ORDER BY e.created_at,e.id LIMIT 1
+ </select>
+ <update id="claim">UPDATE kb_client_execution SET state='RUNNING',executor_id=#{executor},lease_token_hash=#{tokenHash},lease_until=#{until},updated_at=#{now} WHERE id=#{id} AND state='QUEUED'</update>
+ <update id="heartbeat">UPDATE kb_client_execution SET lease_until=#{until},updated_at=#{now} WHERE id=#{id} AND state='RUNNING'</update>
+ <update id="applyExecution">UPDATE kb_client_execution SET state=#{state},last_sequence=#{sequence},updated_at=#{now} WHERE id=#{id}</update>
+ <update id="supersede">UPDATE kb_client_execution SET state='SUPERSEDED',epoch=epoch+1,lease_until=0 WHERE id=#{id}</update>
+ <update id="applyWork">UPDATE kb_client_work_order SET state=#{state},stage_message=#{message},row_version=row_version+1,updated_at=#{now} WHERE id=#{id} AND current_execution_id=#{executionId}</update>
+ <select id="event" resultMap="EventRow">SELECT * FROM kb_client_execution_event WHERE execution_id=#{executionId} AND epoch=#{epoch} AND event_key=#{eventKey}</select>
+ <select id="eventBySequence" resultMap="EventRow">SELECT * FROM kb_client_execution_event WHERE execution_id=#{executionId} AND epoch=#{epoch} AND sequence=#{sequence}</select>
+ <insert id="insertEvent">INSERT INTO kb_client_execution_event(id,execution_id,epoch,event_key,sequence,payload_hash,payload_json,decision,result_id,received_at) VALUES(#{id},#{executionId},#{epoch},#{eventKey},#{sequence},#{payloadHash},#{payloadJson},#{decision},#{resultId},#{receivedAt})</insert>
+ <insert id="insertResult">INSERT INTO kb_client_result_set(id,work_order_id,submission_id,execution_id,result_version,summary_json,knowledge_receipt_json,created_at) VALUES(#{id},#{workOrderId},#{submissionId},#{executionId},#{resultVersion},#{summaryJson},#{knowledgeReceiptJson},#{createdAt})</insert>
+ <insert id="insertFile">INSERT INTO kb_client_result_file(id,result_set_id,sheet_id,copy_index,role,product_id,asset_id,file_name,content_type,sha256,file_size,page_count) VALUES(#{id},#{resultSetId},#{sheetId},#{copyIndex},#{role},#{productId},#{assetId},#{fileName},#{contentType},#{sha256},#{fileSize},#{pageCount})</insert>
+ <insert id="insertKnowledgeRef">INSERT INTO kb_client_knowledge_ref(id,result_set_id,question_id,source_id) VALUES(#{id},#{resultSetId},#{questionId},#{sourceId})</insert>
+ <select id="results" resultMap="Result">SELECT * FROM kb_client_result_set WHERE work_order_id=#{workOrderId} ORDER BY result_version DESC</select>
+ <select id="files" resultMap="FileRow">SELECT * FROM kb_client_result_file WHERE result_set_id IN <foreach collection="resultIds" item="id" open="(" separator="," close=")">#{id}</foreach> ORDER BY copy_index,role,id</select>
+ <select id="resultFile" resultMap="FileRow">SELECT f.* FROM kb_client_result_file f JOIN kb_client_result_set r ON r.id=f.result_set_id WHERE r.work_order_id=#{workOrderId} AND f.id=#{fileId}</select>
+ <select id="assets" resultMap="Asset">SELECT asset_id,file_size,status,create_by,original_name,content_type,sha256 FROM kb_asset WHERE asset_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach> ORDER BY asset_id FOR UPDATE</select>
+ <select id="productQuestions" resultMap="ProductQuestion">SELECT product_id,question_id FROM kb_product_question WHERE product_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach></select>
+ <select id="products" resultMap="Product">SELECT p.id,p.asset_id,p.version_no,p.create_by,pr.audience_role FROM kb_product p JOIN kb_product_profile pr ON pr.product_id=p.id WHERE p.id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach></select>
+ <select id="questions" resultMap="KnowledgeRef">SELECT id,create_by,subject FROM kb_question WHERE id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach></select>
+ <select id="sources" resultMap="KnowledgeRef">SELECT id,create_by FROM kb_source WHERE id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach></select>
+</mapper>

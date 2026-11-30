@@ -19,6 +19,7 @@ public class PublicationDownloadService {
     }
     public Download issue(Long publicationId) {
         service.support.permission("query");
+        service.support.requireDistribution();
         try { return service.support.gated(() -> {
             var row = service.require(publicationId); service.support.own(row);
             if (!"OSS_DOWNLOAD".equals(service.support.deliveryMode()) || !"ON_SALE".equals(row.status)

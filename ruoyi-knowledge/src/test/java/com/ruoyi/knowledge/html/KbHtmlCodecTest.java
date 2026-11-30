@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.charset.StandardCharsets;
 import com.ruoyi.common.exception.ServiceException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jsoup.nodes.Element;
 
 class KbHtmlCodecTest {
@@ -51,6 +53,14 @@ class KbHtmlCodecTest {
     @Test
     void requiresExplicitVersionForUpdate() {
         assertThrows(ServiceException.class, () -> parse("<article data-client-key='x' data-intent='update' data-question-id='1'><section data-part='stem'>x</section></article>"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data-intent='create'", "data-intent='derive' data-parent-id='2'"})
+    void createAndDeriveCannotDiscardExistingQuestionIdentity(String operation) {
+        String input = "<article data-client-key='x' " + operation
+                + " data-question-id='1' data-row-version='0'><section data-part='stem'>x</section></article>";
+        assertTrue(assertThrows(ServiceException.class, () -> parse(input)).getMessage().contains("修改原题请使用update"));
     }
 
     @Test

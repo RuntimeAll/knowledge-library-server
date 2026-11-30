@@ -1,0 +1,113 @@
+package com.ruoyi.knowledge.importing;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.ruoyi.common.exception.ServiceException;
+import java.io.IOException;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ObjectNode;
+
+class QuestionV2ValidatorTest {
+    private final QuestionV2Validator validator = new QuestionV2Validator();
+
+    @Test
+    void acceptsWenzhouQuestion29WithTwoOrderedPartsAndOnlyOneKnownScore() throws IOException {
+        var root = fixture();
+        var result = validator.validate(root);
+        var record = result.request().path("records").get(0);
+        var parts = record.path("items");
+        assertEquals("q29-1", parts.get(0).path("key").asString());
+        assertEquals("q29-2", parts.get(1).path("key").asString());
+        assertEquals("C", parts.get(0).path("options").get(2).path("key").asString());
+        assertEquals(4, result.resources().size());
+        var scores = result.evidence().get(record.path("clientKey").asString()).path("examOccurrence");
+        assertFalse(scores.hasNonNull("score"));
+        assertEquals(1, scores.path("partScores").size());
+        assertEquals("q29-2", scores.path("partScores").get(0).path("partKey").asString());
+        assertEquals(3, scores.path("partScores").get(0).path("score").intValue());
+    }
+
+    @Test
+    void rejectsMissingChoiceOptionsUnknownPartAndInconsistentTotal() throws IOException {
+        var root = fixture();
+        var choice = (ObjectNode) root.path("request").path("records").get(0).path("items").get(0);
+        choice.remove("options");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("options"));
+
+        var scoreRoot = fixture();
+        var occurrence = (ObjectNode) scoreRoot.path("intake").get(0).path("examOccurrence");
+        var part = (ObjectNode) occurrence.path("partScores").get(0);
+        part.put("partKey", "q29-unknown");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(scoreRoot)).getMessage().contains("partKey"));
+        part.put("partKey", "q29-2");
+        occurrence.put("score", 2);
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(scoreRoot)).getMessage().contains("合计"));
+        occurrence.remove("score");
+        part.put("score", new java.math.BigDecimal("3.001"));
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(scoreRoot)).getMessage().contains("两位小数"));
+    }
+
+    @Test
+    void rejectsUnboundImageAndDifferentMathematicalValue() throws IOException {
+        var root = fixture();
+        var choice = (ObjectNode) root.path("request").path("records").get(0).path("items").get(0).path("options").get(0);
+        choice.put("html", "<img src='unbound.png'>");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("未登记题图"));
+        var math = fixture();
+        var record = (ObjectNode) math.path("request").path("records").get(0);
+        record.put("stem", "23");
+        record.put("stemHtml", "<p>2<sup>3</sup></p>");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(math)).getMessage().contains("数学或表格"));
+    }
+
+    @Test
+    void indexRemovesProsePunctuationAndPreservesMathAndScience() {
+        assertEquals("小思提出河水清澈可以直接喝请说明理由",
+                QuestionV2Validator.index("小思提出：“河水清澈，可以直接喝！”；请说明理由？"));
+        assertEquals("面积比3:2坐标(1.25,-.5)求5!和x²角30°15′20″温度37°C",
+                QuestionV2Validator.index("面积比３：２；坐标（１．２５，－．５）。求５！和 x²，角30°15′20″；温度37°C。"));
+        assertEquals("x^2+½=3.5a!=b?+2=3Na₂SO₄",
+                QuestionV2Validator.index("x^2+½=3.5； a!=b。 ?+2=3；Na₂SO₄。"));
+        assertEquals("矩阵[1,2;3,4]", QuestionV2Validator.index("矩阵［１，２； ３，４］。"));
+    }
+
+    @Test
+    void deriveAcceptsSeparateDetailsAndRejectsIncompleteNotesOrDuplicateParents() throws IOException {
+        var root = fixture();
+        var request = (ObjectNode) root.path("request");
+        request.put("origin", "local-development");
+        var record = (ObjectNode) request.path("records").get(0);
+        record.put("intent", "derive");
+        record.put("creationKind", "DERIVED");
+        record.put("parentId", "40");
+        record.put("expectedParentRowVersion", "0");
+        record.put("expectedParentContentHash", "a".repeat(64));
+        validator.validate(root);
+
+        var details = record.putObject("derivation");
+        details.put("operation", "CONDITION");
+        details.put("changeNote", "改为观察清澈河水");
+        details.put("preservedNote", "保留实验考点");
+        var parents = details.putArray("auxiliaryParentIds");
+        parents.add("41");
+
+        validator.validate(root);
+        assertEquals(java.util.List.of(41L), QuestionV2Validator.derivation(record, 40, "test").auxiliaryParentIds());
+        parents.add("40");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("主母题"));
+        parents.remove(1);
+        details.put("preservedNote", " ");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("preservedNote"));
+
+        record.put("intent", "create");
+        record.remove(java.util.List.of("parentId", "expectedParentRowVersion", "expectedParentContentHash"));
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("派生时提交"));
+    }
+
+    private ObjectNode fixture() throws IOException {
+        try (var bytes = getClass().getResourceAsStream("/question-intake/wenzhou-q29-v2.json")) {
+            assertNotNull(bytes);
+            return (ObjectNode) QuestionV2Validator.JSON.readTree(bytes.readAllBytes());
+        }
+    }
+}

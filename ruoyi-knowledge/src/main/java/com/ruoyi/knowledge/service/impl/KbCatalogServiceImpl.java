@@ -205,6 +205,9 @@ public class KbCatalogServiceImpl implements IKbCatalogService {
         if (profile.getCatalogStatus() == null)
             throw new ServiceException("catalogStatus不能清空", 400);
         if (profile.getResourceType() == null) profile.setResourceType("UNKNOWN");
+        if ("PRODUCT".equals(kind)) {
+            profile.setResourceType(ProductResourceTypes.canonical(profile.getResourceType()));
+        }
         if (profile.getOriginKind() == null) profile.setOriginKind("UNKNOWN");
         if (profile.getProvenanceStatus() == null) profile.setProvenanceStatus("UNKNOWN");
         boolean ready =
@@ -235,8 +238,9 @@ public class KbCatalogServiceImpl implements IKbCatalogService {
         limit(profile.getPublisherName(), 200, "publisherName");
         year(profile.getPublishedYear());
         year(profile.getPreparedYear());
-        if ("OTHER".equals(profile.getResourceType()) && blank(profile.getDescription()))
+        if ("SOURCE".equals(kind) && "OTHER".equals(profile.getResourceType()) && blank(profile.getDescription())) {
             throw new ServiceException("其他资料类型必须填写description", 400);
+        }
         if ("SOURCE".equals(kind) && profile.getAudienceRole() != null)
             throw new ServiceException("audienceRole仅适用于成品", 400);
         if ("PRODUCT".equals(kind) && profile.getAcquiredAt() != null)

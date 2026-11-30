@@ -18,6 +18,39 @@ public class KbExperienceVersion extends com.ruoyi.common.core.domain.BaseEntity
     private String defaultValuesJson;
     private String definitionJson;
     private String definitionHash;
+    private String v2DefinitionJson;
+    private Map<String, Object> v2Definition;
+    private String idempotencyKey;
+    private Integer expectedVersionNo;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String value) { idempotencyKey = value; }
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    public Integer getExpectedVersionNo() { return expectedVersionNo; }
+    public void setExpectedVersionNo(Integer value) { expectedVersionNo = value; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.alibaba.fastjson2.annotation.JSONField(serialize = false)
+    public String getV2DefinitionJson() { return v2DefinitionJson; }
+    public void setV2DefinitionJson(String value) { v2DefinitionJson = value; }
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public Map<String, Object> getV2Definition() { return v2Definition; }
+
+    public void setV2Definition(Map<String, Object> value) {
+        v2Definition = value;
+        v2DefinitionJson = value == null ? null : JSON.toJSONString(value);
+    }
+
+    public void includeV2Definition() {
+        if (v2DefinitionJson != null) {
+            v2Definition = JSON.parseObject(v2DefinitionJson);
+            v2Definition.remove("_saveKey");
+            v2Definition.remove("_saveRequestHash");
+        }
+    }
     private String changeNote;
     private String publishBy;
     private Date publishTime;
@@ -25,6 +58,8 @@ public class KbExperienceVersion extends com.ruoyi.common.core.domain.BaseEntity
     private JSONObject defaultValues;
     private KbTemplateDefinition definition;
     private List<KbLayoutAsset> assets;
+    private List<KbExperienceApplicability> applicability;
+    private String applicabilityHash;
 
     @com.fasterxml.jackson.annotation.JsonFormat(
             shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
@@ -172,6 +207,22 @@ public class KbExperienceVersion extends com.ruoyi.common.core.domain.BaseEntity
 
     public void setDefinition(KbTemplateDefinition value) {
         definition = value;
+    }
+
+    public List<KbExperienceApplicability> getApplicability() {
+        return applicability;
+    }
+
+    public void setApplicability(List<KbExperienceApplicability> value) {
+        applicability = value;
+    }
+
+    public String getApplicabilityHash() {
+        return applicabilityHash;
+    }
+
+    public void setApplicabilityHash(String value) {
+        applicabilityHash = value;
     }
 
     public List<KbLayoutAsset> getAssets() {

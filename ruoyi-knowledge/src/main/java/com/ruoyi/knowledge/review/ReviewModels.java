@@ -71,7 +71,33 @@ public final class ReviewModels {
     public record GranularityException(String operationId, String exceptionId, String questionId,
             String rowVersion, String clientKey, String candidateHash, String contentHash,
             int itemCount, String policyVersion, String actor, String reason, String sourceId,
-            String articleHash, String basisHash, String requestHash, KbCandidateProxy.SourceLocator sourceLocator) { }
+            String articleHash, String basisHash, String requestHash, KbCandidateProxy.SourceLocator sourceLocator,
+            ManualEvidence manualEvidence) {
+        public GranularityException(String operationId, String exceptionId, String questionId,
+                String rowVersion, String clientKey, String candidateHash, String contentHash, int itemCount,
+                String policyVersion, String actor, String reason, String sourceId, String articleHash,
+                String basisHash, String requestHash, KbCandidateProxy.SourceLocator sourceLocator) {
+            this(operationId, exceptionId, questionId, rowVersion, clientKey, candidateHash, contentHash,
+                    itemCount, policyVersion, actor, reason, sourceId, articleHash, basisHash, requestHash,
+                    sourceLocator, null);
+        }
+    }
+    public record ManualImage(String assetId, String sha256) { }
+    public record ManualEvidence(String sourceRowVersion, String sourceAssetId, String sourceSha256,
+            List<ManualImage> images) { }
+    public record ManualExceptionRequest(String operationId, String reason,
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Long sourceId,
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Long sourceAssetId, String sourceSha256,
+            Integer pageNumber, String questionNo, String expectedCandidateHash,
+            com.ruoyi.knowledge.importing.dto.KbRecordsRequest.Record record) {
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void unknown(String name, Object value) {
+            com.ruoyi.knowledge.importing.dto.KbRecordsRequest.reject(name);
+        }
+    }
+    public record ManualExceptionResult(String candidateHash, String sourceId,
+            KbCandidateProxy.SourceLocator sourceLocator, ManualEvidence evidence, int itemCount,
+            GranularityException exception) { }
     public record ParentFreeze(String questionId, String rowVersion, String contentHash,
             String approvalOperationId, com.ruoyi.knowledge.domain.KbQuestion question, List<Fact> facts) { }
     public record ImportBinding(String bindingId, String clientKey, String createBy, String requestFingerprint,

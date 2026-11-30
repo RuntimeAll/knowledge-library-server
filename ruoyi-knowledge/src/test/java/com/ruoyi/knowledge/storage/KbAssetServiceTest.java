@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.knowledge.storage.domain.KbAsset;
@@ -104,8 +105,34 @@ class KbAssetServiceTest {
 
     @Test
     void rejectsSvgScriptsWithoutUploading() {
-        assertThrows(ServiceException.class, () -> service.uploadBytes("<svg><script>alert(1)</script></svg>".getBytes(StandardCharsets.UTF_8), "bad.svg", "image/svg+xml", "QUESTION_IMAGE", "run-1"));
-        verifyNoInteractions(storage);
+        byte[] svg = "<svg><script>alert(1)</script></svg>".getBytes(StandardCharsets.UTF_8);
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::getUsername).thenReturn("agent");
+            var rejected = assertThrows(ServiceException.class,
+                    () -> service.uploadBytes(svg, "bad.svg", "image/svg+xml", "QUESTION_IMAGE", "run-1"));
+            assertEquals(400, rejected.getCode());
+        }
+        verifyNoInteractions(mapper, storage);
+        assertNull(assertThrows(ServiceException.class, () -> KbAssetServiceImpl.imageType(svg)).getCode());
+    }
+
+    @Test
+    void verifiedPngAlternativeAndSupportedStaticSvgKeepTheirOriginalBytes() {
+        byte[] svg = "<svg width='1' height='1'><rect width='1' height='1'/></svg>".getBytes(StandardCharsets.UTF_8);
+        byte[] png = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        when(storage.put(anyString(), anyString(), any(), anyString())).thenReturn(new ObjectStorage.PutResult("version-7"));
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::getUsername).thenReturn("agent");
+            var vector = service.uploadBytes(svg, "static.svg", "image/svg+xml", "QUESTION_IMAGE", "run-1");
+            var raster = service.uploadBytes(png, "equivalent.png", "image/png", "QUESTION_IMAGE", "run-1", "checked-png");
+            assertEquals("READY", vector.getStatus());
+            assertEquals("READY", raster.getStatus());
+            assertEquals(KbAssetServiceImpl.sha256(svg), vector.getSha256());
+            assertEquals(KbAssetServiceImpl.sha256(png), raster.getSha256());
+            verify(storage).put(eq("fixture-bucket"), eq(vector.getObjectKey()), eq(svg), eq("image/svg+xml"));
+            verify(storage).put(eq("fixture-bucket"), eq(raster.getObjectKey()), eq(png), eq("image/png"));
+        }
     }
 
     @Test void publicationZipSigningDoesNotWidenPreviewOrSignForeignAssets() {
@@ -246,4 +273,45 @@ class KbAssetServiceTest {
         shared.setPurpose("QUESTION_IMAGE");
         assertThrows(ServiceException.class, () -> service.requireOriginal(8L));
     }
+    @Test
+    void taskPrivateFilesCannotBeReadOrAttachedThroughGenericAssetPaths() throws Exception {
+        byte[] bytes = "synthetic work".getBytes(StandardCharsets.UTF_8);
+        KbAsset privateAsset = asset(bytes, "READY");
+        when(mapper.selectById(8L)).thenReturn(privateAsset);
+        when(mapper.selectByIdForUpdate(8L)).thenReturn(privateAsset);
+        when(mapper.selectByIds(List.of(8L))).thenReturn(List.of(privateAsset));
+        for (String purpose : List.of(TaskPrivateAssetPurpose.INPUT, TaskPrivateAssetPurpose.RESULT)) {
+            privateAsset.setPurpose(purpose);
+            assertEquals(403, assertThrows(ServiceException.class, () -> service.getAsset(8L)).getCode());
+            assertEquals(403, assertThrows(ServiceException.class, () -> service.requireOriginal(8L)).getCode());
+            assertEquals(403, assertThrows(ServiceException.class, () -> service.preview(8L)).getCode());
+            assertEquals(403, assertThrows(ServiceException.class, () -> service.openContent(8L)).getCode());
+            assertEquals(403, assertThrows(ServiceException.class, () -> service.delete(8L)).getCode());
+            assertEquals(403, assertThrows(ServiceException.class, () -> service.publicationImagePreviews(List.of(8L))).getCode());
+        }
+        verifyNoInteractions(storage);
+        when(storage.open(eq(privateAsset.getBucketName()), eq(privateAsset.getObjectKey()), nullable(String.class)))
+                .thenReturn(new java.io.ByteArrayInputStream(bytes));
+        try (var content = service.openTaskContent(8L)) { assertArrayEquals(bytes, content.readAllBytes()); }
+    }
+
+    @Test
+    void privateInputKeepsOwnerKeyRecoveryButOrdinaryUploaderCannotMintPrivateResults() {
+        byte[] bytes = "synthetic input".getBytes(StandardCharsets.UTF_8);
+        KbAsset privateInput = asset(bytes, "READY");
+        privateInput.setPurpose(TaskPrivateAssetPurpose.INPUT);
+        when(mapper.selectByExternalKey("agent", "input-key")).thenReturn(privateInput);
+        var file = new MockMultipartFile("file", "file.pdf", "application/pdf", bytes);
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::getUsername).thenReturn("agent");
+            assertSame(privateInput, service.upload(file, TaskPrivateAssetPurpose.INPUT, "run-1", "input-key"));
+            assertSame(privateInput, service.findOwnUpload("input-key"));
+            assertEquals(403, assertThrows(ServiceException.class,
+                    () -> service.upload(file, TaskPrivateAssetPurpose.RESULT, "run-1", "input-key")).getCode());
+            security.when(SecurityUtils::getUsername).thenReturn("another-owner");
+            assertNull(service.findOwnUpload("input-key"));
+        }
+        verifyNoInteractions(storage);
+    }
+
 }

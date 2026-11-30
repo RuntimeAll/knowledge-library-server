@@ -14,6 +14,7 @@ import com.ruoyi.knowledge.importing.dto.KbRecordsRequest;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +31,18 @@ public class KbReviewProofs {
     private final KbHtmlCodec codec;
     private final KbReviewLineage lineage;
     private ObjectProvider<PublicationReviewContextValidator> publicationValidators;
+    private KbManualGranularityReview manualReview;
+
+    @Autowired
+    public void setManualReview(KbManualGranularityReview value) {
+        manualReview = value;
+    }
+
+    public ReviewModels.ManualExceptionResult manualException(ReviewModels.ManualExceptionRequest request) {
+        if (manualReview == null) { throw new ServiceException("人工数量例外入口不可用", 503); }
+        return manualReview.review(request);
+    }
+
 
     public KbReviewProofs(KbReviewLedger ledger, KbReviewGate gate, KbReviewMapper mapper,
             KbQuestionMapper questions, KbCandidateProxy candidates, KbRecordHtmlConverter converter, KbHtmlCodec codec) {
@@ -125,6 +138,10 @@ public class KbReviewProofs {
                 || !Objects.equals(proof.articleHash(), question.getCandidateArticleHash())
                 || !Objects.equals(proof.sourceId(), question.getImportSourceId() == null ? null : question.getImportSourceId().toString())
                 || count != proof.itemCount()) { throw new ServiceException("数量例外未绑定此完整候选、来源或clientKey", 409); }
+        if (proof.manualEvidence() != null) {
+            if (manualReview == null) { throw new ServiceException("人工数量例外校验不可用", 503); }
+            manualReview.validateImport(question, proof);
+        }
     }
 
     public ReviewModels.GranularityException matching(KbQuestion question) {
@@ -183,6 +200,10 @@ public class KbReviewProofs {
 
     public boolean evidenceValid(ReviewModels.Prepared prepared) {
         return lineage.evidenceValid(prepared);
+    }
+
+    Predicate<ReviewModels.Prepared> projectionEvidenceValidator(List<ReviewModels.Prepared> operations) {
+        return lineage.projectionEvidenceValidator(operations);
     }
 
     public String basis(KbQuestion question) {

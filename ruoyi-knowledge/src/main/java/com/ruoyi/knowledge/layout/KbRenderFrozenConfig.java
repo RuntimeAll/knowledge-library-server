@@ -9,6 +9,10 @@ import java.util.*;
 public class KbRenderFrozenConfig {
     private KbRenderRequest request;
     private KbProduct productCatalog;
+    private KbRenderV2Snapshot productV2;
+
+    public KbRenderV2Snapshot getProductV2() { return productV2; }
+    public void setProductV2(KbRenderV2Snapshot value) { productV2 = value; }
 
     public KbRenderRequest getRequest() {
         return request;

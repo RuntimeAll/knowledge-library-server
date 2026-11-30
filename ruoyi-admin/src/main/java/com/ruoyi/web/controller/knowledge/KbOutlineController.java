@@ -7,6 +7,7 @@ import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
+import com.ruoyi.knowledge.domain.dto.KbOutlineCoverageUpdate;
 import com.ruoyi.knowledge.service.IKbOutlineService;
 
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -38,7 +39,7 @@ public class KbOutlineController extends BaseController {
 
     @PreAuthorize("@ss.hasPermi('knowledge:outline:list')")
     @GetMapping("/list")
-    @com.ruoyi.web.core.docs.CoreApi(value = "reference.outlineList", response = com.ruoyi.knowledge.domain.KbOutline.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"title", "catalogKind", "subject", "textbookVersion", "grade", "term", "status"})
+    @com.ruoyi.web.core.docs.CoreApi(value = "reference.outlineList", response = com.ruoyi.knowledge.domain.KbOutline.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"title", "catalogKind", "subject", "textbookVersion", "grade", "term", "status", "coverageStatus"})
     public TableDataInfo list(KbOutline query) {
         startPage();
         return getDataTable(service.list(query));
@@ -67,6 +68,14 @@ public class KbOutlineController extends BaseController {
     public AjaxResult update(@RequestBody KbOutline data) {
         data.setUpdateBy(getUsername());
         return success(service.update(data));
+    }
+
+    @PreAuthorize("@ss.hasPermi('knowledge:outline:edit')")
+    @Log(title = "大纲覆盖情况", businessType = BusinessType.UPDATE)
+    @PutMapping("/coverage")
+    @com.ruoyi.web.core.docs.CoreApi(value = "reference.outlineCoverageUpdate", response = KbOutline.class, published = false)
+    public AjaxResult updateCoverage(@RequestBody KbOutlineCoverageUpdate data) {
+        return success(service.updateCoverage(data, getUsername()));
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:outline:remove')")

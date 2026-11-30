@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.taskcenter.mapper.TaskCenterMapper">
+<resultMap id="Work" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Work">
+<result column="id" property="id"/>
+<result column="current_attempt" property="currentAttempt"/>
+<result column="owner_user_id" property="ownerUserId"/>
+<result column="owner_username" property="ownerUsername"/>
+<result column="task_type" property="taskType"/>
+<result column="display_title" property="displayTitle"/>
+<result column="state" property="state"/>
+<result column="protocol_version" property="protocolVersion"/>
+<result column="lifecycle_state" property="lifecycleState"/>
+<result column="current_submission_id" property="currentSubmissionId"/>
+<result column="current_execution_id" property="currentExecutionId"/>
+<result column="current_result_id" property="currentResultId"/>
+<result column="stage_message" property="stageMessage"/>
+<result column="origin" property="origin"/>
+<result column="skill_id" property="skillId"/>
+<result column="skill_version" property="skillVersion"/>
+<result column="parent_task_id" property="parentTaskId"/>
+<result column="relation_type" property="relationType"/>
+<result column="base_result_id" property="baseResultId"/>
+<result column="termination_reason" property="terminationReason"/>
+<result column="revision" property="revision"/>
+<result column="row_version" property="rowVersion"/>
+<result column="last_action_sequence" property="lastActionSequence"/>
+<result column="created_at" property="createdAt"/>
+<result column="updated_at" property="updatedAt"/>
+</resultMap>
+<resultMap id="Submission" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Submission">
+<result column="id" property="id"/>
+<result column="work_order_id" property="workOrderId"/>
+<result column="owner_user_id" property="ownerUserId"/>
+<result column="revision" property="revision"/>
+<result column="operation_key" property="operationKey"/>
+<result column="request_hash" property="requestHash"/>
+<result column="input_hash" property="inputHash"/>
+<result column="config_json" property="configJson"/>
+<result column="template_snapshot_json" property="templateSnapshotJson"/>
+<result column="layout_version_id" property="layoutVersionId"/>
+<result column="created_at" property="createdAt"/>
+<result column="based_on_result_id" property="basedOnResultId"/>
+<result column="feedback_snapshot_json" property="feedbackSnapshotJson"/>
+</resultMap>
+<resultMap id="Execution" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Execution">
+<result column="id" property="id"/>
+<result column="submission_id" property="submissionId"/>
+<result column="work_order_id" property="workOrderId"/>
+<result column="state" property="state"/>
+<result column="executor_id" property="executorId"/>
+<result column="lease_token_hash" property="leaseTokenHash"/>
+<result column="epoch" property="epoch"/>
+<result column="lease_until" property="leaseUntil"/>
+<result column="last_sequence" property="lastSequence"/>
+<result column="created_at" property="createdAt"/>
+<result column="updated_at" property="updatedAt"/>
+<result column="attempt_no" property="attemptNo"/>
+<result column="input_hash" property="inputHash"/>
+<result column="resolved_input_snapshot_json" property="resolvedInputSnapshotJson"/>
+<result column="resolved_input_hash" property="resolvedInputHash"/>
+<result column="resolution_json" property="resolutionJson"/>
+</resultMap>
+<resultMap id="Result" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Result">
+<result column="id" property="id"/>
+<result column="work_order_id" property="workOrderId"/>
+<result column="submission_id" property="submissionId"/>
+<result column="execution_id" property="executionId"/>
+<result column="result_version" property="resultVersion"/>
+<result column="summary_json" property="summaryJson"/>
+<result column="knowledge_receipt_json" property="knowledgeReceiptJson"/>
+<result column="created_at" property="createdAt"/>
+<result column="manifest_version" property="manifestVersion"/>
+<result column="manifest_json" property="manifestJson"/>
+<result column="manifest_hash" property="manifestHash"/>
+<result column="product_work_id" property="productWorkId"/><result column="product_version_id" property="productVersionId"/>
+</resultMap>
+<resultMap id="FileRow" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$FileRow">
+<result column="id" property="id"/>
+<result column="result_set_id" property="resultSetId"/>
+<result column="sheet_id" property="sheetId"/>
+<result column="copy_index" property="copyIndex"/>
+<result column="role" property="role"/>
+<result column="product_id" property="productId"/>
+<result column="asset_id" property="assetId"/>
+<result column="file_name" property="fileName"/>
+<result column="content_type" property="contentType"/>
+<result column="sha256" property="sha256"/>
+<result column="file_size" property="fileSize"/>
+<result column="page_count" property="pageCount"/>
+<result column="seq" property="seq"/>
+<result column="answer_for_file_id" property="answerForFileId"/>
+</resultMap>
+<resultMap id="Action" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Action">
+<result column="id" property="id"/>
+<result column="work_order_id" property="workOrderId"/>
+<result column="sequence" property="sequence"/>
+<result column="action_type" property="actionType"/>
+<result column="actor_kind" property="actorKind"/>
+<result column="actor_id" property="actorId"/>
+<result column="operation_key" property="operationKey"/>
+<result column="request_hash" property="requestHash"/>
+<result column="request_json" property="requestJson"/>
+<result column="response_json" property="responseJson"/>
+<result column="task_version" property="taskVersion"/>
+<result column="from_state" property="fromState"/>
+<result column="to_state" property="toState"/>
+<result column="submission_id" property="submissionId"/>
+<result column="execution_id" property="executionId"/>
+<result column="result_set_id" property="resultSetId"/>
+<result column="created_at" property="createdAt"/>
+</resultMap>
+<resultMap id="Event" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Event">
+<result column="id" property="id"/>
+<result column="execution_id" property="executionId"/>
+<result column="epoch" property="epoch"/>
+<result column="event_key" property="eventKey"/>
+<result column="sequence" property="sequence"/>
+<result column="payload_hash" property="payloadHash"/>
+<result column="payload_json" property="payloadJson"/>
+<result column="decision" property="decision"/>
+<result column="result_id" property="resultId"/>
+<result column="received_at" property="receivedAt"/>
+</resultMap>
+<resultMap id="Draft" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Draft">
+<result column="id" property="id"/>
+<result column="owner_user_id" property="ownerUserId"/>
+<result column="state" property="state"/>
+<result column="row_version" property="rowVersion"/>
+<result column="create_operation_key" property="createOperationKey"/>
+<result column="create_request_hash" property="createRequestHash"/>
+<result column="create_receipt_json" property="createReceiptJson"/>
+<result column="draft_revision" property="draftRevision"/>
+<result column="messages_json" property="messagesJson"/>
+<result column="request_key" property="requestKey"/>
+<result column="request_hash" property="requestHash"/>
+<result column="proposal_json" property="proposalJson"/>
+<result column="proposal_hash" property="proposalHash"/>
+<result column="diagnostic_json" property="diagnosticJson"/>
+<result column="executor_id" property="executorId"/>
+<result column="lease_token_hash" property="leaseTokenHash"/>
+<result column="epoch" property="epoch"/>
+<result column="lease_until" property="leaseUntil"/>
+<result column="last_sequence" property="lastSequence"/>
+<result column="submitted_task_id" property="submittedTaskId"/>
+<result column="created_at" property="createdAt"/>
+<result column="updated_at" property="updatedAt"/>
+</resultMap>
+<resultMap id="Asset" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Asset">
+<result column="asset_id" property="assetId"/>
+<result column="file_size" property="fileSize"/>
+<result column="status" property="status"/>
+<result column="create_by" property="createBy"/>
+<result column="original_name" property="originalName"/>
+<result column="content_type" property="contentType"/>
+<result column="sha256" property="sha256"/>
+<result column="external_key" property="externalKey"/>
+<result column="purpose" property="purpose"/>
+</resultMap>
+<resultMap id="Product" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Product">
+<result column="id" property="id"/>
+<result column="asset_id" property="assetId"/>
+<result column="create_by" property="createBy"/>
+</resultMap>
+<resultMap id="Round" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$Round">
+<result column="parent_task_id" property="parentTaskId"/><result column="relation_type" property="relationType"/>
+<result column="basis_result_version" property="basisResultVersion"/><result column="basis_manifest_hash" property="basisManifestHash"/>
+<result column="id" property="id"/>
+<result column="work_order_id" property="workOrderId"/>
+<result column="config_json" property="configJson"/>
+<result column="feedback_snapshot_json" property="feedbackSnapshotJson"/>
+<result column="based_on_result_id" property="basedOnResultId"/>
+<result column="input_hash" property="inputHash"/>
+<result column="revision" property="revision"/>
+<result column="created_at" property="createdAt"/>
+<result column="execution_id" property="executionId"/>
+<result column="attempt_no" property="attemptNo"/>
+<result column="execution_state" property="executionState"/>
+<result column="result_id" property="resultId"/>
+<result column="result_version" property="resultVersion"/>
+<result column="manifest_json" property="manifestJson"/>
+<result column="manifest_hash" property="manifestHash"/>
+<result column="result_created_at" property="resultCreatedAt"/>
+</resultMap>
+<select id="work" resultMap="Work">SELECT * FROM kb_client_work_order WHERE id=#{id}</select>
+<select id="lockWork" resultMap="Work">SELECT * FROM kb_client_work_order WHERE id=#{id} FOR UPDATE</select>
+<insert id="insertWork">INSERT INTO kb_client_work_order(id,owner_user_id,owner_username,task_type,display_title,state,protocol_version,lifecycle_state,current_submission_id,current_execution_id,current_result_id,stage_message,origin,skill_id,skill_version,parent_task_id,relation_type,base_result_id,termination_reason,revision,row_version,last_action_sequence,created_at,updated_at) VALUES(#{id},#{ownerUserId},#{ownerUsername},#{taskType},#{displayTitle},#{state},#{protocolVersion},#{lifecycleState},#{currentSubmissionId},#{currentExecutionId},#{currentResultId},#{stageMessage},#{origin},#{skillId},#{skillVersion},#{parentTaskId},#{relationType},#{baseResultId},#{terminationReason},#{revision},#{rowVersion},#{lastActionSequence},#{createdAt},#{updatedAt})</insert>
+<update id="updateWork">UPDATE kb_client_work_order SET task_type=#{taskType},display_title=#{displayTitle},state=#{state},protocol_version=#{protocolVersion},lifecycle_state=#{lifecycleState},current_submission_id=#{currentSubmissionId},current_execution_id=#{currentExecutionId},current_result_id=#{currentResultId},stage_message=#{stageMessage},origin=#{origin},skill_id=#{skillId},skill_version=#{skillVersion},parent_task_id=#{parentTaskId},relation_type=#{relationType},base_result_id=#{baseResultId},termination_reason=#{terminationReason},revision=#{revision},row_version=#{rowVersion},last_action_sequence=#{lastActionSequence},updated_at=#{updatedAt} WHERE id=#{id} AND row_version=#{rowVersion}-1</update>
+<select id="submission" resultMap="Submission">SELECT * FROM kb_client_submission WHERE id=#{id}</select>
+<select id="submissionKey" resultMap="Submission">SELECT * FROM kb_client_submission WHERE owner_user_id=#{owner} AND operation_key=#{key}</select>
+<insert id="insertSubmission">INSERT INTO kb_client_submission(id,work_order_id,owner_user_id,revision,operation_key,request_hash,input_hash,config_json,template_snapshot_json,layout_version_id,created_at,based_on_result_id,feedback_snapshot_json) VALUES(#{id},#{workOrderId},#{ownerUserId},#{revision},#{operationKey},#{requestHash},#{inputHash},#{configJson},#{templateSnapshotJson},#{layoutVersionId},#{createdAt},#{basedOnResultId},#{feedbackSnapshotJson})</insert>
+<insert id="insertInput">INSERT INTO kb_client_input_asset(submission_id,asset_id,seq) VALUES(#{submission},#{asset},#{seq})</insert>
+<select id="execution" resultMap="Execution">SELECT * FROM kb_client_execution WHERE id=#{id}</select>
+<select id="lockExecution" resultMap="Execution">SELECT * FROM kb_client_execution WHERE id=#{id} FOR UPDATE</select>
+<insert id="insertExecution">INSERT INTO kb_client_execution(id,submission_id,work_order_id,state,executor_id,lease_token_hash,epoch,lease_until,last_sequence,created_at,updated_at,attempt_no,input_hash,resolved_input_snapshot_json,resolved_input_hash,resolution_json) VALUES(#{id},#{submissionId},#{workOrderId},#{state},#{executorId},#{leaseTokenHash},#{epoch},#{leaseUntil},#{lastSequence},#{createdAt},#{updatedAt},#{attemptNo},#{inputHash},#{resolvedInputSnapshotJson},#{resolvedInputHash},#{resolutionJson})</insert>
+<update id="updateExecution">UPDATE kb_client_execution SET state=#{state},executor_id=#{executorId},lease_token_hash=#{leaseTokenHash},epoch=#{epoch},lease_until=#{leaseUntil},last_sequence=#{lastSequence},updated_at=#{updatedAt},attempt_no=#{attemptNo},input_hash=#{inputHash},resolved_input_snapshot_json=#{resolvedInputSnapshotJson},resolved_input_hash=#{resolvedInputHash},resolution_json=#{resolutionJson} WHERE id=#{id}</update>
+<select id="maxAttempt" resultType="int">SELECT COALESCE(MAX(attempt_no),0) FROM kb_client_execution WHERE work_order_id=#{taskId}</select>
+<select id="pendingExecutions" resultMap="Execution">
+  SELECT e.* FROM kb_client_execution e
+  JOIN kb_client_work_order w ON w.id=e.work_order_id AND w.current_execution_id=e.id
+  JOIN kb_client_submission s ON s.id=e.submission_id AND w.current_submission_id=s.id
+  WHERE w.owner_username=#{ownerUsername} AND w.protocol_version='task-center/v1'
+    AND e.state='QUEUED' AND w.lifecycle_state IN ('PENDING','RUNNING')
+    <if test="exactTaskId != null">
+      AND w.id=#{exactTaskId}
+      AND w.current_submission_id=#{exactSubmissionId}
+      AND e.submission_id=#{exactSubmissionId}
+      AND JSON_EXTRACT(s.config_json,'$.productionCapabilityRef') IS NOT NULL
+    </if>
+    AND <foreach collection="capabilities" item="c" open="(" separator=" OR " close=")">
+      ((w.task_type IN <foreach collection="c.taskTypes" item="t" open="(" separator="," close=")">#{t}</foreach>
+        AND ((#{c.skillId}='generic' AND w.skill_id IS NULL)
+          OR (w.skill_id=#{c.skillId} AND w.skill_version=#{c.skillVersion})))
+       OR (#{c.skillId}='teaching-compat' AND #{c.skillVersion}='1' AND #{exactTaskId,jdbcType=VARCHAR} IS NULL
+         AND 'COMPAT' IN <foreach collection="c.taskTypes" item="ct" open="(" separator="," close=")">#{ct}</foreach>
+         AND JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.productionCapabilityRef.mappingId'))='prd103-teaching-compat'))
+    </foreach>
+    AND (JSON_EXTRACT(s.config_json,'$.productionCapabilityRef') IS NULL
+      <if test="productionCapabilities != null and !productionCapabilities.isEmpty()">
+        OR <foreach collection="productionCapabilities" item="p" open="(" separator=" OR " close=")">
+          (JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.productionCapabilityRef.mappingId'))=#{p.mappingId}
+          AND JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.productionCapabilityRef.mappingVersion'))=#{p.mappingVersion}
+          AND JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.productionCapabilityRef.mappingHash'))=#{p.mappingHash}
+          AND JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.productionCapabilityRef.bundleManifestHash'))=#{p.bundleManifestHash}
+          AND JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.productionCapabilityRef.toolPolicyHash'))=#{p.toolPolicyHash})
+        </foreach>
+      </if>)
+    <if test="!referenceResources">
+      AND JSON_EXTRACT(s.config_json,'$.materialTemplateSnapshot') IS NULL
+      AND JSON_EXTRACT(s.config_json,'$.referenceProductSnapshot') IS NULL
+    </if>
+  ORDER BY e.created_at,e.id LIMIT 1
+</select>
+<select id="inFlightExecution" resultMap="Execution">SELECT e.* FROM kb_client_execution e JOIN kb_client_work_order w ON w.current_execution_id=e.id WHERE e.executor_id=#{executor} AND e.state='RUNNING' AND w.protocol_version='task-center/v1' LIMIT 1</select>
+<select id="result" resultMap="Result">SELECT * FROM kb_client_result_set WHERE id=#{id}</select>
+<select id="countExecutionResults" resultType="long">SELECT COUNT(*) FROM kb_client_result_set WHERE execution_id=#{executionId}</select>
+<select id="countQueuedContinuationForRetry" resultType="long">
+  SELECT COUNT(*) FROM kb_client_task_action WHERE work_order_id=#{task} AND submission_id=#{submission} AND action_type='CONTINUATION_QUEUED'
+</select>
+<insert id="insertResult">
+  INSERT INTO kb_client_result_set(id,work_order_id,submission_id,execution_id,result_version,summary_json,
+    knowledge_receipt_json,created_at,manifest_version,manifest_json,manifest_hash
+    <if test="productWorkId != null">,product_work_id,product_version_id</if>)
+  VALUES(#{id},#{workOrderId},#{submissionId},#{executionId},#{resultVersion},#{summaryJson},#{knowledgeReceiptJson},#{createdAt},
+    #{manifestVersion},#{manifestJson},#{manifestHash}<if test="productWorkId != null">,#{productWorkId},#{productVersionId}</if>)
+</insert>
+<insert id="insertFile">INSERT INTO kb_client_result_file(id,result_set_id,sheet_id,copy_index,role,product_id,asset_id,file_name,content_type,sha256,file_size,page_count,seq,answer_for_file_id) VALUES(#{id},#{resultSetId},#{sheetId},#{copyIndex},#{role},#{productId},#{assetId},#{fileName},#{contentType},#{sha256},#{fileSize},#{pageCount},#{seq},#{answerForFileId})</insert>
+<select id="file" resultMap="FileRow">SELECT f.* FROM kb_client_result_file f JOIN kb_client_result_set r ON r.id=f.result_set_id WHERE r.work_order_id=#{taskId} AND f.id=#{fileId}</select>
+<select id="countResults" resultType="long">SELECT COUNT(*) FROM kb_client_result_set WHERE work_order_id=#{taskId}</select>
+<select id="results" resultMap="Result">SELECT * FROM kb_client_result_set WHERE work_order_id=#{id} ORDER BY result_version DESC LIMIT #{limit} OFFSET #{offset}</select>
+<select id="event" resultMap="Event">SELECT * FROM kb_client_execution_event WHERE execution_id=#{execution} AND epoch=#{epoch} AND event_key=#{key}</select>
+<select id="eventByKey" resultMap="Event">SELECT * FROM kb_client_execution_event WHERE execution_id=#{execution} AND event_key=#{key} ORDER BY epoch DESC LIMIT 1</select>
+<insert id="insertEvent">INSERT INTO kb_client_execution_event(id,execution_id,epoch,event_key,sequence,payload_hash,payload_json,decision,result_id,received_at) VALUES(#{id},#{executionId},#{epoch},#{eventKey},#{sequence},#{payloadHash},#{payloadJson},#{decision},#{resultId},#{receivedAt})</insert>
+<select id="action" resultMap="Action">SELECT * FROM kb_client_task_action WHERE work_order_id=#{task} AND actor_kind=#{actorKind} AND actor_id=#{actor} AND operation_key=#{key}</select>
+<sql id="queuedContinuationBase">
+  SELECT a.* FROM kb_client_task_action a
+  JOIN kb_client_work_order w ON w.id=a.work_order_id AND w.current_submission_id=a.submission_id
+  JOIN kb_client_execution e ON e.id=w.current_execution_id
+  WHERE a.action_type='CONTINUATION_QUEUED' AND w.lifecycle_state='RUNNING'
+</sql>
+<select id="queuedContinuation" resultMap="Action">
+  <include refid="queuedContinuationBase"/> AND a.work_order_id=#{taskId} AND e.state&lt;&gt;'WAITING_INPUT'
+  ORDER BY a.sequence DESC LIMIT 1
+</select>
+<select id="waitingContinuation" resultMap="Action">
+  <include refid="queuedContinuationBase"/> AND a.work_order_id=#{taskId} AND e.state='WAITING_INPUT'
+  ORDER BY a.sequence DESC LIMIT 1
+</select>
+<select id="queuedContinuations" resultMap="Action">
+  <include refid="queuedContinuationBase"/> AND e.state&lt;&gt;'WAITING_INPUT'
+  <choose><when test="ids != null and ids.size() > 0">
+    AND a.work_order_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </when><otherwise>AND 1=0</otherwise></choose>
+</select>
+<select id="currentInputRequest" resultMap="Action">
+  SELECT * FROM kb_client_task_action WHERE work_order_id=#{task} AND execution_id=#{execution}
+    AND action_type='INPUT_REQUESTED' ORDER BY sequence DESC LIMIT 1
+</select>
+<select id="latestCheckpoint" resultMap="Event">
+  SELECT * FROM kb_client_execution_event WHERE execution_id=#{execution} AND epoch=#{epoch}
+    AND JSON_EXTRACT(payload_json,'$.request.checkpointKind') IS NOT NULL ORDER BY sequence DESC LIMIT 1
+</select>
+<select id="countRounds" resultType="long">SELECT COUNT(*) FROM kb_client_submission WHERE work_order_id=#{taskId}</select>
+<select id="rounds" resultMap="Round">SELECT s.*,e.id execution_id,e.attempt_no,e.state execution_state,r.id result_id,r.result_version,r.manifest_json,r.manifest_hash,r.created_at result_created_at,b.result_version basis_result_version,b.manifest_hash basis_manifest_hash FROM kb_client_submission s LEFT JOIN kb_client_execution e ON e.submission_id=s.id LEFT JOIN kb_client_result_set r ON r.submission_id=s.id LEFT JOIN kb_client_result_set b ON b.id=s.based_on_result_id WHERE s.work_order_id=#{id} ORDER BY s.revision DESC LIMIT #{limit} OFFSET #{offset}</select>
+<select id="historyScope" resultType="int">WITH RECURSIVE lineage AS (SELECT id,parent_task_id,0 depth FROM kb_client_work_order WHERE id=#{task} UNION ALL SELECT p.id,p.parent_task_id,l.depth+1 FROM kb_client_work_order p JOIN lineage l ON p.id=l.parent_task_id WHERE l.depth &lt; 32) SELECT COUNT(*) FROM lineage WHERE id=#{ancestor}</select>
+<select id="actionById" resultMap="Action">SELECT * FROM kb_client_task_action WHERE id=#{id}</select>
+<insert id="insertAction">INSERT INTO kb_client_task_action(id,work_order_id,sequence,action_type,actor_kind,actor_id,operation_key,request_hash,request_json,response_json,task_version,from_state,to_state,submission_id,execution_id,result_set_id,created_at) VALUES(#{id},#{workOrderId},#{sequence},#{actionType},#{actorKind},#{actorId},#{operationKey},#{requestHash},#{requestJson},#{responseJson},#{taskVersion},#{fromState},#{toState},#{submissionId},#{executionId},#{resultSetId},#{createdAt})</insert>
+<select id="countActions" resultType="long">SELECT COUNT(*) FROM kb_client_task_action WHERE work_order_id=#{taskId}</select>
+<select id="actions" resultMap="Action">SELECT * FROM kb_client_task_action WHERE work_order_id=#{id} ORDER BY sequence LIMIT #{limit} OFFSET #{offset}</select>
+<resultMap id="WorkspaceRow" type="com.ruoyi.knowledge.taskcenter.TaskCenterRows$WorkspaceRow">
+  <id column="thread_key" property="threadKey"/>
+  <result column="root_task_id" property="rootTaskId"/><result column="active_draft_id" property="activeDraftId"/>
+  <result column="current_task_id" property="currentTaskId"/><result column="title" property="title"/>
+  <result column="task_type" property="taskType"/><result column="state" property="state"/>
+  <result column="updated_at" property="updatedAt"/><result column="diagnostic" property="diagnostic"/>
+</resultMap>
+<sql id="workspaceTree">
+  WITH RECURSIVE owned AS (
+    SELECT w.id,w.parent_task_id,w.relation_type,w.display_title,w.task_type,w.lifecycle_state,w.updated_at,
+      CASE WHEN w.relation_type='CONTINUED' AND p.id IS NOT NULL THEN p.id ELSE NULL END continued_parent,
+      CASE WHEN w.relation_type='CONTINUED' AND p.id IS NULL THEN 'MISSING_OWNED_PARENT' ELSE NULL END bad_parent
+    FROM kb_client_work_order w LEFT JOIN kb_client_work_order p
+      ON p.id=w.parent_task_id AND p.owner_user_id=w.owner_user_id AND p.protocol_version='task-center/v1'
+    WHERE w.owner_user_id=#{owner} AND w.protocol_version='task-center/v1'
+  ), lineage AS (
+    SELECT id,id AS root_id,0 AS depth FROM owned WHERE continued_parent IS NULL
+    UNION ALL SELECT child.id, l.root_id, l.depth+1 FROM owned child JOIN lineage l ON child.continued_parent=l.id
+      WHERE l.depth &lt; 200
+  ), normalized AS (
+    SELECT w.*,COALESCE(l.root_id,w.id) root_id,COALESCE(l.depth,0) depth,
+      CASE WHEN l.id IS NULL THEN 'DISCONNECTED_OR_DEPTH_LIMIT' ELSE w.bad_parent END diagnostic
+    FROM owned w LEFT JOIN lineage l ON l.id=w.id
+  )
+</sql>
+<sql id="workspaceThreadsCte">
+  <include refid="workspaceTree"/>, ranked AS (
+    SELECT n.*,ROW_NUMBER() OVER(PARTITION BY n.root_id ORDER BY n.updated_at DESC,n.depth DESC,n.id DESC) rank_no
+    FROM normalized n
+  ), draft_refs AS (
+    SELECT d.*,
+      CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(d.messages_json,'$[0].kind'))='WITHDRAWN_TASK_CONTEXT'
+        AND (JSON_EXTRACT(d.proposal_json,'$.taskType') IS NULL OR
+          JSON_UNQUOTE(JSON_EXTRACT(d.proposal_json,'$.taskType'))=JSON_UNQUOTE(JSON_EXTRACT(d.messages_json,'$[0].taskType')))
+        THEN JSON_UNQUOTE(JSON_EXTRACT(d.messages_json,'$[0].sourceTaskId')) END source_task
+    FROM kb_client_task_draft d
+    WHERE d.owner_user_id=#{owner} AND d.state&lt;&gt;'CLOSED' AND d.submitted_task_id IS NULL
+  ), active_drafts AS (
+    SELECT d.*,n.root_id,ROW_NUMBER() OVER(PARTITION BY n.root_id ORDER BY d.updated_at DESC,d.id DESC) rank_no
+    FROM draft_refs d JOIN normalized n ON n.id=d.source_task
+  ), threads AS (
+    SELECT CONCAT('task:',t.root_id) thread_key,t.root_id root_task_id,d.id active_draft_id,t.id current_task_id,
+      t.display_title title,t.task_type,COALESCE(d.state,t.lifecycle_state) state,GREATEST(t.updated_at,COALESCE(d.updated_at,0)) updated_at,
+      t.diagnostic
+    FROM ranked t LEFT JOIN active_drafts d ON d.root_id=t.root_id AND d.rank_no=1 WHERE t.rank_no=1
+    UNION ALL
+    SELECT CONCAT('draft:',d.id),NULL,d.id,NULL,
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.proposal_json,'$.title')),
+        LEFT(JSON_UNQUOTE(JSON_EXTRACT(d.messages_json,'$[0].content')),80),'资料草稿'),
+      JSON_UNQUOTE(JSON_EXTRACT(d.proposal_json,'$.taskType')),d.state,d.updated_at,NULL
+    FROM draft_refs d LEFT JOIN normalized n ON n.id=d.source_task WHERE n.id IS NULL
+  )
+</sql>
+<sql id="workspaceFilter">
+  WHERE 1=1
+    <if test="keyword != null and keyword != ''">AND title LIKE CONCAT('%',#{keyword},'%')</if>
+    <if test="state != null and state != ''">AND state=#{state}</if>
+</sql>
+<select id="countWorkspaceThreads" resultType="long">
+  <include refid="workspaceThreadsCte"/> SELECT COUNT(*) FROM threads <include refid="workspaceFilter"/>
+</select>
+<select id="workspaceThreads" resultMap="WorkspaceRow">
+  <include refid="workspaceThreadsCte"/> SELECT * FROM threads <include refid="workspaceFilter"/>
+  ORDER BY updated_at DESC,thread_key DESC LIMIT #{limit} OFFSET #{offset}
+</select>
+<sql id="workspaceRoundMemberScope">
+  WHERE n.root_id=(SELECT member.root_id FROM normalized member WHERE member.id=#{root})
+</sql>
+<select id="countWorkspaceRounds" resultType="long">
+  <include refid="workspaceTree"/> SELECT COUNT(*) FROM normalized n JOIN kb_client_submission s ON s.work_order_id=n.id
+  <include refid="workspaceRoundMemberScope"/>
+</select>
+<select id="workspaceRounds" resultMap="Round">
+  <include refid="workspaceTree"/>
+  SELECT s.*,n.parent_task_id,n.relation_type,e.id execution_id,e.attempt_no,e.state execution_state,
+    r.id result_id,r.result_version,r.manifest_json,r.manifest_hash,r.created_at result_created_at,
+    b.result_version basis_result_version,b.manifest_hash basis_manifest_hash
+  FROM normalized n JOIN kb_client_submission s ON s.work_order_id=n.id
+  LEFT JOIN kb_client_execution e ON e.submission_id=s.id
+  LEFT JOIN kb_client_result_set r ON r.submission_id=s.id
+  LEFT JOIN kb_client_result_set b ON b.id=s.based_on_result_id
+  <include refid="workspaceRoundMemberScope"/>
+  ORDER BY s.created_at DESC,n.depth DESC,s.revision DESC,s.id DESC LIMIT #{limit} OFFSET #{offset}
+</select>
+<select id="countWorks" resultType="long">SELECT COUNT(*) FROM kb_client_work_order WHERE owner_user_id=#{owner} AND protocol_version='task-center/v1' <if test="state != null and state != ''">AND lifecycle_state=#{state}</if><if test="skillId != null and skillId != ''">AND skill_id=#{skillId}</if><if test="origin != null and origin != ''">AND origin=#{origin}</if><if test="keyword != null and keyword != ''">AND display_title LIKE CONCAT('%',#{keyword},'%')</if></select>
+<select id="works" resultMap="Work">SELECT w.*, (SELECT e.attempt_no FROM kb_client_execution e WHERE e.id=w.current_execution_id) AS current_attempt FROM kb_client_work_order w WHERE owner_user_id=#{owner} AND protocol_version='task-center/v1' <if test="state != null and state != ''">AND lifecycle_state=#{state}</if><if test="skillId != null and skillId != ''">AND skill_id=#{skillId}</if><if test="origin != null and origin != ''">AND origin=#{origin}</if><if test="keyword != null and keyword != ''">AND display_title LIKE CONCAT('%',#{keyword},'%')</if> ORDER BY updated_at DESC,id DESC LIMIT #{limit} OFFSET #{offset}</select>
+<select id="draft" resultMap="Draft">SELECT * FROM kb_client_task_draft WHERE id=#{id}</select>
+<select id="lockDraft" resultMap="Draft">SELECT * FROM kb_client_task_draft WHERE id=#{id} FOR UPDATE</select>
+<select id="draftKey" resultMap="Draft">SELECT * FROM kb_client_task_draft WHERE owner_user_id=#{owner} AND create_operation_key=#{key}</select>
+<insert id="insertDraft">INSERT INTO kb_client_task_draft(id,owner_user_id,state,row_version,create_operation_key,create_request_hash,create_receipt_json,draft_revision,messages_json,request_key,request_hash,proposal_json,proposal_hash,diagnostic_json,executor_id,lease_token_hash,epoch,lease_until,last_sequence,submitted_task_id,created_at,updated_at) VALUES(#{id},#{ownerUserId},#{state},#{rowVersion},#{createOperationKey},#{createRequestHash},#{createReceiptJson},#{draftRevision},#{messagesJson},#{requestKey},#{requestHash},#{proposalJson},#{proposalHash},#{diagnosticJson},#{executorId},#{leaseTokenHash},#{epoch},#{leaseUntil},#{lastSequence},#{submittedTaskId},#{createdAt},#{updatedAt})</insert>
+<update id="updateDraft">UPDATE kb_client_task_draft SET state=#{state},row_version=#{rowVersion},draft_revision=#{draftRevision},messages_json=#{messagesJson},request_key=#{requestKey},request_hash=#{requestHash},proposal_json=#{proposalJson},proposal_hash=#{proposalHash},diagnostic_json=#{diagnosticJson},executor_id=#{executorId},lease_token_hash=#{leaseTokenHash},epoch=#{epoch},lease_until=#{leaseUntil},last_sequence=#{lastSequence},submitted_task_id=#{submittedTaskId},updated_at=#{updatedAt} WHERE id=#{id}</update>
+<select id="pendingDrafts" resultMap="Draft">SELECT d.* FROM kb_client_task_draft d JOIN sys_user u ON CAST(u.user_id AS CHAR)=d.owner_user_id WHERE u.user_name=#{ownerUsername} AND d.state='PENDING_TRIAGE' ORDER BY d.created_at,d.id LIMIT 1</select>
+<select id="ownerUsername" resultType="string">SELECT user_name FROM sys_user WHERE user_id=#{ownerUserId}</select>
+<select id="inFlightDraft" resultMap="Draft">SELECT * FROM kb_client_task_draft WHERE executor_id=#{executor} AND state='TRIAGING' LIMIT 1</select>
+<select id="assets" resultMap="Asset">SELECT * FROM kb_asset WHERE asset_id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach></select>
+<select id="products" resultMap="Product">SELECT * FROM kb_product WHERE id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach></select>
+<select id="countQuestion" resultType="long">SELECT COUNT(*) FROM kb_question WHERE id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach></select>
+<select id="countSource" resultType="long">SELECT COUNT(*) FROM kb_source WHERE id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach></select>
+<insert id="insertKnowledge">INSERT INTO kb_client_knowledge_ref(id,result_set_id,question_id,source_id) VALUES(#{id},#{result},#{question},#{source})</insert>
+<update id="linkAnswer">UPDATE kb_client_result_file SET answer_for_file_id=#{answer} WHERE id=#{id}</update>
+</mapper>

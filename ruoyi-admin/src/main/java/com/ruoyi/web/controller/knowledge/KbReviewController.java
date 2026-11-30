@@ -68,6 +68,15 @@ public class KbReviewController extends BaseController {
         return success(service.act(id, "RESTORE", command));
     }
 
+    @PostMapping("/granularity-exceptions/manual")
+    @PreAuthorize("@ss.hasPermi('knowledge:question:granularityException') and @ss.hasPermi('knowledge:source:query') and @ss.hasPermi('knowledge:question:query')")
+    @Log(title = "核对人工计算练习数量例外", businessType = BusinessType.UPDATE, isSaveRequestData = false)
+    @CoreApi(value = "review.manualGranularityException", response = ReviewModels.ManualExceptionResult.class, published = false)
+    public AjaxResult manualException(@RequestBody ReviewModels.ManualExceptionRequest command) {
+        if (!service.enabled()) { throw new com.ruoyi.common.exception.ServiceException("质量审批尚未启用", 503); }
+        return success(proofs.manualException(command));
+    }
+
     @PostMapping("/granularity-exceptions")
     @PreAuthorize("@ss.hasPermi('knowledge:question:granularityException')")
     @Log(title = "计算练习数量例外", businessType = BusinessType.UPDATE)

@@ -17,6 +17,7 @@ import com.ruoyi.knowledge.publication.PublicationModels.SourceEvidence;
 import com.ruoyi.knowledge.publication.PublicationModels.ProductFact;
 import com.ruoyi.knowledge.publication.PublicationModels.FrozenQuestion;
 import com.ruoyi.knowledge.publication.PublicationModels.RelationQuery;
+import com.ruoyi.knowledge.publication.PublicationModels.RelationCounts;
 import com.ruoyi.knowledge.publication.PublicationModels.Relation;
 import com.ruoyi.knowledge.publication.PublicationModels.RelationFile;
 import com.ruoyi.knowledge.publication.PublicationModels.OutlineLocation;
@@ -63,6 +64,10 @@ public interface PublicationMapper {
     PublicationCheck latestCheck(@Param("id") Long id);
     PublicationOperation operation(@Param("id") Long id, @Param("key") String key);
     PublicationOperation getOperation(@Param("id") Long id, @Param("operationId") Long operationId);
+    boolean publicSaleExists(@Param("id") Long id, @Param("operationId") Long operationId, @Param("version") Long version);
+    String publicSaleSnapshot(@Param("id") Long id, @Param("operationId") Long operationId, @Param("version") Long version);
+    PublicationOperation activeMaterialLink(@Param("id") Long id);
+    int invalidateMaterialLinks(@Param("id") Long id, @Param("actor") String actor);
     PublicationOperation latestOperation(@Param("id") Long id);
     long activeSales(@Param("id") Long id);
     long countSources(@Param("ids") List<Long> ids);
@@ -70,6 +75,7 @@ public interface PublicationMapper {
     List<FrozenQuestion> frozenQuestions(@Param("ids") List<Long> ids);
     List<Relation> relationPage(@Param("query") RelationQuery query);
     long relationCount(@Param("query") RelationQuery query);
+    RelationCounts publicRelationCounts(@Param("query") RelationQuery query);
     java.util.List<com.ruoyi.knowledge.publication.PublicationModels.Relation> relationRefs(@Param("query") RelationQuery query);
     List<RelationFile> relationFiles(@Param("query") RelationQuery query);
     List<OutlineLocation> relationNodes(@Param("query") RelationQuery query);

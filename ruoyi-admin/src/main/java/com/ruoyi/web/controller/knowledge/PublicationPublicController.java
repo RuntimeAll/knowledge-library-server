@@ -12,6 +12,7 @@ import com.ruoyi.knowledge.publication.PublicationModels.Materials;
 import com.ruoyi.knowledge.storage.IKbAssetService;
 import com.ruoyi.knowledge.storage.domain.KbAsset;
 import com.ruoyi.web.core.docs.CoreApi;
+import com.ruoyi.web.core.config.PublicationPageShell;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.InputStream;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,8 +25,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class PublicationPublicController {
     private final PublicationPublicService publications;
     private final IKbAssetService assets;
-    public PublicationPublicController(PublicationPublicService publications, IKbAssetService assets) {
-        this.publications = publications; this.assets = assets;
+    private final PublicationPageShell pageShell;
+    public PublicationPublicController(PublicationPublicService publications, IKbAssetService assets, PublicationPageShell pageShell) {
+        this.publications = publications; this.assets = assets; this.pageShell = pageShell;
     }
     @InitBinder
     public void bind(org.springframework.web.bind.WebDataBinder binder) { binder.initDirectFieldAccess(); }
@@ -53,8 +55,9 @@ public class PublicationPublicController {
     @CoreApi(value = "publication.publicAsset", published = false, anonymous = true, response = byte[].class,
             shape = CoreApi.Shape.BINARY, mediaType = "application/octet-stream")
     public void asset(@PathVariable String shareCode, @PathVariable Long assetId,
-            @RequestParam Long contentVersion, HttpServletResponse response) throws Exception {
-        KbAsset asset = publications.asset(shareCode, assetId, contentVersion);
+            @RequestParam Long contentVersion, @RequestParam(required = false) String scope,
+            HttpServletResponse response) throws Exception {
+        KbAsset asset = publications.asset(shareCode, assetId, contentVersion, scope);
         noCache(response); response.setHeader("X-Content-Type-Options", "nosniff");
         if (asset.getContentType().startsWith("image/") && !asset.getContentType().contains("svg")) {
             response.setContentType(asset.getContentType());
@@ -72,6 +75,12 @@ public class PublicationPublicController {
         KbAsset page = publications.page(shareCode); noCache(response);
         response.setContentType("text/html;charset=UTF-8"); response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: https://*.aliyuncs.com; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+        byte[] shell = pageShell.read();
+        if (shell != null) {
+            response.setContentLengthLong(shell.length);
+            response.getOutputStream().write(shell);
+            return;
+        }
         response.setContentLengthLong(page.getFileSize());
         try (InputStream input = assets.openContent(page.getAssetId())) { input.transferTo(response.getOutputStream()); }
     }

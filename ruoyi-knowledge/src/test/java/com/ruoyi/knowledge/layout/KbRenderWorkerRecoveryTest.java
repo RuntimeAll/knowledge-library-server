@@ -27,6 +27,7 @@ class KbRenderWorkerRecoveryTest {
     IKbAssetService assets;
     KbFrozenProductArchiver archiver;
     KbRenderWorker worker;
+    com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar library;
     KbRenderJob job;
     List<KbLayoutAsset> references = new ArrayList<>();
     List<String> terminalStates = new ArrayList<>();
@@ -46,7 +47,8 @@ class KbRenderWorkerRecoveryTest {
         // An unavailable script proves that recovery reuses sealed bytes instead of rendering
         // again.
         properties.setScript(root.resolve("not-a-renderer.mjs").toString());
-        worker = new KbRenderWorker(mapper, service, assets, properties, archiver, transactions);
+        library = mock(com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar.class);
+        worker = new KbRenderWorker(mapper, service, assets, properties, archiver, transactions, library);
         job = new KbRenderJob();
         job.setId(88L);
         job.setActorUserId(42L);
@@ -144,6 +146,7 @@ class KbRenderWorkerRecoveryTest {
         assertEquals("STORAGE_OR_ARCHIVE_FAILED", first.getErrorCode());
         assertEquals(1, references.size());
         verifyNoInteractions(archiver);
+        verifyNoInteractions(library);
 
         ReflectionTestUtils.invokeMethod(worker, "execute", claim("recovery-owner"));
         assertEquals(List.of("FAILED", "SUCCEEDED"), terminalStates);
@@ -165,6 +168,7 @@ class KbRenderWorkerRecoveryTest {
                         anyString(),
                         eq("render:88:STUDENT:package"));
         verify(archiver, times(1)).archive(any(), eq("STUDENT"), eq(101L));
+        verify(library, times(1)).registerRender(eq(88L), anyList());
         assertArrayEquals(pdf, Files.readAllBytes(root.resolve("job-88/sealed/student.pdf")));
         assertArrayEquals(pack, Files.readAllBytes(root.resolve("job-88/sealed/student.zip")));
     }

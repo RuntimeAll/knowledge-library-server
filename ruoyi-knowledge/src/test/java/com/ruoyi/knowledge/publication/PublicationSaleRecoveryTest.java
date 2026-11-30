@@ -127,7 +127,8 @@ class PublicationSaleRecoveryTest {
                 when(bridge.approveOrReuse(any(), eq("sale-1"), eq(id), any())).thenReturn(approved(id));
             }
             when(checks.evaluate(row, true)).thenReturn(checked); when(checks.evaluate(row, false)).thenReturn(checked);
-            when(graph.read(row)).thenReturn(new Input());
+            Input input = new Input(); input.products = List.of();
+            when(graph.read(row)).thenReturn(input);
             command.operationKey = "sale-1"; command.expectedRowVersion = 0L; command.contentVersion = 1L;
             command.checkId = 20L; command.reason = "核实完整题单后发售";
         }

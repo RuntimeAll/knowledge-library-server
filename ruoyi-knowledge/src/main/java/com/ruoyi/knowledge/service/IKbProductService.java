@@ -13,6 +13,9 @@ public interface IKbProductService {
 
     KbProduct create(KbProduct data);
 
+    /** Used only inside a guarded transaction that registers the complete work version. */
+    KbProduct createForComposition(KbProduct data);
+
     KbProduct update(KbProduct data);
 
     void delete(Long[] ids);

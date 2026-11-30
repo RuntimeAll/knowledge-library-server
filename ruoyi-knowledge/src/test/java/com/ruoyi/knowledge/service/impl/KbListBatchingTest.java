@@ -1,6 +1,8 @@
 package com.ruoyi.knowledge.service.impl;
 
 import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.page.PageParams;
 import com.ruoyi.knowledge.domain.KbKp;
 import com.ruoyi.knowledge.domain.KbKpEdge;
 import com.ruoyi.knowledge.domain.KbOccurrence;
@@ -16,9 +18,11 @@ import com.ruoyi.knowledge.mapper.KbQuestionMapper;
 import com.ruoyi.knowledge.service.IKbKpService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
 import org.junit.jupiter.api.Test;
+import org.apache.ibatis.session.RowBounds;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,6 +30,64 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class KbListBatchingTest {
+    @Test
+    void explicitIdBatchReadReturnsAllTwentyWithProductionArgumentPaginationEnabled() {
+        KbQuestionMapper questions = mock(KbQuestionMapper.class);
+        KbOccurrenceMapper occurrences = mock(KbOccurrenceMapper.class);
+        KbQuestionServiceImpl service = new KbQuestionServiceImpl(questions, mock(KbKpMapper.class),
+                mock(IKbKpService.class), mock(IKbAssetService.class), occurrences,
+                mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class));
+        List<Long> ids = IntStream.rangeClosed(1, 20).mapToObj(i -> (long) i).toList();
+        List<KbQuestion> stored = new ArrayList<>();
+        for (int index = ids.size() - 1; index >= 0; index--) {
+            KbQuestion question = new KbQuestion();
+            question.setId(ids.get(index)); question.setSubject("MATH");
+            question.setContentKind("EXERCISE"); question.setQuestionType("CALCULATION");
+            question.setStemHtml("<p>12 + 3 = ?</p>"); stored.add(question);
+        }
+        PageParams paging = productionArgumentPaging();
+        when(questions.selectList(any())).thenAnswer(invocation -> {
+            // Use the same PageHelper parameter parser as the real MyBatis interceptor.
+            // A query carrying the default pageSize=10 really limits this result to ten.
+            Page<?> page = paging.getPage(invocation.getArgument(0), RowBounds.DEFAULT);
+            try {
+                return page == null ? stored : stored.subList((int) page.getStartRow(),
+                        Math.min((int) page.getEndRow(), stored.size()));
+            } finally {
+                PageHelper.clearPage();
+            }
+        });
+
+        List<KbQuestion> actual = service.getMany(ids);
+        assertEquals(ids, actual.stream().map(KbQuestion::getId).toList());
+        verify(questions).selectList(any());
+        verify(questions).selectKpsForQuestions(ids);
+        verify(questions).selectAssetsForQuestions(ids);
+        verifyNoMoreInteractions(questions);
+    }
+
+    @Test
+    void normalListQueryKeepsDefaultArgumentPagination() {
+        PageParams paging = productionArgumentPaging();
+        try {
+            Page<?> page = paging.getPage(new KbQuestionQuery(), RowBounds.DEFAULT);
+            assertNotNull(page);
+            assertEquals(1, page.getPageNum());
+            assertEquals(10, page.getPageSize());
+        } finally {
+            PageHelper.clearPage();
+        }
+    }
+
+    private static PageParams productionArgumentPaging() {
+        PageParams paging = new PageParams();
+        Properties properties = new Properties();
+        properties.setProperty("supportMethodsArguments", "true");
+        properties.setProperty("reasonable", "true");
+        paging.setProperties(properties);
+        return paging;
+    }
+
     @Test
     void questionPageKeepsPaginationOrderAndScopedMatchesWithConstantQueryCount() {
         for (int pageSize : List.of(10, 20)) {

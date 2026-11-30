@@ -48,14 +48,15 @@ class PublicationOnlineTest {
         var f = new PublicationPublicGateTest.Fixture();
         f.row.shareAssetId = 8L; f.row.postBody = "正文\n\n#七年级科学 #科学课件 #课堂互动 #反应时间 #制动距离 #初中科学 #教学资源 #玉米训练营";
         var ready = new CheckResult(); ready.status = "PASSED"; ready.dependencyHash = "original";
-        when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class))).thenReturn(ready);
+        when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class), any(Snapshot.class), nullable(Input.class))).thenReturn(ready);
         var asset = new KbAsset(); asset.setAssetId(8L); asset.setContentType("text/html");
         when(f.assets.requireReady(8L)).thenReturn(asset);
         Input input = new Input(); input.images = List.of(); input.products = List.of();
         ShareInput drive = new ShareInput(); drive.shareUrl = "https://pan.baidu.com/s/fixture"; drive.extractionCode = "ABCD";
         FileInput file = new FileInput(); file.productId = 7L; file.remoteFileName = "实际课件.html";
         drive.files = List.of(file); input.baiduShares = List.of(drive);
-        when(f.graph.read(f.row)).thenReturn(input);
+        input.postBody = f.row.postBody;
+        f.op.snapshotJson = f.support.encode(new Snapshot(input, ready));
         assertEquals("正文", f.publicApi.get(f.row.shareCode).postBody());
         assertEquals("正文", f.publicApi.materials(f.row.shareCode, "BODY", null, null).text());
         assertEquals("通过百度网盘分享的文件：实际课件.html\n链接：https://pan.baidu.com/s/fixture\n提取码：ABCD",

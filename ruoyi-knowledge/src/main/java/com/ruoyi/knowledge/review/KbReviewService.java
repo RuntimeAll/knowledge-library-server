@@ -247,12 +247,14 @@ public class KbReviewService {
         requireEnabled();
         long generation = ledger.generation();
         if (generation == projectionGeneration && projectionJson != null) { return projectionJson; }
-        assertResolved();
+        List<ReviewModels.Prepared> operations = ledger.operations();
+        assertResolved(operations);
+        var evidenceValid = proofs.projectionEvidenceValidator(operations);
         var approvals = new HashMap<String, ReviewModels.Approval>();
-        for (ReviewModels.Prepared prepared : ledger.operations()) {
-            if (!proofs.evidenceValid(prepared)) { continue; }
+        for (ReviewModels.Prepared prepared : operations) {
             if (!"APPROVE".equals(prepared.action()) || !ReviewPolicies.supported(prepared.policyVersion())
                     || !"CONFIRMED".equals(ledger.terminal(prepared.operationId()).outcome())) { continue; }
+            if (!evidenceValid.test(prepared)) { continue; }
             ReviewModels.Snapshot after = prepared.after();
             ReviewModels.Approval old = approvals.get(after.questionId());
             if (old == null || Long.parseLong(old.rowVersion()) < Long.parseLong(after.rowVersion()))
@@ -372,7 +374,11 @@ public class KbReviewService {
     }
 
     private void assertResolved() {
-        if (ledger.operations().stream().anyMatch(p -> ledger.terminal(p.operationId()) == null))
+        assertResolved(ledger.operations());
+    }
+
+    private void assertResolved(List<ReviewModels.Prepared> operations) {
+        if (operations.stream().anyMatch(p -> ledger.terminal(p.operationId()) == null))
             { throw new ServiceException("存在未决审核操作，请同键重试完成对账", 503); }
     }
     private void requireEnabled() { if (!enabled) { throw new ServiceException("质量审批尚未启用，需完成隔离验收后配置", 503); } }

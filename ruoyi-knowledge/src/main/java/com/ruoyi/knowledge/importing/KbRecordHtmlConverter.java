@@ -36,7 +36,10 @@ public class KbRecordHtmlConverter {
                     || !keys.add(record.clientKey())) fail("clientKey必须为1至160字符且在批次内唯一");
             int before = document.body().childrenSize();
             try {
-            String intent = record.intent() == null ? "create" : record.intent();
+            String intent = record.intent();
+            if (intent == null) {
+                intent = record.questionId() != null || record.rowVersion() != null ? "update" : "create";
+            }
             if (!Set.of("create", "update", "derive").contains(intent)) fail("intent必须为create、update或derive");
             if (!"create".equals(intent) && (request.origin() == null || request.origin().isBlank())) fail("更新或变式必须携带origin");
             if ("update".equals(intent) && (record.questionId() == null || record.questionId() <= 0 || record.rowVersion() == null || record.rowVersion() < 0))

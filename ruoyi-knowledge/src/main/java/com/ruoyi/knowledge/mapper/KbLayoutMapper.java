@@ -22,13 +22,20 @@ public interface KbLayoutMapper {
     List<KbExperienceVersion> versions(
             @Param("experienceId") Long id, @Param("status") String status);
 
+    List<KbExperienceVersion> lockVersionsForDeletion(@Param("experienceId") Long experienceId);
     List<KbExperienceVersion> options();
 
     KbExperienceVersion version(Long id);
 
+    @org.apache.ibatis.annotations.Select("SELECT id FROM kb_experience_version "
+            + "WHERE experience_id=#{experienceId} AND version_no=#{versionNo}")
+    Long selectV2ProductTemplateVersion(@Param("experienceId") long experienceId, @Param("versionNo") int versionNo);
+
     KbExperienceVersion lockVersion(Long id);
 
     int nextVersion(Long id);
+    KbExperienceVersion findVersionBySaveKey(@Param("experienceId") Long id, @Param("actor") String actor,
+                                            @Param("key") String key);
 
     int insertVersion(KbExperienceVersion row);
 
@@ -45,6 +52,7 @@ public interface KbLayoutMapper {
     int deleteVersionAssets(Long id);
 
     long versionJobs(Long id);
+    long versionSubmissions(Long id);
 
     List<KbRenderJob> jobs(KbRenderJob query);
 
@@ -75,6 +83,12 @@ public interface KbLayoutMapper {
     List<KbRenderOutput> outputs(Long id);
 
     Long nextJob();
+
+    @org.apache.ibatis.annotations.Select("SELECT id FROM kb_render_job WHERE "
+            + "(status = 'QUEUED' OR (status = 'RUNNING' AND lease_until < NOW())) "
+            + "AND JSON_UNQUOTE(JSON_EXTRACT(config_snapshot_json, '$.request.testRunId')) = #{runId} "
+            + "ORDER BY id LIMIT 1")
+    Long nextTestJob(@Param("runId") String runId);
 
     int claim(KbRenderJob row);
 

@@ -11,6 +11,9 @@ public class PublicationProperties {
     public DeliveryMode getDeliveryMode() { return deliveryMode; }
     public void setDeliveryMode(DeliveryMode value) { deliveryMode = java.util.Objects.requireNonNull(value); }
     private boolean enabled;
+    private boolean distributionEnabled = true;
+    public boolean isDistributionEnabled() { return distributionEnabled; }
+    public void setDistributionEnabled(boolean value) { distributionEnabled = value; }
     private boolean productDownloadsEnabled = true;
     public boolean isProductDownloadsEnabled() { return productDownloadsEnabled; }
     public void setProductDownloadsEnabled(boolean value) { productDownloadsEnabled = value; }

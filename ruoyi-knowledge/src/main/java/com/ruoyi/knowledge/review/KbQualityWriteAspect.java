@@ -12,6 +12,7 @@ import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.domain.KbSource;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import java.util.List;
+import java.util.Objects;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
@@ -54,8 +55,11 @@ public class KbQualityWriteAspect {
             return transaction.execute(status -> {
                 Long questionId = "QUESTION".equals(command.dependency()) && invocation.getArgs()[0] instanceof KbQuestion q ? q.getId() : null;
                 Long previousVersion = questionId == null ? null : mapper.questionVersion(questionId);
-                List<Long> before = impact(command.dependency(), invocation.getArgs()[0]);
-                if (invocation.getSignature().getName().startsWith("delete") && !before.isEmpty()) {
+                Object input = invocation.getArgs()[0];
+                String method = invocation.getSignature().getName();
+                String scope = impactScope(command.dependency(), method, input);
+                List<Long> before = impact(scope, input);
+                if (method.startsWith("delete") && !before.isEmpty()) {
                     List<Long> ready = mapper.readyIds(before);
                     if (!ready.isEmpty()) { throw new ServiceException("Deletion would invalidate reviewed questions: " + ready, 409); }
                 }
@@ -65,7 +69,7 @@ public class KbQualityWriteAspect {
                 catch (Throwable error) { throw new IllegalStateException("Quality mutation failed", error); }
                 if (questionId != null && java.util.Objects.equals(previousVersion, mapper.questionVersion(questionId))) { return result; }
                 // Include newly added chapter/point bindings; both sets remain bounded in this transaction.
-                List<Long> after = impact(command.dependency(), invocation.getArgs()[0]);
+                List<Long> after = impact(scope, input);
                 List<Long> affected = java.util.stream.Stream.concat(before.stream(), after.stream()).distinct().sorted().toList();
                 if (affected.size() > MAX_IMPACT) { throw new ServiceException("依赖影响超过1000题，请提交精确治理计划", 409); }
                 if (!affected.isEmpty()) { mapper.draft(affected, actor()); }
@@ -82,7 +86,29 @@ public class KbQualityWriteAspect {
         finally { gate.leave(); }
     }
 
+    private String impactScope(String dependency, String method, Object input) {
+        if (!"OUTLINE".equals(dependency) || !"updateNode".equals(method)
+                || !(input instanceof KbOutlineNode update) || update.getId() == null) {
+            return dependency;
+        }
+        KbOutlineNode previous = nodes.selectById(update.getId());
+        // Match the chapter service's normalization; structure changes can unconfirm the entire outline.
+        String title = update.getTitle() == null ? null : update.getTitle().strip();
+        Long parentId = Objects.equals(0L, update.getParentId()) ? null : update.getParentId();
+        int order = update.getSortOrder() == null ? 0 : update.getSortOrder();
+        boolean sameStructure = previous != null
+                && Objects.equals(previous.getOutlineId(), update.getOutlineId())
+                && Objects.equals(previous.getTitle(), title)
+                && Objects.equals(previous.getParentId(), parentId)
+                && Objects.equals(previous.getSortOrder(), order);
+        return sameStructure ? "NODE_BINDINGS" : dependency;
+    }
+
     private List<Long> impact(String kind, Object input) {
+        if ("NODE_BINDINGS".equals(kind) && input instanceof KbOutlineNode node) {
+            // Even retained links use the chapter row version in approval facts.
+            return impacted("NODE", node.getId());
+        }
         if (input instanceof KbKp point && ("KP".equals(kind) || "KP_CREATE".equals(kind))) {
             java.util.Set<Long> pointIds = new java.util.TreeSet<>();
             if ("KP".equals(kind) && point.getId() != null) {
@@ -115,6 +141,10 @@ public class KbQualityWriteAspect {
             id = node.getOutlineId();
         }
         if (id == null) { return List.of(); }
+        return impacted(kind, id);
+    }
+
+    private List<Long> impacted(String kind, Long id) {
         List<Long> result = mapper.impacted(kind, id, MAX_IMPACT + 1);
         if (result.size() > MAX_IMPACT) { throw new ServiceException("依赖影响超过1000题，请提交精确治理计划", 409); }
         return result;

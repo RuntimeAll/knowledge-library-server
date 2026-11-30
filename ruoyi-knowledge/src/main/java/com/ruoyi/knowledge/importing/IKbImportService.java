@@ -8,6 +8,7 @@ public interface IKbImportService {
     record Schema(String schemaVersion, String instanceId) { }
     Schema schema();
     KbImportBatch get(Long batchId);
+    KbImportBatch getByKey(String idempotencyKey);
     KbImportBatch resume(Long batchId, String testRunId);
     KbImportBatch importHtml(MultipartFile file, List<MultipartFile> resources, String idempotencyKey,
                              Long sourceId, String testRunId);

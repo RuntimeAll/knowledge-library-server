@@ -64,6 +64,17 @@ q.item_locator AS itemLocator,q.answer_availability AS answerAvailability,q.answ
 <select id="latestCheck" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationCheck">SELECT <include refid="colsPublicationCheck"/> FROM kb_publication_check WHERE publication_id=#{id} ORDER BY id DESC LIMIT 1</select>
 <select id="operation" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationOperation">SELECT <include refid="colsPublicationOperation"/> FROM kb_publication_operation WHERE publication_id=#{id} AND operation_key=#{key}</select>
 <select id="getOperation" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationOperation">SELECT <include refid="colsPublicationOperation"/> FROM kb_publication_operation WHERE publication_id=#{id} AND id=#{operationId}</select>
+<sql id="publicSaleFilter">publication_id=#{id} AND id=#{operationId} AND content_version=#{version} AND action='SALE' AND status='SUCCEEDED'</sql>
+<select id="publicSaleExists" resultType="boolean">SELECT EXISTS(SELECT 1 FROM kb_publication_operation WHERE <include refid="publicSaleFilter"/>)</select>
+<select id="publicSaleSnapshot" resultType="string">SELECT snapshot_json FROM kb_publication_operation WHERE <include refid="publicSaleFilter"/></select>
+<select id="activeMaterialLink" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationOperation">
+SELECT <include refid="colsPublicationOperation"/> FROM kb_publication_operation
+WHERE publication_id=#{id} AND action='MATERIAL_LINK' AND status='SUCCEEDED' ORDER BY id DESC LIMIT 1
+</select>
+<update id="invalidateMaterialLinks">
+UPDATE kb_publication_operation SET status='REVOKED', update_by=#{actor}, update_time=CURRENT_TIMESTAMP, row_version=row_version+1
+WHERE publication_id=#{id} AND action='MATERIAL_LINK' AND status='SUCCEEDED'
+</update>
 <select id="latestOperation" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationOperation">SELECT <include refid="colsPublicationOperation"/> FROM kb_publication_operation WHERE publication_id=#{id} ORDER BY id DESC LIMIT 1</select>
 <select id="activeSales" resultType="long">SELECT COUNT(*) FROM kb_publication_operation WHERE publication_id=#{id} AND action='SALE' AND status IN ('PENDING','UNCERTAIN')</select>
 <select id="countSources" resultType="long">SELECT COUNT(*) FROM kb_source WHERE id IN <foreach collection="ids" item="x" open="(" close=")" separator=",">#{x}</foreach></select>
@@ -103,6 +114,20 @@ SELECT * FROM (<include refid="relationUnion"/>) r WHERE objectType=#{query.obje
 SELECT id,objectType,name,rowVersion FROM (<include refid="relationUnion"/>) r ORDER BY objectType,id
 </select>
 <select id="relationCount" resultType="long"><include refid="scopeCte"/>SELECT COUNT(*) FROM (<include refid="relationUnion"/>) r WHERE objectType=#{query.objectType}<if test="query.objectId != null"> AND id=#{query.objectId}</if></select>
+<resultMap id="publicRelationCountsResult" type="com.ruoyi.knowledge.publication.PublicationModels$RelationCounts">
+ <constructor>
+  <arg column="productCount" javaType="_long"/><arg column="questionCount" javaType="_long"/>
+  <arg column="sourceCount" javaType="_long"/><arg column="kpCount" javaType="_long"/>
+  <arg column="outlineCount" javaType="_long"/>
+ </constructor>
+</resultMap>
+<select id="publicRelationCounts" resultMap="publicRelationCountsResult"><include refid="scopeCte"/>
+SELECT (SELECT COUNT(*) FROM kb_product p JOIN products x ON x.id=p.id LEFT JOIN kb_product_profile pr ON pr.product_id=p.id) AS productCount,
+       (SELECT COUNT(*) FROM kb_question q JOIN questions x ON x.id=q.id) AS questionCount,
+       (SELECT COUNT(*) FROM kb_source s JOIN sources x ON x.id=s.id LEFT JOIN kb_source_profile pr ON pr.source_id=s.id) AS sourceCount,
+       (SELECT COUNT(*) FROM kb_kp k JOIN points x ON x.id=k.id) AS kpCount,
+       (SELECT COUNT(*) FROM kb_outline o JOIN outlines x ON x.id=o.id) AS outlineCount
+</select>
 <select id="allowedAssets" resultType="long"><include refid="scopeCte"/>
 SELECT asset_id FROM kb_publication_image WHERE publication_id=#{query.publicationId}
 UNION SELECT p.asset_id FROM kb_product p JOIN products x ON x.id=p.id

@@ -16,7 +16,11 @@ public interface IKbAssetService {
     KbAsset upload(MultipartFile file, String purpose, String testRunId, String idempotencyKey);
     KbAsset uploadBytes(byte[] bytes, String originalName, String contentType, String purpose, String testRunId);
     KbAsset uploadBytes(byte[] bytes, String originalName, String contentType, String purpose, String testRunId, String idempotencyKey);
+    /** Internal trusted execution boundary; caller must validate its persisted owner-bound lease. */
+    KbAsset uploadBytesForOwner(byte[] bytes, String originalName, String contentType, String purpose, String testRunId, String idempotencyKey, String ownerUsername);
     InputStream openContent(Long assetId);
+    /** Call only after the task service verifies ownership or the exact execution and file scope. */
+    InputStream openTaskContent(Long assetId);
     Preview preview(Long assetId);
     /** Internal publication download signing; never exposed as an arbitrary asset signing endpoint. */
     Preview publicationDownload(Long assetId);

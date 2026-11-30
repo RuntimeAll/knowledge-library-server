@@ -10,6 +10,7 @@ import static com.ruoyi.knowledge.service.impl.KnowledgeRules.version;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
+import com.ruoyi.knowledge.domain.dto.KbOutlineCoverageUpdate;
 import com.ruoyi.knowledge.dto.KbOutlineNodeKp;
 import com.ruoyi.knowledge.mapper.KbKpMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineMapper;
@@ -28,6 +29,11 @@ import java.util.Set;
 
 @Service
 public class KbOutlineServiceImpl implements IKbOutlineService {
+    private static final String UNASSESSED = "UNASSESSED";
+    private static final String PARTIAL = "PARTIAL";
+    private static final String COMPLETE = "COMPLETE";
+    private static final String EMPTY = "EMPTY";
+    private static final int COVERAGE_NOTE_MAX = 1000;
     private final KbOutlineMapper mapper;
     private final KbOutlineNodeMapper nodes;
     private final KbKpMapper points;
@@ -42,13 +48,18 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
     }
 
     public List<KbOutline> list(KbOutline query) {
-        return mapper.selectList(query);
+        if (query.getCoverageStatus() != null && !query.getCoverageStatus().isEmpty())
+            KnowledgeRules.choice(query.getCoverageStatus(), null, EMPTY, UNASSESSED, PARTIAL, COMPLETE);
+        List<KbOutline> page = mapper.selectList(query);
+        page.forEach(KbOutlineServiceImpl::projectEmptyCoverage);
+        return page;
     }
 
     public com.ruoyi.knowledge.domain.dto.KbOutlineOptions options() {
         return TextbookOptions.options(mapper.selectTextbookVersions());
     }
 
+    @Transactional(readOnly = true)
     public KbOutline get(Long id) {
         KbOutline data = found(mapper.selectById(id));
         KbOutlineNode query = new KbOutlineNode();
@@ -62,6 +73,8 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
             values.forEach(n -> n.setKpIds(kpIds.getOrDefault(n.getId(), List.of())));
         }
         data.setNodes(values);
+        data.setNodeCount((long) values.size());
+        projectEmptyCoverage(data);
         return data;
     }
 
@@ -69,6 +82,7 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
     @Transactional
     public KbOutline create(KbOutline data) {
         data.setId(null);
+        points.lockGraph();
         validate(data);
         mapper.insert(data);
         return get(data.getId());
@@ -87,11 +101,47 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
                 && (!Objects.equals(current.getSubject(), data.getSubject())
                     || !Objects.equals(current.getCatalogKind(), data.getCatalogKind())))
             throw new ServiceException("大纲已有考点，不能改变科目或目录类型", 409);
-        if ("CONFIRMED".equals(current.getStatus()) && textbookIdentityChanged(current, data))
-            data.setStatus("DRAFT");
+        boolean evidenceChanged = textbookIdentityChanged(current, data);
+        if ("CONFIRMED".equals(current.getStatus()) && evidenceChanged) data.setStatus("DRAFT");
         validate(data);
+        data.setCoverageStatus(current.getCoverageStatus());
+        data.setCoverageNote(current.getCoverageNote());
+        data.setCoverageVersion(current.getCoverageVersion());
+        if (!"CONFIRMED".equals(data.getStatus())) resetCompleteCoverage(data);
         changed(mapper.update(data));
         return get(data.getId());
+    }
+
+    @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "NONE")
+    @Transactional
+    public KbOutline updateCoverage(KbOutlineCoverageUpdate data, String actor) {
+        if (data.id() == null || data.id() <= 0) throw new ServiceException("大纲编号无效", 400);
+        String coverageStatus = KnowledgeRules.choice(data.coverageStatus(), null, UNASSESSED, PARTIAL, COMPLETE);
+        KbOutline current = found(mapper.lockById(data.id()));
+        version(data.rowVersion(), current.getRowVersion());
+        version(data.coverageVersion(), current.getCoverageVersion());
+        if (!"TEXTBOOK".equals(current.getCatalogKind()))
+            throw new ServiceException("只有教材分册可以登记目录覆盖情况", 400);
+        String note = data.coverageNote() == null ? current.getCoverageNote() : data.coverageNote().strip();
+        if (note != null && note.length() > COVERAGE_NOTE_MAX)
+            throw new ServiceException("覆盖说明过长", 400);
+        if (!UNASSESSED.equals(coverageStatus)) {
+            text(note, "目录覆盖说明", COVERAGE_NOTE_MAX);
+            if (mapper.countNodes(data.id()) == 0)
+                throw new ServiceException("尚无章节，不能标为部分录入或完整", 400);
+        }
+        if (COMPLETE.equals(coverageStatus)) {
+            if (!"CONFIRMED".equals(current.getStatus()))
+                throw new ServiceException("先核对教材目录，再确认覆盖完整", 400);
+            text(current.getCatalogSource(), "教材目录核对依据", 1000);
+        }
+        if (!Objects.equals(coverageStatus, current.getCoverageStatus()) || !Objects.equals(note, current.getCoverageNote())) {
+            current.setCoverageStatus(coverageStatus);
+            current.setCoverageNote(note);
+            current.setUpdateBy(actor);
+            changed(mapper.updateCoverage(current));
+        }
+        return get(data.id());
     }
 
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "NONE")
@@ -190,6 +240,9 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
             text(data.getTextbookVersion(), "教材版本", 40);
             text(data.getGrade(), "年级", 20);
             text(data.getTerm(), "学期", 20);
+            if (data.getEdition() != null) data.setEdition(data.getEdition().strip());
+            if (mapper.countMatchingTextbook(data) > 0)
+                throw new ServiceException("统一课程大纲中已有相同教材分支，请在已有分支补充章节", 409);
             if ("CONFIRMED".equals(data.getStatus())) {
                 text(data.getEdition(), "修订年份或ISBN", 100);
                 text(data.getCatalogSource(), "教材目录核对依据", 1000);
@@ -221,7 +274,20 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
     private void invalidateConfirmation(KbOutline outline) {
         if ("CONFIRMED".equals(outline.getStatus())) {
             outline.setStatus("DRAFT");
+            resetCompleteCoverage(outline);
             changed(mapper.update(outline));
+        }
+    }
+
+    private static void projectEmptyCoverage(KbOutline outline) {
+        if (Objects.equals(0L, outline.getNodeCount())) outline.setCoverageStatus(EMPTY);
+    }
+
+    private static void resetCompleteCoverage(KbOutline outline) {
+        if (COMPLETE.equals(outline.getCoverageStatus())) {
+            outline.setCoverageStatus(UNASSESSED);
+            outline.setCoverageNote("教材目录或核对依据有变动，待重新核对全册。");
+            outline.setCoverageVersion(outline.getCoverageVersion() + 1);
         }
     }
 

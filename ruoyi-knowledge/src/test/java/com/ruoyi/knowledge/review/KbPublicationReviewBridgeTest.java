@@ -190,6 +190,13 @@ class KbPublicationReviewBridgeTest {
         assertFalse(reviews.readiness(7L).eligible());
     }
 
+    @Test void corruptBindingStillClosesProjectionForAnApprovalWithoutAncestry() throws Exception {
+        bridge.approveOrReuse(context, "sale", 7L, command("ordinary", 0L));
+        assertEquals(1, JSON.parseArray(reviews.approvalJson(), ReviewModels.Approval.class).size());
+        Files.writeString(directory.resolve("c".repeat(64) + ".binding.json"), "broken");
+        assertEquals(503, assertThrows(ServiceException.class, reviews::approvalJson).getCode());
+    }
+
     @Test void presentButIncompleteGroupedAnswerStillBlocksPublicationApproval() {
         question.setUnitKind("GROUP");
         question.setStemHtml("<div data-kb-role='group' data-columns='2'><div data-item-key='a'>2+3</div><div data-item-key='b'>3+4</div></div>");
