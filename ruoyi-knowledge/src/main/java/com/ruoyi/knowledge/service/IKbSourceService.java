@@ -1,5 +1,6 @@
 package com.ruoyi.knowledge.service;
 
+import com.ruoyi.knowledge.catalog.KbExamSourcePreflight;
 import com.ruoyi.knowledge.domain.KbOccurrence;
 import com.ruoyi.knowledge.domain.KbSource;
 
@@ -11,6 +12,7 @@ public interface IKbSourceService {
     void prepareQuery(com.ruoyi.knowledge.catalog.KbCatalogQuery query);
     KbSource catalog(Long id,com.ruoyi.knowledge.catalog.KbCatalogCommand command,String actor);
     KbSource get(Long id);
+    KbExamSourcePreflight examPreflight(Long id);
 
     KbSource create(KbSource data);
 

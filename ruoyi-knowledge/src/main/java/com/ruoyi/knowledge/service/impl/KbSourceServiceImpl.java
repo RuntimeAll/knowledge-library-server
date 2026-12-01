@@ -96,6 +96,11 @@ public class KbSourceServiceImpl implements IKbSourceService {
         return reasons;
     }
 
+    public KbExamSourcePreflight examPreflight(Long id) {
+        KbSource source = get(id);
+        return KbExamSourcePreflight.inspect(source, catalog.realExam(source));
+    }
+
     public KbSource get(Long id) {
         KbSource data = found(mapper.selectById(id));
         KbSource exam = mapper.selectExam(id);
@@ -134,9 +139,14 @@ public class KbSourceServiceImpl implements IKbSourceService {
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "SOURCE")
     @Transactional
     public KbSource update(KbSource data) {
+        return update(data, false);
+    }
+
+    private KbSource update(KbSource data, boolean catalogOnly) {
         found(mapper.lockById(data.getId()));
         KbSource old = get(data.getId());
         version(data.getRowVersion(), old.getRowVersion());
+        if (catalogOnly) data.setRemark(old.getRemark());
         if (data.getTitle() == null) data.setTitle(old.getTitle());
         if (data.getExtractionStatus() == null) data.setExtractionStatus(old.getExtractionStatus());
         if (data.getOriginUrl() == null) data.setOriginUrl(old.getOriginUrl());
@@ -184,9 +194,9 @@ public class KbSourceServiceImpl implements IKbSourceService {
         // A caller-supplied ID must not exclude an existing position from the
         // uniqueness check performed before the generated INSERT ID is assigned.
         data.setId(null);
-        found(mapper.lockById(data.getSourceId()));
+        KbSource source = found(mapper.lockById(data.getSourceId()));
         KbQuestion q = found(questions.lockById(data.getQuestionId()));
-        validateOccurrence(data, q);
+        validateOccurrence(data, q, source);
         occurrences.insert(data);
         mapper.advanceExtraction(data.getSourceId(), data.getCreateBy());
         return flags(found(occurrences.selectById(data.getId())));
@@ -195,7 +205,7 @@ public class KbSourceServiceImpl implements IKbSourceService {
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "SOURCE")
     @Transactional
     public KbOccurrence updateOccurrence(KbOccurrence data) {
-        found(mapper.lockById(data.getSourceId()));
+        KbSource source = found(mapper.lockById(data.getSourceId()));
         KbQuestion q = found(questions.lockById(data.getQuestionId()));
         KbOccurrence previous = found(occurrences.lockById(data.getId()));
         if (!Objects.equals(previous.getSourceId(), data.getSourceId())
@@ -212,7 +222,7 @@ public class KbSourceServiceImpl implements IKbSourceService {
             }
             data.setIntakeV2(true);
         }
-        validateOccurrence(data, q);
+        validateOccurrence(data, q, source);
         changed(occurrences.update(data));
         return flags(found(occurrences.selectById(data.getId())));
     }
@@ -318,7 +328,14 @@ public class KbSourceServiceImpl implements IKbSourceService {
         links.forEach(mapper::insertAttachment);
     }
 
-    private void validateOccurrence(KbOccurrence data, KbQuestion question) {
+    private void validateOccurrence(KbOccurrence data, KbQuestion question, KbSource source) {
+        if ("EXAM".equals(source.getSourceKind()) && "VERIFIED".equals(data.getMatchStatus())) {
+            if (!hasText(data.getQuestionNo()) && data.getPageFrom() == null)
+                throw new ServiceException("核实考试出处须有 questionNo 或 pageFrom", 400);
+            if (!hasText(question.getStemHash()) || data.getMatchedStemHash() != null
+                    && !Objects.equals(data.getMatchedStemHash(), question.getStemHash()))
+                throw new ServiceException("题面已改变，请核对当前题面后再核实出处", 409);
+        }
         if (data.getPageFrom() != null && data.getPageFrom() < 1
                 || data.getPageTo() != null
                         && (data.getPageFrom() == null || data.getPageTo() < data.getPageFrom()))
@@ -375,7 +392,7 @@ public class KbSourceServiceImpl implements IKbSourceService {
         input.setRowVersion(command.getRowVersion());
         input.setUpdateBy(actor);
         copyCatalog(command, input);
-        return update(input);
+        return update(input, true);
     }
 
     private void copyCatalog(KbCatalogDocument from, KbCatalogDocument to) {

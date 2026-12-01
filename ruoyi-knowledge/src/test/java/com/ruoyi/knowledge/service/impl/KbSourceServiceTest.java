@@ -44,6 +44,31 @@ class KbSourceServiceTest {
     }
 
     @Test
+    void catalogEditPreservesLockedRemarkAndOrdinaryUpdateCanClearIt() {
+        KbSource source = new KbSource();
+        source.setId(646L);
+        source.setTitle("上城期末卷");
+        source.setSourceKind("HANDOUT");
+        source.setExtractionStatus("PARTIAL");
+        source.setRowVersion(2L);
+        source.setRemark("原始身份与出处说明");
+        when(sources.lockById(646L)).thenReturn(source);
+        when(sources.selectById(646L)).thenReturn(source);
+        when(sources.update(any())).thenReturn(1);
+        com.ruoyi.knowledge.catalog.KbCatalogCommand catalog = new com.ruoyi.knowledge.catalog.KbCatalogCommand();
+        catalog.setRowVersion(2L);
+        service.catalog(646L, catalog, "editor");
+        KbSource ordinary = new KbSource();
+        ordinary.setId(646L);
+        ordinary.setRowVersion(2L);
+        service.update(ordinary);
+        var writes = org.mockito.ArgumentCaptor.forClass(KbSource.class);
+        verify(sources, org.mockito.Mockito.times(2)).update(writes.capture());
+        assertEquals("原始身份与出处说明", writes.getAllValues().get(0).getRemark());
+        assertNull(writes.getAllValues().get(1).getRemark());
+    }
+
+    @Test
     void nonExamCannotClaimVerifiedExamIdentity() {
         KbSource source = new KbSource();
         source.setTitle("讲义");
@@ -75,6 +100,25 @@ class KbSourceServiceTest {
         KbOccurrence result = service.occurrences(1L, null).get(0);
         assertEquals(false, result.getStemMatches());
         assertEquals(false, result.getIsRealExam());
+    }
+
+    @Test
+    void claimedExamOccurrenceNeedsPositionAndCannotReuseAStaleFingerprint() {
+        KbSource source = new KbSource();
+        source.setSourceKind("EXAM");
+        when(sources.lockById(2L)).thenReturn(source);
+        KbQuestion question = new KbQuestion();
+        question.setStemHash("current");
+        when(questions.lockById(1L)).thenReturn(question);
+        KbOccurrence occurrence = new KbOccurrence();
+        occurrence.setQuestionId(1L);
+        occurrence.setSourceId(2L);
+        occurrence.setMatchStatus("VERIFIED");
+        assertEquals(400, assertThrows(ServiceException.class, () -> service.createOccurrence(occurrence)).getCode());
+        occurrence.setPageFrom(2);
+        occurrence.setMatchedStemHash("previous");
+        assertEquals(409, assertThrows(ServiceException.class, () -> service.createOccurrence(occurrence)).getCode());
+        verify(occurrences, never()).insert(any());
     }
 
     @Test

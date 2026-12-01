@@ -93,7 +93,7 @@ public class KbCatalogServiceImpl implements IKbCatalogService {
 
     private String sourceKind(KbCatalogProfile p) {
         return switch (p.getResourceType() == null ? "UNKNOWN" : p.getResourceType()) {
-            case "EXAM_PAPER" -> "EXAM";
+            case "EXAM_PAPER", "EXAM" -> "EXAM";
             case "HANDOUT" -> "HANDOUT";
             case "WORKBOOK" -> "WORKBOOK";
             default -> "OTHER";
@@ -338,7 +338,7 @@ public class KbCatalogServiceImpl implements IKbCatalogService {
             if ("PRODUCT".equals(kind) && !"APPLICABLE".equals(role))
                 throw new ServiceException("成品只允许APPLICABLE区域", 400);
             if ("EXAM_SCOPE".equals(role)
-                    && !"EXAM_PAPER".equals(data.getProfile().getResourceType()))
+                    && !"EXAM".equals(sourceKind(data.getProfile())))
                 throw new ServiceException("非考试来源不能登记考试区域", 400);
             if (blank(link.getRegionCode()) || !seen.add(role + ":" + link.getRegionCode()))
                 throw new ServiceException("区域缺少代码或重复", 400);
@@ -700,13 +700,9 @@ public class KbCatalogServiceImpl implements IKbCatalogService {
         e.setVerificationNote(command.getVerificationNote());
         validateEvidence(source, e.getEvidenceAssetId());
         if ("VERIFIED".equals(status)) {
-            if (!"ACTUAL_ADMINISTERED".equals(e.getPaperNature())
-                    || blank(source.getProfile().getSubject())
-                    || blank(e.getExamPurpose())
-                    || blank(e.getOrganizerName()) && blank(e.getSchoolName())
-                    || e.getEvidenceAssetId() == null
-                    || blank(e.getVerificationNote()))
-                throw new ServiceException("核实须具备实际考试原卷、学科、考试用途、组织者或学校、附件证据及核实说明；未知年份可待补", 400);
+            List<String> missing = KbExamSourcePreflight.missingForVerification(source);
+            if (!missing.isEmpty())
+                throw new ServiceException("考试来源核实缺项：" + String.join("，", missing), 400);
             e.setVerifiedAt(LocalDateTime.now());
             e.setVerifiedBy(actor);
             e.setIdentityFingerprint(identity(source));

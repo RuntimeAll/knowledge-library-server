@@ -8986,9 +8986,9 @@
           "httpStatus": 200,
           "code": 400,
           "condition": "核实依据不满足当前考试身份规则",
-          "message": "核实须具备实际考试原卷、学科、考试用途、组织者或学校、附件证据及核实说明；未知年份可待补",
+          "message": "考试来源核实缺项：examDetail.examYear，regions.EXAM_SCOPE",
           "retryable": false,
-          "recovery": "补全真实考试身份与证据，不以猜测值完成核实。"
+          "recovery": "按返回字段补全原卷事实、实际考试年份、施测范围和同源附件依据。学年、刊年、资料适用地区不用于代填。"
         },
         {
           "httpStatus": 200,

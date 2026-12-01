@@ -335,11 +335,42 @@ class KbCatalogServiceTest {
         assertNull(query.getChapterTargetIds());
     }
 
+    private KbRegionLink examRegion(String role) {
+        KbRegionLink region = new KbRegionLink();
+        region.setRole(role);
+        region.setRegionCode("33010000");
+        region.setName("杭州市");
+        return region;
+    }
+
+    @Test
+    void catalogEditWithLegacyExamResourceCodeRetainsExamIdentityAndScope() {
+        KbSource old = source();
+        old.setSourceKind("EXAM");
+        old.getProfile().setResourceType("EXAM");
+        KbExamDetail exam = new KbExamDetail();
+        exam.setExamYear(2024);
+        old.setExamDetail(exam);
+        old.setAuthenticityStatus("UNVERIFIED");
+        KbRegion region = new KbRegion();
+        region.setName("杭州市");
+        region.setStatus("0");
+        when(mapper.region("33010000")).thenReturn(region);
+        KbSource patch = new KbSource();
+        patch.setRegions(List.of(examRegion("EXAM_SCOPE")));
+        service.prepareSource(patch, old);
+        assertEquals("EXAM", patch.getSourceKind());
+        assertEquals("EXAM", patch.getProfile().getResourceType());
+        assertEquals(2024, patch.getExamDetail().getExamYear());
+        assertEquals("EXAM_SCOPE", patch.getRegions().get(0).getRole());
+    }
+
     @Test
     void actualMockExamRequiresEvidenceAndIndependentVerification() {
         KbSource s = source();
         s.setSourceKind("EXAM");
         s.getProfile().setResourceType("EXAM_PAPER");
+        s.setRegions(List.of(examRegion("EXAM_SCOPE")));
         KbExamDetail e = new KbExamDetail();
         e.setPaperNature("ACTUAL_ADMINISTERED");
         e.setExamPurpose("MOCK");
@@ -361,7 +392,7 @@ class KbCatalogServiceTest {
     }
 
     @Test
-    void actualSchoolExamCanBeVerifiedWithUnknownYearAndStillNeedsEvidence() {
+    void actualSchoolExamNeedsSeparateExamYearAndScopeBeforeVerification() {
         KbSource s = source();
         s.setSourceKind("EXAM");
         s.getProfile().setResourceType("EXAM_PAPER");
@@ -373,14 +404,23 @@ class KbCatalogServiceTest {
         KbExamVerificationCommand command = new KbExamVerificationCommand();
         command.setAuthenticityStatus("VERIFIED");
         command.setVerificationNote("提供者确认学生实际考试；原卷及批改答题卡已核对，年份待补");
-        assertThrows(ServiceException.class, () -> service.verify(s, command, "reviewer"));
+        e.setAcademicYearStart(2025);
+        s.getProfile().setPublishedYear(2025);
+        s.setRegions(List.of(examRegion("APPLICABLE"), examRegion("ORIGIN")));
+        ServiceException error = assertThrows(ServiceException.class, () -> service.verify(s, command, "reviewer"));
+        assertTrue(error.getMessage().contains("examDetail.examYear"));
+        assertTrue(error.getMessage().contains("regions.EXAM_SCOPE"));
+        assertTrue(error.getMessage().contains("examDetail.evidenceAssetId"));
         command.setEvidenceAssetId(9L);
-        service.verify(s, command, "reviewer");
-        assertNull(e.getExamYear());
-        assertTrue(service.realExam(s));
         e.setExamYear(2026);
-        assertFalse(service.realExam(s), "后补身份事实仍须重新核实，不绕过指纹校验");
-        e.setExamYear(null);
+        assertTrue(assertThrows(ServiceException.class, () -> service.verify(s, command, "reviewer"))
+                .getMessage().contains("regions.EXAM_SCOPE"));
+        s.setRegions(List.of(examRegion("EXAM_SCOPE")));
+        command.setVerificationNote("举办方原件已核清 2026 年和施测范围");
+        service.verify(s, command, "reviewer");
+        assertTrue(service.realExam(s));
+        e.setExamYear(2025);
+        assertFalse(service.realExam(s), "来源关键事实变化须重新核实");
         e.setPaperNature("SIMULATED");
         assertThrows(ServiceException.class, () -> service.verify(s, command, "reviewer"));
     }
@@ -390,6 +430,12 @@ class KbCatalogServiceTest {
         KbSource old = source();
         old.setSourceKind("EXAM");
         old.getProfile().setResourceType("EXAM_PAPER");
+        old.setRegions(List.of(examRegion("EXAM_SCOPE")));
+        KbRegion region = new KbRegion();
+        region.setRegionCode("33010000");
+        region.setName("杭州市");
+        region.setStatus("0");
+        when(mapper.region("33010000")).thenReturn(region);
         KbExamDetail e = new KbExamDetail();
         e.setPaperNature("ACTUAL_ADMINISTERED");
         e.setExamPurpose("FINAL");

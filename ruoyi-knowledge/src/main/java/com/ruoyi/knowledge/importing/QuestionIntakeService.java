@@ -2,6 +2,8 @@ package com.ruoyi.knowledge.importing;
 
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.knowledge.catalog.KbExamSourcePreflight;
+import com.ruoyi.knowledge.service.IKbSourceService;
 import com.ruoyi.knowledge.importing.domain.KbImportBatch;
 import com.ruoyi.knowledge.importing.domain.KbImportItem;
 import com.ruoyi.knowledge.importing.mapper.KbImportMapper;
@@ -40,11 +42,15 @@ public class QuestionIntakeService {
     private final KbImportItemWorker worker;
     private final QuestionV2Writer writer;
 
-    public record Receipt(String schemaVersion, KbImportBatch batch, JsonNode intake) {}
+    private final IKbSourceService sources;
+
+    public record Receipt(String schemaVersion, KbImportBatch batch, JsonNode intake,
+                          KbExamSourcePreflight sourcePreflight) {}
 
     public QuestionIntakeService(QuestionIntakeValidator v1, QuestionV2Validator v2, IKbRecordImportService records,
                                  IKbImportService imports, IKbAssetService assets, KbImportMapper batches,
-                                 KbImportLeaseManager leases, KbImportItemWorker worker, QuestionV2Writer writer) {
+                                 KbImportLeaseManager leases, KbImportItemWorker worker, QuestionV2Writer writer,
+                                 IKbSourceService sources) {
         this.v1 = v1;
         this.v2 = v2;
         this.records = records;
@@ -54,6 +60,7 @@ public class QuestionIntakeService {
         this.leases = leases;
         this.worker = worker;
         this.writer = writer;
+        this.sources = sources;
     }
 
     public Receipt submit(byte[] bytes, String testRunId) {
@@ -72,13 +79,15 @@ public class QuestionIntakeService {
         if (QuestionV2Validator.SCHEMA.equals(version)) {
             var input = v2.validate(root);
             String key = input.request().path("idempotencyKey").asString();
-            return new Receipt(version, submitV2(input, key, content, runId), root.path("intake"));
+            Long sourceId = QuestionV2Validator.optionalId(input.request(), "sourceId");
+            KbExamSourcePreflight check = sourceId == null ? null : sourcePreflight(sourceId);
+            return new Receipt(version, submitV2(input, key, content, runId), root.path("intake"), check);
         }
         var envelope = v1.parse(bytes);
         v1.validate(envelope);
         String key = envelope.request().idempotencyKey();
         reserve(key, content, runId);
-        return new Receipt(version, records.importRecords(envelope.request(), runId), root.path("intake"));
+        return new Receipt(version, records.importRecords(envelope.request(), runId), root.path("intake"), null);
     }
 
     public Receipt get(Long batchId) {
@@ -91,10 +100,20 @@ public class QuestionIntakeService {
         byte[] content = read(asset);
         try {
             JsonNode saved = QuestionV2Validator.JSON.readTree(content);
-            return new Receipt(saved.path("schemaVersion").asString(), batch, saved.path("intake"));
+            return receipt(saved.path("schemaVersion").asString(), batch, saved.path("intake"));
         } catch (JacksonException invalid) {
             throw new ServiceException("录题回执内容无法解析", 500);
         }
+    }
+
+    public KbExamSourcePreflight sourcePreflight(Long sourceId) {
+        return sources.examPreflight(sourceId);
+    }
+
+    private Receipt receipt(String version, KbImportBatch batch, JsonNode intake) {
+        KbExamSourcePreflight check = QuestionV2Validator.SCHEMA.equals(version) && batch.getSourceId() != null
+                ? sourcePreflight(batch.getSourceId()) : null;
+        return new Receipt(version, batch, intake, check);
     }
 
     private KbImportBatch submitV2(QuestionV2Validator.Input input, String key, byte[] content, String runId) {

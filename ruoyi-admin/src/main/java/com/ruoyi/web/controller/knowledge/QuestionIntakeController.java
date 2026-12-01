@@ -66,6 +66,13 @@ public class QuestionIntakeController extends BaseController {
         return success(intake.submit(input, testRunId));
     }
 
+    @GetMapping("/source/{sourceId}/preflight")
+    @PreAuthorize("@ss.hasPermi('knowledge:source:query')")
+    public AjaxResult sourcePreflight(@PathVariable Long sourceId) {
+        requireIntakeAccess();
+        return success(intake.sourcePreflight(sourceId));
+    }
+
     @GetMapping("/{batchId}")
     @PreAuthorize("@ss.hasPermi('knowledge:import:query')")
     public AjaxResult get(@PathVariable Long batchId) {
