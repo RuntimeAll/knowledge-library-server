@@ -133,6 +133,16 @@
     </select>
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">INSERT INTO kb_question (title,stem_html,answer_html,analysis_html,stem_text,stem_hash,has_image,status,subject,content_kind,layout_mode,unit_kind,pagination_mode,layout_note,item_count,question_type,difficulty,difficulty_coefficient,creation_kind,source_note,row_version,create_by,create_time,update_by,update_time,remark) VALUES (#{title},#{stemHtml},#{answerHtml},#{analysisHtml},#{stemText},#{stemHash},#{hasImage},#{status},#{subject},#{contentKind},#{layoutMode},#{unitKind},#{paginationMode},#{layoutNote},#{itemCount},#{questionType},#{difficulty},#{storedDifficultyCoefficient,jdbcType=VARCHAR},#{creationKind},#{sourceNote},0,#{createBy},NOW(),#{createBy},NOW(),#{remark})</insert>
     <update id="update">UPDATE kb_question SET title=#{title},stem_html=#{stemHtml},answer_html=#{answerHtml},analysis_html=#{analysisHtml},stem_text=#{stemText},stem_hash=#{stemHash},has_image=#{hasImage},status=#{status},subject=#{subject},content_kind=#{contentKind},layout_mode=#{layoutMode},unit_kind=#{unitKind},pagination_mode=#{paginationMode},layout_note=#{layoutNote},item_count=#{itemCount},question_type=#{questionType},difficulty=#{difficulty},difficulty_coefficient=#{storedDifficultyCoefficient,jdbcType=VARCHAR},creation_kind=#{creationKind},source_note=#{sourceNote},row_version=row_version+1,update_by=#{updateBy},update_time=NOW(),remark=#{remark} WHERE id=#{id} AND row_version=#{rowVersion}</update>
+    <update id="updateDifficultyMetadata">
+        UPDATE kb_question SET difficulty=COALESCE(#{difficulty,jdbcType=VARCHAR}, difficulty),
+          difficulty_coefficient=#{storedDifficultyCoefficient,jdbcType=VARCHAR},
+          v2_record_json=CASE WHEN v2_record_json IS NULL THEN NULL ELSE JSON_MERGE_PATCH(v2_record_json,
+            JSON_OBJECT('metadata', JSON_OBJECT(
+              <if test="difficulty != null">'difficulty', #{difficulty},</if>
+              'difficultyCoefficient', CAST(#{storedDifficultyCoefficient,jdbcType=VARCHAR} AS JSON)))) END,
+          status='DRAFT',row_version=row_version+1,remark=#{remark,jdbcType=VARCHAR},update_by=#{updateBy},update_time=NOW()
+        WHERE id=#{id} AND row_version=#{rowVersion}
+    </update>
     <delete id="deleteById">DELETE FROM kb_question WHERE id=#{id}</delete>
     <select id="selectKpIds" resultType="long">SELECT kp_id FROM kb_question_kp WHERE question_id=#{id} ORDER BY kp_id</select>
     <select id="selectKpsForQuestions" resultType="com.ruoyi.knowledge.domain.KbQuestionKp">

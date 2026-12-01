@@ -96,6 +96,7 @@ public class IsolatedApiApplication {
                 }
                 registry.registerBeanDefinition(type.getName(), new RootBeanDefinition(type));
             }
+            services.remove(tools.jackson.databind.json.JsonMapper.class); // Keep Spring MVC’s configured JSON codec.
             for (Class<?> type : services) {
                 RootBeanDefinition definition = new RootBeanDefinition(type);
                 definition.setInstanceSupplier(() -> Mockito.mock(type));

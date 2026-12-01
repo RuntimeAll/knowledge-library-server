@@ -20,6 +20,8 @@ public interface KbQuestionMapper {
 
     int update(KbQuestion entity);
 
+    int updateDifficultyMetadata(KbQuestion entity);
+
     int deleteById(Long id);
 
     List<Long> selectKpIds(Long id);

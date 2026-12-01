@@ -158,6 +158,31 @@ class QuestionRecordDetailTest {
         assertTrue(recordType.at("/properties/options/items/$ref").asText().endsWith(".Option.Response"));
     }
 
+    @Test void difficultyOnlyPutUsesExactDecimalsAndRejectsOtherFieldsForV2() throws Exception {
+        grant("knowledge:question:edit");
+        var coefficient = new java.math.BigDecimal("0.123456789012345678901234567890123456789");
+        when(service.updateDifficultyMetadata(any(), eq(true))).thenAnswer(call -> call.getArgument(0));
+        String body = """
+                {"id":"8644","rowVersion":"3","difficulty":"MEDIUM","difficultyCoefficient":0.123456789012345678901234567890123456789,"remark":null}
+                """;
+        var route = "/knowledge/question";
+        var ok = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(route)
+                .contentType("application/json").content(body)).andReturn().getResponse();
+        assertEquals(200, json.readTree(ok.getContentAsByteArray()).get("code").intValue());
+        var input = org.mockito.ArgumentCaptor.forClass(KbQuestion.class);
+        verify(service).updateDifficultyMetadata(input.capture(), eq(true));
+        assertEquals(coefficient, input.getValue().getDifficultyCoefficient());
+        assertEquals(3L, input.getValue().getRowVersion());
+        assertEquals("admin-test", input.getValue().getUpdateBy());
+
+        when(service.updateMetadata(any())).thenThrow(new ServiceException("V2 请使用统一录题入口", 409));
+        var denied = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(route)
+                .contentType("application/json").content(body.replace("8644", "8645").replace("{", "{\"title\":\"改题面\",")))
+                .andReturn().getResponse();
+        assertEquals(409, json.readTree(denied.getContentAsByteArray()).get("code").intValue());
+        verify(service, times(1)).updateDifficultyMetadata(any(), anyBoolean());
+    }
+
     @Test void permissionIsRequiredBeforeAnyQuestionIsRead() throws Exception {
         reset(tokens);
         assertEquals(401, detail(true).get("code").intValue());

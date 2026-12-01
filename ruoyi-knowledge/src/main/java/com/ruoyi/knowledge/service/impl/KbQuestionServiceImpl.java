@@ -169,6 +169,30 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
 
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "QUESTION")
     @Transactional
+    public KbQuestion updateDifficultyMetadata(KbQuestion input, boolean hasRemark) {
+        KbQuestion old = found(mapper.lockById(input.getId()));
+        version(input.getRowVersion(), old.getRowVersion());
+        if ("DELETED".equals(old.getStatus()) || "RETIRED".equals(old.getStatus()))
+            throw new ServiceException("删除或停用题须先显式恢复草稿", 409);
+        if (!input.isDifficultyCoefficientSpecified())
+            throw new ServiceException("须提供 difficultyCoefficient", 400);
+        if (!hasRemark) input.setRemark(old.getRemark());
+        if (old.getV2RecordJson() != null && !Objects.equals(input.getRemark(), old.getRemark()))
+            throw new ServiceException("V2 难度修订须保留原备注", 409);
+        String level = input.getDifficulty();
+        if (level != null) {
+            if (!level.matches("[A-Z][A-Z0-9_]{0,39}")) throw new ServiceException("难度分类格式无效", 400);
+            dictionary.validate("kb_difficulty", level, "难度");
+        }
+        if ((level == null || level.equals(old.getDifficulty()))
+                && Objects.equals(input.getDifficultyCoefficient(), old.getDifficultyCoefficient())
+                && Objects.equals(input.getRemark(), old.getRemark())) return get(old.getId());
+        changed(mapper.updateDifficultyMetadata(input));
+        return get(old.getId());
+    }
+
+    @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "QUESTION")
+    @Transactional
     public KbQuestion updateMetadata(KbQuestion input) {
         KbQuestion data = found(mapper.lockById(input.getId()));
         requireCompatibleIntake(data, input);

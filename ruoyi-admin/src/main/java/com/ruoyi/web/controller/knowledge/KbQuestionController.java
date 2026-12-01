@@ -26,10 +26,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class KbQuestionController extends BaseController {
     private final IKbQuestionService service;
     private final IKbSourceService sourceService;
+    private final tools.jackson.databind.json.JsonMapper json;
+    private static final java.util.Set<String> DIFFICULTY_FIELDS =
+            java.util.Set.of("id", "rowVersion", "difficulty", "difficultyCoefficient", "remark");
 
-    public KbQuestionController(IKbQuestionService service, IKbSourceService sourceService) {
+    public KbQuestionController(IKbQuestionService service, IKbSourceService sourceService, tools.jackson.databind.json.JsonMapper json) {
         this.service = service;
         this.sourceService = sourceService;
+        this.json = json;
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:question:list')")
@@ -54,10 +58,25 @@ public class KbQuestionController extends BaseController {
 
     @PreAuthorize("@ss.hasPermi('knowledge:question:edit')")
     @Log(title = "题库", businessType = BusinessType.UPDATE)
-    @PutMapping
+    @PutMapping(consumes = {"application/json", "application/*+json"})
     @com.ruoyi.web.core.docs.CoreApi(value = "question.updateMetadata", response = com.ruoyi.knowledge.domain.KbQuestion.class, published = false)
-    public AjaxResult update(@RequestBody KbQuestion data) {
+    public AjaxResult update(@RequestBody byte[] body) {
+        tools.jackson.databind.JsonNode payload;
+        KbQuestion data;
+        try {
+            payload = json.reader().with(tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
+            if (payload == null || !payload.isObject())
+                throw new com.ruoyi.common.exception.ServiceException("题目修订须为 JSON 对象", 400);
+            if (payload.hasNonNull("difficultyCoefficient") && !payload.get("difficultyCoefficient").isNumber())
+                throw new com.ruoyi.common.exception.ServiceException("difficultyCoefficient 须为 0 至 1 的数值", 400);
+            data = json.treeToValue(payload, KbQuestion.class);
+        } catch (tools.jackson.core.JacksonException invalid) {
+            throw new com.ruoyi.common.exception.ServiceException("题目修订字段格式无效", 400);
+        }
         data.setUpdateBy(getUsername());
+        if (payload.has("difficultyCoefficient") && DIFFICULTY_FIELDS.containsAll(payload.propertyNames()))
+            return success(service.updateDifficultyMetadata(data, payload.has("remark")));
         return success(service.updateMetadata(data));
     }
 

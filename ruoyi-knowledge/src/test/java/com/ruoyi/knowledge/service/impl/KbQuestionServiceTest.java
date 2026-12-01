@@ -271,6 +271,26 @@ class KbQuestionServiceTest {
         assertNull(service.updateMetadata(clear).getDifficultyCoefficient());
     }
 
+    @Test
+    void narrowDifficultyPatchChecksOriginalRemarkAndNeverRewritesIntakeRelations() {
+        persisted.setV2RecordJson("{\"metadata\":{\"difficulty\":\"MEDIUM\"},\"sourceSnapshot\":{\"intakeEvidence\":{\"grade\":\"G7\"}}}");
+        persisted.setRemark("教师原备注");
+        var patch = metadataInput();
+        patch.setDifficultyCoefficient(new java.math.BigDecimal("0.719"));
+        patch.setDifficulty("HARD");
+        when(mapper.updateDifficultyMetadata(patch)).thenReturn(1);
+        service.updateDifficultyMetadata(patch, false);
+        assertEquals("教师原备注", patch.getRemark());
+        verify(mapper).updateDifficultyMetadata(patch);
+        verify(mapper, never()).update(any());
+        verify(mapper, never()).deleteKps(any());
+        verify(mapper, never()).deleteAssets(any());
+        patch.setRemark("另一次备注");
+        assertEquals(409, assertThrows(ServiceException.class, () -> service.updateDifficultyMetadata(patch, true)).getCode());
+        patch.setRowVersion(2L);
+        assertEquals(409, assertThrows(ServiceException.class, () -> service.updateDifficultyMetadata(patch, false)).getCode());
+    }
+
     private KbQuestion metadataInput() {
         KbQuestion input = new KbQuestion();
         input.setId(1L);

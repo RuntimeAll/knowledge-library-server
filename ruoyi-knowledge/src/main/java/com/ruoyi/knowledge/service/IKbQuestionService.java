@@ -17,6 +17,8 @@ public interface IKbQuestionService {
 
     KbQuestion updateMetadata(KbQuestion data);
 
+    KbQuestion updateDifficultyMetadata(KbQuestion data, boolean hasRemark);
+
     KbQuestion createImportedQuestion(KbQuestion data);
 
     KbQuestion updateImportedQuestion(KbQuestion data);
