@@ -96,6 +96,35 @@ class KbReviewMysqlIntegrationTest {
 
     @AfterEach void close() throws Exception { PageHelper.clearPage(); SecurityContextHolder.clearContext(); if (ledger != null) ledger.close(); }
 
+    @Test void authoredProfileRecognizesVerifiedOriginalWithoutChangingLegacyApproval() {
+        long legacy = seed();
+        assertEquals(1, mapper.validOrigin(legacy, "AUTHORED"));
+
+        long original = seed();
+        jdbc.update("UPDATE kb_source SET source_kind='OTHER' WHERE id=?", original);
+        jdbc.update("INSERT INTO kb_source_profile(source_id,origin_kind) VALUES(?,'AUTHORED')", original);
+        jdbc.update("INSERT INTO kb_asset(asset_id,status) VALUES(?,'READY')", original);
+        jdbc.update("INSERT INTO kb_source_asset(source_id,asset_id,role) VALUES(?,?,'ORIGINAL')", original, original);
+        jdbc.update("UPDATE kb_question_source SET question_no=NULL,page_from=NULL,evidence_asset_id=? WHERE id=?", original, original);
+        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
+
+        jdbc.update("UPDATE kb_question_source SET match_status='VERIFIED',matched_stem_hash='stem' WHERE id=?", original);
+        assertEquals(1, mapper.validOrigin(original, "AUTHORED"));
+        assertEquals(0, mapper.validOrigin(original, "EXTRACTED"));
+
+        jdbc.update("UPDATE kb_question_source SET matched_stem_hash='outdated' WHERE id=?", original);
+        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
+        jdbc.update("UPDATE kb_question_source SET matched_stem_hash='stem' WHERE id=?", original);
+        jdbc.update("DELETE FROM kb_source_asset WHERE source_id=?", original);
+        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
+        jdbc.update("INSERT INTO kb_source_asset(source_id,asset_id,role) VALUES(?,?,'ORIGINAL')", original, original);
+        jdbc.update("UPDATE kb_asset SET status='FAILED' WHERE asset_id=?", original);
+        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
+        jdbc.update("UPDATE kb_asset SET status='READY' WHERE asset_id=?", original);
+        jdbc.update("UPDATE kb_source_profile SET origin_kind='COLLECTED' WHERE source_id=?", original);
+        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
+    }
+
     @Test void approvalProjectionFiltersBeforeCountAndLimitIncludingEmptyPages() {
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < 43; i++) {
@@ -405,6 +434,7 @@ class KbReviewMysqlIntegrationTest {
         context.registerBean(KbReviewGate.class,()->gate);
         context.registerBean(KbReviewService.class,()->service);
         context.registerBean(KbReviewMapper.class,()->mapper);
+        context.registerBean(com.ruoyi.knowledge.mapper.KbOutlineMapper.class,()->mock(com.ruoyi.knowledge.mapper.KbOutlineMapper.class));
         context.registerBean(com.ruoyi.knowledge.mapper.KbOutlineNodeMapper.class,()->mock(com.ruoyi.knowledge.mapper.KbOutlineNodeMapper.class));
         context.registerBean(KbQualityWriteAspect.class);
         context.registerBean(TestMutation.class,()->new TestMutation(new JdbcTemplate(observed),gate));
@@ -482,7 +512,7 @@ class KbReviewMysqlIntegrationTest {
         long id=IDS.incrementAndGet();
         jdbc.update("INSERT INTO kb_question(id,title,stem_html,answer_html,analysis_html,stem_text,stem_hash,status,subject,content_kind,layout_mode,unit_kind,pagination_mode,layout_note,item_count,question_type,difficulty,creation_kind,source_note,row_version) VALUES(?,'fixture','<p>1+1</p>','<p>2</p>','','1+1','stem','DRAFT','MATH','EXERCISE','PLAIN','SINGLE','FLOW','',1,'APPLICATION','MEDIUM','AUTHORED','',0)",id);
         jdbc.update("INSERT INTO kb_kp VALUES(?,'MATH',0)",id);
-        jdbc.update("INSERT INTO kb_outline VALUES(?,'MATH','TEXTBOOK','CONFIRMED',0)",id);
+        jdbc.update("INSERT INTO kb_outline(id,subject,catalog_kind,status,row_version) VALUES(?,'MATH','TEXTBOOK','CONFIRMED',0)",id);
         jdbc.update("INSERT INTO kb_outline_node VALUES(?,?,0)",id,id);
         jdbc.update("INSERT INTO kb_question_kp VALUES(?,?)",id,id);
         jdbc.update("INSERT INTO kb_kp_outline VALUES(?,?)",id,id);
@@ -496,12 +526,13 @@ class KbReviewMysqlIntegrationTest {
         String[] statements = {
             "CREATE TABLE IF NOT EXISTS kb_question(id BIGINT PRIMARY KEY,title TEXT,stem_html TEXT,answer_html TEXT,analysis_html TEXT,stem_text TEXT,stem_hash VARCHAR(64),status VARCHAR(16),subject VARCHAR(16),content_kind VARCHAR(16),layout_mode VARCHAR(16),unit_kind VARCHAR(16),pagination_mode VARCHAR(32),layout_note TEXT,item_count INT,question_type VARCHAR(32),difficulty VARCHAR(32),difficulty_coefficient TEXT,creation_kind VARCHAR(16),source_note TEXT,row_version BIGINT,has_image BOOLEAN,create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME,remark TEXT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_kp(id BIGINT PRIMARY KEY,subject VARCHAR(16),row_version BIGINT) ENGINE=InnoDB",
-            "CREATE TABLE IF NOT EXISTS kb_outline(id BIGINT PRIMARY KEY,subject VARCHAR(16),catalog_kind VARCHAR(16),status VARCHAR(16),row_version BIGINT) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS kb_outline(id BIGINT PRIMARY KEY,subject VARCHAR(16),catalog_kind VARCHAR(16),status VARCHAR(16),row_version BIGINT,review_stamp JSON) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_outline_node(id BIGINT PRIMARY KEY,outline_id BIGINT,row_version BIGINT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_question_kp(question_id BIGINT,kp_id BIGINT,PRIMARY KEY(question_id,kp_id)) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_kp_outline(kp_id BIGINT,outline_id BIGINT,PRIMARY KEY(kp_id,outline_id)) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_outline_node_kp(node_id BIGINT,kp_id BIGINT,PRIMARY KEY(node_id,kp_id)) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_source(id BIGINT PRIMARY KEY,source_kind VARCHAR(16),origin_note TEXT,row_version BIGINT) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS kb_source_profile(source_id BIGINT PRIMARY KEY,origin_kind VARCHAR(16)) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_question_source(id BIGINT PRIMARY KEY,question_id BIGINT,source_id BIGINT,question_no VARCHAR(64),page_from INT,match_status VARCHAR(16),matched_stem_hash VARCHAR(64),evidence_asset_id BIGINT,row_version BIGINT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_asset(asset_id BIGINT PRIMARY KEY,status VARCHAR(16),sha256 VARCHAR(64),file_size BIGINT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_question_asset(question_id BIGINT,asset_id BIGINT,PRIMARY KEY(question_id,asset_id)) ENGINE=InnoDB",
@@ -514,6 +545,8 @@ class KbReviewMysqlIntegrationTest {
             "CREATE TABLE IF NOT EXISTS kb_import_identity(client_key VARCHAR(160),create_by VARCHAR(64),question_id BIGINT,request_fingerprint VARCHAR(64)) ENGINE=InnoDB"
         };
         for (String statement : statements) jdbc.execute(statement);
+        Integer hasReviewStamp=jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='prd010_review_test' AND table_name='kb_outline' AND column_name='review_stamp'",Integer.class);
+        if(hasReviewStamp==0)jdbc.execute("ALTER TABLE kb_outline ADD COLUMN review_stamp JSON");
         Integer hasTitle=jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='prd010_review_test' AND table_name='kb_source' AND column_name='title'",Integer.class);
         if(hasTitle==0)jdbc.execute("ALTER TABLE kb_source ADD COLUMN title VARCHAR(300)");
         for(String column:List.of("operation","change_note","preserved_note")) {

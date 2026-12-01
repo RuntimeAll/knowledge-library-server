@@ -48,6 +48,11 @@
     SELECT COUNT(*) FROM kb_question q JOIN kb_question_source qs ON qs.question_id=q.id JOIN kb_source s ON s.id=qs.source_id
     WHERE q.id=#{id} AND (
       (#{kind}='AUTHORED' AND s.source_kind='AUTHORED' AND COALESCE(s.origin_note,'')!='')
+      OR (#{kind}='AUTHORED' AND TRIM(COALESCE(s.origin_note,''))!=''
+        AND EXISTS(SELECT 1 FROM kb_source_profile p WHERE p.source_id=s.id AND p.origin_kind='AUTHORED')
+        AND qs.match_status='VERIFIED' AND qs.matched_stem_hash=q.stem_hash
+        AND EXISTS(SELECT 1 FROM kb_source_asset sa JOIN kb_asset a ON a.asset_id=sa.asset_id
+          WHERE sa.source_id=s.id AND sa.asset_id=qs.evidence_asset_id AND a.status='READY'))
       OR (#{kind}='EXTRACTED' AND qs.match_status='VERIFIED' AND qs.matched_stem_hash=q.stem_hash
         AND (COALESCE(qs.question_no,'')!='' OR qs.page_from IS NOT NULL)
         AND (EXISTS(SELECT 1 FROM kb_source_asset sa JOIN kb_asset a ON a.asset_id=sa.asset_id WHERE sa.source_id=s.id AND a.status='READY')
