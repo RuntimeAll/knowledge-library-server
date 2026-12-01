@@ -195,6 +195,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         if (input.getLayoutNote() != null) data.setLayoutNote(input.getLayoutNote());
         if (input.getQuestionType() != null) data.setQuestionType(input.getQuestionType());
         if (input.getDifficulty() != null) data.setDifficulty(input.getDifficulty());
+        if (input.isDifficultyCoefficientSpecified()) data.setDifficultyCoefficient(input.getDifficultyCoefficient());
         if (input.getSourceNote() != null) data.setSourceNote(input.getSourceNote());
         if (input.getCreationKind() != null
                 && !Objects.equals(input.getCreationKind(), data.getCreationKind())) {
@@ -266,6 +267,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         if (input.getLayoutNote() == null) input.setLayoutNote(old.getLayoutNote());
         if (input.getQuestionType() == null) input.setQuestionType(old.getQuestionType());
         if (input.getDifficulty() == null) input.setDifficulty(old.getDifficulty());
+        if (!input.isDifficultyCoefficientSpecified()) input.setDifficultyCoefficient(old.getDifficultyCoefficient());
         if (input.getSourceNote() == null) input.setSourceNote(old.getSourceNote());
         input.setStatus("DRAFT");
         if (input.getKpIds() == null) input.setKpIds(mapper.selectKpIds(old.getId()));

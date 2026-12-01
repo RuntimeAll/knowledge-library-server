@@ -494,7 +494,7 @@ class KbReviewMysqlIntegrationTest {
 
     private void createFixture() {
         String[] statements = {
-            "CREATE TABLE IF NOT EXISTS kb_question(id BIGINT PRIMARY KEY,title TEXT,stem_html TEXT,answer_html TEXT,analysis_html TEXT,stem_text TEXT,stem_hash VARCHAR(64),status VARCHAR(16),subject VARCHAR(16),content_kind VARCHAR(16),layout_mode VARCHAR(16),unit_kind VARCHAR(16),pagination_mode VARCHAR(32),layout_note TEXT,item_count INT,question_type VARCHAR(32),difficulty VARCHAR(32),creation_kind VARCHAR(16),source_note TEXT,row_version BIGINT,has_image BOOLEAN,create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME,remark TEXT) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS kb_question(id BIGINT PRIMARY KEY,title TEXT,stem_html TEXT,answer_html TEXT,analysis_html TEXT,stem_text TEXT,stem_hash VARCHAR(64),status VARCHAR(16),subject VARCHAR(16),content_kind VARCHAR(16),layout_mode VARCHAR(16),unit_kind VARCHAR(16),pagination_mode VARCHAR(32),layout_note TEXT,item_count INT,question_type VARCHAR(32),difficulty VARCHAR(32),difficulty_coefficient TEXT,creation_kind VARCHAR(16),source_note TEXT,row_version BIGINT,has_image BOOLEAN,create_by VARCHAR(64),create_time DATETIME,update_by VARCHAR(64),update_time DATETIME,remark TEXT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_kp(id BIGINT PRIMARY KEY,subject VARCHAR(16),row_version BIGINT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_outline(id BIGINT PRIMARY KEY,subject VARCHAR(16),catalog_kind VARCHAR(16),status VARCHAR(16),row_version BIGINT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_outline_node(id BIGINT PRIMARY KEY,outline_id BIGINT,row_version BIGINT) ENGINE=InnoDB",

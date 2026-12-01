@@ -18,12 +18,12 @@ public record QuestionReadRecord(String questionId, String rowVersion, Metadata 
     public static final String VERSION = "question-detail/v1";
 
     public record Metadata(String title, String subject, String questionType, String difficulty,
-                           String contentKind, List<String> kpIds) { }
+                           String contentKind, List<String> kpIds, java.math.BigDecimal difficultyCoefficient) { }
 
     public static QuestionReadRecord from(KbQuestion question) {
         var metadata = new Metadata(question.getTitle(), question.getSubject(), question.getQuestionType(),
                 question.getDifficulty(), question.getContentKind(), question.getKpIds().stream()
-                        .map(String::valueOf).toList());
+                        .map(String::valueOf).toList(), question.getDifficultyCoefficient());
         String stem = question.getStemHtml();
         List<Option> options = null;
         if ("CHOICE".equals(question.getQuestionType()) && stem != null) {

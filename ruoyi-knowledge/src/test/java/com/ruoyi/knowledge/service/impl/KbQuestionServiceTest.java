@@ -2,6 +2,7 @@ package com.ruoyi.knowledge.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -248,6 +249,26 @@ class KbQuestionServiceTest {
         KbQuestion saved = service.updateMetadata(input);
         assertEquals("DRAFT", saved.getStatus());
         assertTrue(saved.getReadinessReasons().contains("缺少题型"));
+    }
+
+    @Test
+    void coefficientEditKeepsExactValueAndUsesExistingVersionAndReviewRules() {
+        var coefficient = new java.math.BigDecimal("0.123456789012345678901234567890123456789");
+        var input = metadataInput();
+        input.setDifficultyCoefficient(coefficient);
+        var saved = service.updateMetadata(input);
+        assertEquals(coefficient, saved.getDifficultyCoefficient());
+        assertEquals("MEDIUM", saved.getDifficulty());
+        assertEquals("DRAFT", saved.getStatus());
+
+        assertEquals(coefficient, service.updateMetadata(metadataInput()).getDifficultyCoefficient());
+        var stale = metadataInput();
+        stale.setRowVersion(2L);
+        stale.setDifficultyCoefficient(null);
+        assertEquals(409, assertThrows(ServiceException.class, () -> service.updateMetadata(stale)).getCode());
+        var clear = metadataInput();
+        clear.setDifficultyCoefficient(null);
+        assertNull(service.updateMetadata(clear).getDifficultyCoefficient());
     }
 
     private KbQuestion metadataInput() {

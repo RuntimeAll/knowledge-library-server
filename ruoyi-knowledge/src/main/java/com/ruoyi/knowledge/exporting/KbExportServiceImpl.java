@@ -86,7 +86,7 @@ public class KbExportServiceImpl implements IKbExportService {
                 }
                 entries.add(new KbExportManifest.QuestionEntry(question.getId().toString(), question.getRowVersion().toString(),
                         question.getTitle(), "questions/" + question.getId() + ".html", question.getCreationKind(), question.getSourceNote(),
-                        question.getContentKind(), question.getSubject(), question.getQuestionType(), question.getDifficulty(), question.getStatus(),
+                        question.getContentKind(), question.getSubject(), question.getQuestionType(), question.getDifficulty(), question.getDifficultyCoefficient(), question.getStatus(),
                         question.getLayoutMode(), question.getUnitKind(), question.getPaginationMode(), question.getLayoutNote(), question.getItemCount(), question.getHasImage(),
                         points, frozen.occurrences().getOrDefault(question.getId(),List.of()), frozen.parents().getOrDefault(question.getId(),List.of()), frozen.ancestors().getOrDefault(question.getId(),List.of()), question.getStemHash()));
             }
@@ -182,7 +182,7 @@ public class KbExportServiceImpl implements IKbExportService {
     private HtmlMetadata metadata(KbQuestion question) {
         return new HtmlMetadata(question.getTitle(), question.getSubject(), question.getQuestionType(),
                 question.getDifficulty(), question.getKpIds(), question.getSourceNote(), null, null, null, null, question.getContentKind(),
-                question.getLayoutMode(), question.getUnitKind(), question.getPaginationMode(), question.getLayoutNote());
+                question.getLayoutMode(), question.getUnitKind(), question.getPaginationMode(), question.getLayoutNote(), question.getDifficultyCoefficient());
     }
 
     private void appendPart(Element article, String name, String html, String root, java.util.Map<Long,KbAsset> frozen) {

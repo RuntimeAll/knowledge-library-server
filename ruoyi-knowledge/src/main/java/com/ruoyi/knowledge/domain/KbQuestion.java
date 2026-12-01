@@ -5,6 +5,7 @@ import com.ruoyi.knowledge.dto.QuestionReadRecord;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /** 公共题目与当前正文版本，业务主键独立于导入批次。 */
@@ -19,7 +20,9 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     private boolean intakeV2;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
-    public String getV2RecordJson() { return v2RecordJson; }
+    public String getV2RecordJson() {
+        return v2RecordJson == null || difficultyCoefficient == null ? v2RecordJson : storedV2Record().toJSONString();
+    }
     public void setV2RecordJson(String value) { this.v2RecordJson = value; }
 
     @com.fasterxml.jackson.annotation.JsonIgnore
@@ -30,13 +33,20 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public com.alibaba.fastjson2.JSONObject getQuestionV2() {
         if (readRecord == null || v2RecordJson == null) return null;
-        var projection = com.alibaba.fastjson2.JSON.parseObject(v2RecordJson);
+        var projection = storedV2Record();
         projection.put("questionId", id.toString());
         projection.put("rowVersion", rowVersion.toString());
         projection.put("status", status);
         return projection;
     }
 
+
+    private com.alibaba.fastjson2.JSONObject storedV2Record() {
+        var record = com.alibaba.fastjson2.JSON.parseObject(v2RecordJson);
+        // Restore the exact decimal after a MySQL JSON round trip through a binary double.
+        if (difficultyCoefficient != null) record.getJSONObject("metadata").put("difficultyCoefficient", difficultyCoefficient);
+        return record;
+    }
 
     public void includeReadRecord() { this.readRecord = QuestionReadRecord.from(this); }
 
@@ -111,6 +121,8 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     private Integer itemCount;
     private String questionType;
     private String difficulty;
+    private BigDecimal difficultyCoefficient;
+    private boolean difficultyCoefficientSpecified;
     private String creationKind;
     private String sourceNote;
     private Boolean hasImage;
@@ -232,6 +244,29 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
 
     public String getDifficulty() {
         return difficulty;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public BigDecimal getDifficultyCoefficient() { return difficultyCoefficient; }
+
+    public void setDifficultyCoefficient(BigDecimal value) {
+        if (value != null && (value.signum() < 0 || value.compareTo(BigDecimal.ONE) > 0))
+            throw new com.ruoyi.common.exception.ServiceException("difficultyCoefficient 须为 0 至 1 的数值", 400);
+        difficultyCoefficient = value == null ? null : value.stripTrailingZeros();
+        difficultyCoefficientSpecified = true;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isDifficultyCoefficientSpecified() { return difficultyCoefficientSpecified; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getStoredDifficultyCoefficient() {
+        return difficultyCoefficient == null ? null : difficultyCoefficient.toString();
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public void setStoredDifficultyCoefficient(String value) {
+        setDifficultyCoefficient(value == null ? null : new BigDecimal(value));
     }
 
     public void setDifficulty(String difficulty) {

@@ -41,6 +41,8 @@ class KbExportServiceTest {
         question.setContentKind("KNOWLEDGE");
         question.setQuestionType("KNOWLEDGE_EXPLANATION");
         question.setDifficulty("EASY");
+        var coefficient = new java.math.BigDecimal("0.314159265358979323846264338327950288");
+        question.setDifficultyCoefficient(coefficient);
         question.setStatus("DRAFT");
         question.setLayoutMode("STRUCTURED");
         question.setUnitKind("SINGLE");
@@ -117,6 +119,11 @@ class KbExportServiceTest {
         assertEquals("MATH", exported.getString("subject"));
         assertEquals("KNOWLEDGE_EXPLANATION", exported.getString("questionType"));
         assertEquals("EASY", exported.getString("difficulty"));
+        assertEquals(coefficient, exported.getBigDecimal("difficultyCoefficient"));
+        assertEquals(coefficient, imported.metadata().difficultyCoefficient());
+        var records = com.alibaba.fastjson2.JSON.parseObject(text(entries, "records.json"));
+        assertEquals(coefficient, records.getJSONArray("records").getJSONObject(0).getJSONObject("metadata")
+                .getBigDecimal("difficultyCoefficient"));
         assertEquals("DRAFT", exported.getString("status"));
         assertEquals("STRUCTURED", exported.getString("layoutMode"));
         assertEquals("SINGLE", exported.getString("unitKind"));

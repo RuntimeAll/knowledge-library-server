@@ -242,7 +242,7 @@ public class QuestionV2Validator {
     }
 
     private static void metadata(JsonNode node, String key, boolean complete) {
-        fields(node, key + ".metadata", "contentKind subject questionType kpIds title difficulty unitKind methods goalTypes");
+        fields(node, key + ".metadata", "contentKind subject questionType kpIds title difficulty difficultyCoefficient unitKind methods goalTypes");
         require(node.size() > 0, key + ".metadata");
         if (complete || node.has("contentKind")) require(Set.of("EXERCISE", "KNOWLEDGE").contains(node.path("contentKind").asString()), key + ".contentKind");
         if (complete || node.has("subject")) require(node.path("subject").asString().matches("[A-Z][A-Z0-9_]{0,39}"), key + ".subject");
@@ -254,6 +254,12 @@ public class QuestionV2Validator {
         if (node.has("unitKind")) require(Set.of("SINGLE", "GROUP").contains(node.path("unitKind").asString()), key + ".unitKind");
         if (node.has("title")) text(node.path("title"), 300, key + ".title");
         if (node.has("difficulty")) require(node.path("difficulty").asString().matches("[A-Z][A-Z0-9_]{0,39}"), key + ".difficulty");
+        if (node.hasNonNull("difficultyCoefficient")) {
+            JsonNode coefficient = node.get("difficultyCoefficient");
+            require(coefficient.isNumber() && coefficient.decimalValue().signum() >= 0
+                    && coefficient.decimalValue().compareTo(BigDecimal.ONE) <= 0,
+                    key + ".metadata.difficultyCoefficient 须为 0 至 1 的数值");
+        }
         if (complete || node.has("kpIds")) {
             JsonNode ids = node.path("kpIds");
             require(ids.isArray(), key + ".kpIds");

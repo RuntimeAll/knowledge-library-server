@@ -85,6 +85,7 @@ public class KbImportItemWorker {
         if (meta.layoutNote() != null) { question.setLayoutNote(meta.layoutNote()); }
         if (meta.questionType() != null) { question.setQuestionType(meta.questionType()); }
         if (meta.difficulty() != null) { question.setDifficulty(meta.difficulty()); }
+        if (meta.difficultyCoefficient() != null) question.setDifficultyCoefficient(meta.difficultyCoefficient());
         if (meta.kpIds() != null) { question.setKpIds(meta.kpIds()); }
         if (meta.sourceNote() != null) { question.setSourceNote(meta.sourceNote()); }
         LinkedHashSet<Long> imageIds = new LinkedHashSet<>();

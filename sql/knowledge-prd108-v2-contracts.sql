@@ -32,6 +32,15 @@ ALTER TABLE kb_question ADD CONSTRAINT chk_v2_question_goals
 ALTER TABLE kb_question ADD FULLTEXT KEY ft_kb_question_normalized_stem (normalized_stem_text)
   WITH PARSER ngram;
 
+-- column kb_question difficulty_coefficient text YES
+ALTER TABLE kb_question ADD COLUMN difficulty_coefficient TEXT NULL
+  COMMENT '原始难度系数 0 到 1，以十进制文本保留来源精度';
+
+-- check kb_question chk_question_difficulty_coefficient
+ALTER TABLE kb_question ADD CONSTRAINT chk_question_difficulty_coefficient
+  CHECK (difficulty_coefficient IS NULL OR
+    difficulty_coefficient REGEXP '^(0|1([.]0+)?|0[.][0-9]+|[1-9]([.][0-9]+)?[Ee]-[1-9][0-9]*)$');
+
 -- column kb_question v2_record_json json YES
 ALTER TABLE kb_question ADD COLUMN v2_record_json JSON NULL
   COMMENT '题元契约原始结构';

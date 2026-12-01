@@ -6,7 +6,7 @@
   <select id="questionVersion" resultType="long">SELECT row_version FROM kb_question WHERE id=#{id}</select>
   <select id="facts" resultType="com.ruoyi.knowledge.review.ReviewModels$Fact">
     SELECT kind,identity,stamp FROM (
-      SELECT 'CONTENT' kind,CAST(q.id AS CHAR) identity,SHA2(CAST(JSON_ARRAY(q.title,q.stem_html,q.answer_html,q.analysis_html,q.stem_hash,q.subject,q.question_type,q.content_kind,q.difficulty,q.creation_kind,q.source_note,q.layout_mode,q.unit_kind,q.pagination_mode,q.layout_note,q.item_count,q.has_image) AS CHAR),256) stamp FROM kb_question q WHERE q.id=#{questionId}
+      SELECT 'CONTENT' kind,CAST(q.id AS CHAR) identity,SHA2(CONCAT(CAST(JSON_ARRAY(q.title,q.stem_html,q.answer_html,q.analysis_html,q.stem_hash,q.subject,q.question_type,q.content_kind,q.difficulty,q.creation_kind,q.source_note,q.layout_mode,q.unit_kind,q.pagination_mode,q.layout_note,q.item_count,q.has_image) AS CHAR),IFNULL(CONCAT('|difficultyCoefficient=',q.difficulty_coefficient),'')),256) stamp FROM kb_question q WHERE q.id=#{questionId}
       UNION
       SELECT 'KP' kind,CAST(k.id AS CHAR) identity,CAST(JSON_ARRAY(k.row_version,k.subject) AS CHAR) stamp
       FROM kb_question_kp qk JOIN kb_kp k ON k.id=qk.kp_id WHERE qk.question_id=#{questionId}
@@ -103,7 +103,7 @@
  + (SELECT COUNT(DISTINCT c.parent_question_id) FROM kb_question_derivation c WHERE c.child_question_id=kb_question.id))
       AND NOT EXISTS(SELECT 1 FROM JSON_TABLE(a.facts, '$[*]' COLUMNS(
         kind VARCHAR(32) PATH '$.kind', identity VARCHAR(128) PATH '$.identity', stamp TEXT PATH '$.stamp'
-      )) f WHERE NOT ((f.kind='CONTENT' AND f.identity=CAST(kb_question.id AS CHAR) AND f.stamp=SHA2(CAST(JSON_ARRAY(kb_question.title,kb_question.stem_html,kb_question.answer_html,kb_question.analysis_html,kb_question.stem_hash,kb_question.subject,kb_question.question_type,kb_question.content_kind,kb_question.difficulty,kb_question.creation_kind,kb_question.source_note,kb_question.layout_mode,kb_question.unit_kind,kb_question.pagination_mode,kb_question.layout_note,kb_question.item_count,kb_question.has_image) AS CHAR),256))
+      )) f WHERE NOT ((f.kind='CONTENT' AND f.identity=CAST(kb_question.id AS CHAR) AND f.stamp=SHA2(CONCAT(CAST(JSON_ARRAY(kb_question.title,kb_question.stem_html,kb_question.answer_html,kb_question.analysis_html,kb_question.stem_hash,kb_question.subject,kb_question.question_type,kb_question.content_kind,kb_question.difficulty,kb_question.creation_kind,kb_question.source_note,kb_question.layout_mode,kb_question.unit_kind,kb_question.pagination_mode,kb_question.layout_note,kb_question.item_count,kb_question.has_image) AS CHAR),IFNULL(CONCAT('|difficultyCoefficient=',kb_question.difficulty_coefficient),'')),256))
  OR (f.kind='EVIDENCE_ASSET' AND EXISTS(SELECT 1 FROM kb_question_source qs JOIN kb_asset a ON a.asset_id=qs.evidence_asset_id WHERE qs.question_id=kb_question.id AND CAST(a.asset_id AS CHAR)=f.identity AND CAST(JSON_ARRAY(a.status,a.sha256,a.file_size) AS CHAR)=f.stamp))
  OR (f.kind='KP' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp k ON k.id=qk.kp_id WHERE qk.question_id=kb_question.id AND CAST(k.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(k.row_version,k.subject) AS CHAR)=f.stamp))
  OR (f.kind='OUTLINE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=kb_question.id AND CAST(o.id AS CHAR)=f.identity AND CAST(COALESCE(o.review_stamp,JSON_ARRAY(o.row_version,o.status,o.subject,o.catalog_kind)) AS CHAR)=f.stamp))

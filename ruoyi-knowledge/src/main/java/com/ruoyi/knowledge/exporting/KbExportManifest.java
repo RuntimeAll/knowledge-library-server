@@ -18,7 +18,7 @@ public record KbExportManifest(String schemaVersion, String instanceId, String e
                                  String nodeId, String nodeTitle) { }
     public record QuestionEntry(String questionId, String rowVersion, String title, String path,
                                  String creationKind, String sourceNote, String contentKind,
-                                 String subject, String questionType, String difficulty, String status,
+                                 String subject, String questionType, String difficulty, java.math.BigDecimal difficultyCoefficient, String status,
                                  String layoutMode, String unitKind, String paginationMode, String layoutNote, Integer itemCount, Boolean hasImage,
                                  List<KnowledgePoint> knowledgePoints,
                                  List<KbOccurrence> directSources, List<KbDerivation> parents,

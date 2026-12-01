@@ -36,7 +36,10 @@ CREATE TABLE IF NOT EXISTS kb_question (
   question_type VARCHAR(40) COMMENT '题型字典值',
   difficulty VARCHAR(40) COMMENT '难度字典值',
   creation_kind VARCHAR(12) NOT NULL DEFAULT 'UNKNOWN' COMMENT '创作身份UNKNOWN EXTRACTED AUTHORED DERIVED',
+  difficulty_coefficient TEXT NULL COMMENT '原始难度系数 0 到 1，以十进制文本保留来源精度',
   source_note TEXT COMMENT '待整理来源线索',
+  CONSTRAINT chk_question_difficulty_coefficient CHECK (difficulty_coefficient IS NULL OR
+    difficulty_coefficient REGEXP '^(0|1([.]0+)?|0[.][0-9]+|[1-9]([.][0-9]+)?[Ee]-[1-9][0-9]*)$'),
   KEY idx_kb_question_hash(stem_hash),
   KEY idx_kb_question_class(status,subject,question_type),
   FULLTEXT KEY ft_kb_question_text(stem_text) WITH PARSER ngram

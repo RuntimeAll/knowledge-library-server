@@ -60,7 +60,7 @@ public class KbRecordHtmlConverter {
                 if (metadata.unitKind() != null && !"GROUP".equals(metadata.unitKind())) fail("items要求unitKind为GROUP");
                 metadata = new HtmlMetadata(metadata.title(), metadata.subject(), metadata.questionType(), metadata.difficulty(), metadata.kpIds(),
                         metadata.sourceNote(), metadata.auxiliaryParentIds(), metadata.operation(), metadata.changeNote(), metadata.preservedNote(),
-                        metadata.contentKind(), metadata.layoutMode() == null ? "STRUCTURED" : metadata.layoutMode(), "GROUP", metadata.paginationMode(), metadata.layoutNote());
+                        metadata.contentKind(), metadata.layoutMode() == null ? "STRUCTURED" : metadata.layoutMode(), "GROUP", metadata.paginationMode(), metadata.layoutNote(), metadata.difficultyCoefficient());
                 Set<String> itemKeys = new HashSet<>();
                 for (var item : items) if (item == null || item.key() == null || !item.key().matches("[A-Za-z0-9._-]{1,64}") || !itemKeys.add(item.key()))
                     fail("items.key须为唯一的1至64位字母、数字、点、短横线或下划线");

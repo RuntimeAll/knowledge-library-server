@@ -95,6 +95,8 @@ public class QuestionV2Writer {
         ObjectNode incoming = (ObjectNode) record.deepCopy();
         sanitize(incoming, images);
         ObjectNode canonical = update ? merge(old.getV2RecordJson(), incoming) : incoming;
+        ObjectNode canonicalMetadata = (ObjectNode) canonical.path("metadata");
+        if (canonicalMetadata.path("difficultyCoefficient").isNull()) canonicalMetadata.remove("difficultyCoefficient");
         canonical.remove(List.of("intent", "clientKey", "clearFields"));
         canonical.put("schemaVersion", "kb-question-records/v2");
         Set<String> partKeys = QuestionV2Validator.structure(canonical, key, true);
@@ -204,6 +206,10 @@ public class QuestionV2Writer {
         value.setQuestionType(metadata.path("questionType").asString());
         value.setContentKind(metadata.path("contentKind").asString());
         value.setDifficulty(orNull(metadata.path("difficulty")));
+        if (metadata.has("difficultyCoefficient") || request.path("metadata").has("difficultyCoefficient")) {
+            value.setDifficultyCoefficient(metadata.hasNonNull("difficultyCoefficient")
+                    ? metadata.get("difficultyCoefficient").decimalValue() : null);
+        }
         value.setUnitKind(metadata.path("unitKind").asString("SINGLE"));
         value.setLayoutMode(record.has("items") || record.has("options") ? "STRUCTURED" : "PLAIN");
         value.setStemHtml(region(record, "stemHtml"));

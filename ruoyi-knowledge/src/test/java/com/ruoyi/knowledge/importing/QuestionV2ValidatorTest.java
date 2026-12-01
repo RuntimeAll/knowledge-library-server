@@ -104,6 +104,21 @@ class QuestionV2ValidatorTest {
         assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("派生时提交"));
     }
 
+    @Test
+    void optionalCoefficientIsAUnitIntervalNumberIndependentOfLevel() throws IOException {
+        var root = fixture();
+        ObjectNode metadata = (ObjectNode) root.at("/request/records/0/metadata");
+        for (String value : java.util.List.of("0", "1", "0.123456789012345678901234567890123456789", "null")) {
+            metadata.set("difficultyCoefficient", QuestionV2Validator.JSON.readTree(value));
+            assertDoesNotThrow(() -> validator.validate(root), value);
+        }
+        for (String value : java.util.List.of("-0.001", "1.00000000000000000000000001", "true", "\"0.5\"", "[]")) {
+            metadata.set("difficultyCoefficient", QuestionV2Validator.JSON.readTree(value));
+            assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage()
+                    .contains("difficultyCoefficient"), value);
+        }
+    }
+
     private ObjectNode fixture() throws IOException {
         try (var bytes = getClass().getResourceAsStream("/question-intake/wenzhou-q29-v2.json")) {
             assertNotNull(bytes);
