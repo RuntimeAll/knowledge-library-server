@@ -56,8 +56,10 @@ class QuestionV2WriterTest {
                  "metadata":{"subject":"MATH","questionType":"CALCULATION","contentKind":"EXERCISE","kpIds":[]}}
                 """);
         var evidence = QuestionV2Validator.JSON.createObjectNode();
-        assertEquals(409, assertThrows(ServiceException.class,
-                () -> writer.write(batch, 0, record, evidence, Map.of())).getCode());
+        var missingReason = assertThrows(ServiceException.class,
+                () -> writer.write(batch, 0, record, evidence, Map.of()));
+        assertEquals(409, missingReason.getCode());
+        assertTrue(missingReason.getMessage().contains("shortCalculationReason"));
         record.put("shortCalculationReason", "保留原件的独立算式");
         assertEquals("SUCCESS", writer.write(batch, 1, record, evidence, Map.of()).getStatus());
         record.put("shortCalculationReason", "原件本来只有两小题");

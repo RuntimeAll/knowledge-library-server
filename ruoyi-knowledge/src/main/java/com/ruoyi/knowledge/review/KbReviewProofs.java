@@ -135,7 +135,10 @@ public class KbReviewProofs {
             return;
         }
         if (!"CALCULATION".equals(question.getQuestionType()) || count >= 3) { return; }
-        if (question.getGranularityExceptionId() == null) { throw new ServiceException("计算练习不足3个完整小题，须先申请专项数量例外", 409); }
+        if (question.getGranularityExceptionId() == null) {
+            String nextStep = question.isIntakeV2() ? "，新录入须填写原因（shortCalculationReason）" : "，须先申请专项数量例外";
+            throw new ServiceException("计算练习不足3个完整小题" + nextStep, 409);
+        }
         ReviewModels.GranularityException proof = ledger.exception(question.getGranularityExceptionId());
         if (proof == null || proof.questionId() != null || !ReviewPolicies.supported(proof.policyVersion())
                 || !Objects.equals(proof.clientKey(), question.getImportClientKey())
