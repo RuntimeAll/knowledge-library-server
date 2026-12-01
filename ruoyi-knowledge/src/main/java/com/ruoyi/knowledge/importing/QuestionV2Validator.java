@@ -108,7 +108,7 @@ public class QuestionV2Validator {
 
     private static void validateRecord(JsonNode record, JsonNode evidence, JsonNode request, Map<String, Long> resources,
                                        Set<String> used, String key) {
-        fields(record, key, "clientKey intent creationKind questionId rowVersion parentId expectedParentRowVersion expectedParentContentHash derivation authorshipNote stem stemHtml answerHtml analysisHtml options items metadata clearFields");
+        fields(record, key, "clientKey intent creationKind questionId rowVersion parentId expectedParentRowVersion expectedParentContentHash derivation authorshipNote shortCalculationReason stem stemHtml answerHtml analysisHtml options items metadata clearFields");
         String intent = text(record.path("intent"), 16, key + ".intent");
         require(Set.of("create", "update", "derive").contains(intent), key + ".intent");
         boolean update = "update".equals(intent);
@@ -151,6 +151,12 @@ public class QuestionV2Validator {
                     && seen.add(name.asString()) && !record.has(name.asString()), key + ".clearFields." + name.asString());
         }
         Set<String> parts = structure(record, key, !update);
+        if (record.has("shortCalculationReason")) {
+            text(record.path("shortCalculationReason"), 1000, key + ".shortCalculationReason");
+            require(!update && "CALCULATION".equals(record.path("metadata").path("questionType").asString())
+                            && parts.size() <= 2,
+                    key + ".shortCalculationReason 仅用于新录入的一道或两小题计算练习");
+        }
         if (evidence.has("examOccurrence"))
             validateOccurrence(evidence.path("examOccurrence"), key, parts, !update || record.has("items"));
         Set<String> figures = new HashSet<>();

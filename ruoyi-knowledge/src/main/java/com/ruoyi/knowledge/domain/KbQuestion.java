@@ -18,6 +18,7 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     private QuestionReadRecord readRecord;
     private String v2RecordJson;
     private boolean intakeV2;
+    private String shortCalculationReason;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public String getV2RecordJson() {
@@ -28,6 +29,10 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isIntakeV2() { return intakeV2; }
     public void setIntakeV2(boolean value) { this.intakeV2 = value; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getShortCalculationReason() { return shortCalculationReason; }
+    public void setShortCalculationReason(String value) { this.shortCalculationReason = value; }
 
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     @JsonInclude(JsonInclude.Include.NON_NULL)

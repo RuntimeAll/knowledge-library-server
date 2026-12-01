@@ -130,6 +130,10 @@ public class KbReviewProofs {
 
     public void validateNewUnit(KbQuestion question) {
         int count = count(question);
+        if (question.isIntakeV2() && !blank(question.getShortCalculationReason())) {
+            requireSmallCalculation(question.getQuestionType(), count);
+            return;
+        }
         if (!"CALCULATION".equals(question.getQuestionType()) || count >= 3) { return; }
         if (question.getGranularityExceptionId() == null) { throw new ServiceException("计算练习不足3个完整小题，须先申请专项数量例外", 409); }
         ReviewModels.GranularityException proof = ledger.exception(question.getGranularityExceptionId());

@@ -119,6 +119,40 @@ class QuestionV2ValidatorTest {
         }
     }
 
+    @Test
+    void reasonIsOnlyAcceptedForNewSingleOrTwoPartCalculations() {
+        var root = (ObjectNode) QuestionV2Validator.JSON.readTree("""
+                {"schemaVersion":"question-intake/v2",
+                 "request":{"schemaVersion":"kb-question-records/v2","idempotencyKey":"test","records":[
+                  {"clientKey":"calc","intent":"create","creationKind":"AUTHORED","authorshipNote":"自编练习",
+                   "stem":"3+4","stemHtml":"<p>3+4</p>","shortCalculationReason":"原件只有一个独立计算题",
+                   "metadata":{"subject":"MATH","questionType":"CALCULATION","contentKind":"EXERCISE","kpIds":["1"]}}]},
+                 "intake":[{"clientKey":"calc"}]}
+                """);
+        var record = (ObjectNode) root.at("/request/records/0");
+        var metadata = (ObjectNode) record.path("metadata");
+        validator.validate(root);
+        metadata.put("questionType", "FILL");
+        assertTrue(assertThrows(ServiceException.class,
+                () -> validator.validate(root)).getMessage().contains("shortCalculationReason"));
+        metadata.put("questionType", "CALCULATION");
+        record.put("shortCalculationReason", " ");
+        assertTrue(assertThrows(ServiceException.class,
+                () -> validator.validate(root)).getMessage().contains("shortCalculationReason"));
+        record.put("shortCalculationReason", "原件只有两小题");
+        metadata.put("unitKind", "GROUP");
+        var items = record.putArray("items");
+        for (int i = 1; i <= 2; i++) {
+            items.addObject().put("key", "calc-" + i).put("questionType", "CALCULATION")
+                    .put("stem", "3+" + i).put("stemHtml", "<p>3+" + i + "</p>");
+        }
+        validator.validate(root);
+        items.addObject().put("key", "calc-3").put("questionType", "CALCULATION")
+                .put("stem", "3+3").put("stemHtml", "<p>3+3</p>");
+        assertTrue(assertThrows(ServiceException.class,
+                () -> validator.validate(root)).getMessage().contains("shortCalculationReason"));
+    }
+
     private ObjectNode fixture() throws IOException {
         try (var bytes = getClass().getResourceAsStream("/question-intake/wenzhou-q29-v2.json")) {
             assertNotNull(bytes);

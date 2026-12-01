@@ -11,6 +11,8 @@ import com.ruoyi.knowledge.importing.domain.KbImportBatch;
 import com.ruoyi.knowledge.importing.domain.KbImportIdentity;
 import com.ruoyi.knowledge.importing.mapper.KbImportMapper;
 import com.ruoyi.knowledge.importing.mapper.QuestionV2Mapper;
+import com.ruoyi.knowledge.review.KbReviewLedger;
+import com.ruoyi.knowledge.review.KbReviewProofs;
 import com.ruoyi.knowledge.service.IKbQuestionService;
 import com.ruoyi.knowledge.service.IKbSourceService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
@@ -21,6 +23,64 @@ import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.node.ObjectNode;
 
 class QuestionV2WriterTest {
+    @Test
+    void newShortCalculationsPassTheRealGateAndRetainReasonsInDraftRecords() {
+        var batches = mock(KbImportMapper.class);
+        var persistence = mock(QuestionV2Mapper.class);
+        var questions = mock(IKbQuestionService.class);
+        var ledger = mock(KbReviewLedger.class);
+        var codec = new KbHtmlCodec();
+        var writer = new QuestionV2Writer(batches, persistence, questions, mock(IKbSourceService.class),
+                mock(IKbAssetService.class), codec);
+        var proofs = new KbReviewProofs(ledger, null, null, null, null, null, codec);
+        var batch = new KbImportBatch();
+        batch.setBatchId(1L);
+        batch.setClaimToken("lease");
+        batch.setCreateBy("teacher");
+        when(batches.lockOwnedBatch(1L, "lease")).thenReturn(batch);
+        when(batches.renewClaim(1L, "lease")).thenReturn(1);
+        when(questions.createImportedQuestion(any())).thenAnswer(invocation -> {
+            KbQuestion input = invocation.getArgument(0);
+            proofs.validateNewUnit(input);
+            input.setId(12L);
+            input.setRowVersion(0L);
+            input.setStatus("DRAFT");
+            return input;
+        });
+        when(persistence.writeQuestion(eq(12L), eq(0L), anyString(), anyString(), isNull(), isNull()))
+                .thenReturn(1);
+
+        var record = (ObjectNode) QuestionV2Validator.JSON.readTree("""
+                {"intent":"create","clientKey":"calc","creationKind":"AUTHORED","authorshipNote":"自主编写",
+                 "stem":"1+2","stemHtml":"<p>1+2</p>",
+                 "metadata":{"subject":"MATH","questionType":"CALCULATION","contentKind":"EXERCISE","kpIds":[]}}
+                """);
+        var evidence = QuestionV2Validator.JSON.createObjectNode();
+        assertEquals(409, assertThrows(ServiceException.class,
+                () -> writer.write(batch, 0, record, evidence, Map.of())).getCode());
+        record.put("shortCalculationReason", "保留原件的独立算式");
+        assertEquals("SUCCESS", writer.write(batch, 1, record, evidence, Map.of()).getStatus());
+        record.put("shortCalculationReason", "原件本来只有两小题");
+        ((ObjectNode) record.path("metadata")).put("unitKind", "GROUP");
+        var items = record.putArray("items");
+        for (int i = 1; i <= 2; i++) {
+            items.addObject().put("key", "calc-" + i).put("questionType", "CALCULATION")
+                    .put("stem", "3+" + i).put("stemHtml", "<p>3+" + i + "</p>");
+        }
+        assertEquals("SUCCESS", writer.write(batch, 2, record, evidence, Map.of()).getStatus());
+        var storedPayloads = ArgumentCaptor.forClass(String.class);
+        verify(persistence, times(2)).writeQuestion(eq(12L), eq(0L), storedPayloads.capture(), anyString(), isNull(), isNull());
+        var storedSingle = QuestionV2Validator.JSON.readTree(storedPayloads.getAllValues().get(0));
+        var storedGroup = QuestionV2Validator.JSON.readTree(storedPayloads.getAllValues().get(1));
+        assertEquals("保留原件的独立算式", storedSingle.path("shortCalculationReason").asString());
+        assertEquals("原件本来只有两小题", storedGroup.path("shortCalculationReason").asString());
+        assertFalse(storedSingle.has("items"));
+        assertEquals(2, storedGroup.path("items").size());
+        assertEquals("DRAFT", storedSingle.path("status").asString());
+        assertEquals("DRAFT", storedGroup.path("status").asString());
+        verifyNoInteractions(ledger);
+    }
+
     @Test
     void patchPreservesExactCoefficientOrClearsItExplicitly() {
         var batches = mock(KbImportMapper.class);
@@ -99,6 +159,7 @@ class QuestionV2WriterTest {
         record.put("expectedParentContentHash", "a".repeat(64));
         record.put("stem", "计算 3+5");
         record.put("stemHtml", "<p>计算 3+5</p>");
+        record.put("shortCalculationReason", "保留原母题的单式结构");
         var metadata = record.putObject("metadata");
         metadata.put("subject", "MATH");
         var coefficient = new java.math.BigDecimal("0.123456789012345678901234567890123456789");
@@ -128,12 +189,14 @@ class QuestionV2WriterTest {
         assertEquals(coefficient, input.getValue().getDifficultyCoefficient());
         assertEquals(3L, input.getValue().getExpectedParentRowVersion());
         assertEquals("a".repeat(64), input.getValue().getExpectedParentContentHash());
+        assertEquals("保留原母题的单式结构", input.getValue().getShortCalculationReason());
         var serialized = ArgumentCaptor.forClass(String.class);
         verify(persistence).writeQuestion(eq(42L), eq(0L), serialized.capture(), anyString(), isNull(), isNull());
         var stored = QuestionV2Validator.JSON.readTree(serialized.getValue());
         assertEquals("DERIVED", stored.path("creationKind").asString());
         assertEquals(coefficient, stored.at("/metadata/difficultyCoefficient").decimalValue());
         assertTrue(QuestionV2Validator.DERIVATION_FIELDS.stream().noneMatch(stored::has));
+        assertEquals("保留原母题的单式结构", stored.path("shortCalculationReason").asString());
 
         var identity = ArgumentCaptor.forClass(KbImportIdentity.class);
         verify(batches).insertIdentity(identity.capture());
@@ -143,6 +206,10 @@ class QuestionV2WriterTest {
         ((ObjectNode) record.get("derivation")).put("changeNote", "换另一份说明");
         assertEquals(409, assertThrows(ServiceException.class,
                 () -> writer.write(batch, 2, record, evidence, Map.of())).getCode());
+        ((ObjectNode) record.get("derivation")).put("changeNote", "改用数字 3、5");
+        record.put("shortCalculationReason", "另一个原因");
+        assertEquals(409, assertThrows(ServiceException.class,
+                () -> writer.write(batch, 3, record, evidence, Map.of())).getCode());
         verify(persistence, times(1)).writeQuestion(anyLong(), anyLong(), anyString(), anyString(), isNull(), isNull());
     }
 }

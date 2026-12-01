@@ -193,6 +193,7 @@ public class QuestionV2Writer {
                                   String key, String hash) {
         KbQuestion value = new KbQuestion();
         value.setIntakeV2(true);
+        value.setShortCalculationReason(orNull(request.path("shortCalculationReason")));
         if (old != null) {
             value.setId(old.getId());
             value.setRowVersion(old.getRowVersion());

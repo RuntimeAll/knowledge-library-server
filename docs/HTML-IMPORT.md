@@ -6,6 +6,17 @@ Agent 的统一主入口已为 `POST /knowledge/import/records`，直接填写 J
 
 HTTP 均使用若依 Bearer token；导入和资产结果在 `AjaxResult.data`，导出返回 ZIP 字节。
 
+## V2 的短计算题草稿
+
+`POST /knowledge/import/intake` 的 `question-intake/v2` 信封可在 `request.records[]` 填写
+`shortCalculationReason`（非空，最多 1000 字符）。仅限 `create` 或 `derive` 的
+`CALCULATION`，原结构为独立一道或一个两小题题组。示例
+`"shortCalculationReason": "原件仅有一道独立计算，保留原题结构"`。
+成功后在题目详情的 `questionV2.shortCalculationReason` 读回原理由，状态为 `DRAFT`。
+理由写入同一幂等输入，重试沿用原键和原理由。修订、非计算题或三小题及以上不得提交此字段。
+派生仍需当前可用母题；此字段仅处理新录入数量门槛，正式可用资格沿用独立审核。旧版 HTML
+及 `kb-question-records/v1` 继续使用原有数量例外。
+
 ## 导入
 
 `POST /knowledge/import/html`，`multipart/form-data`：
