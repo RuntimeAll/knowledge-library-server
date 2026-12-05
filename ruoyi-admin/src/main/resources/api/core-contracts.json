@@ -2927,7 +2927,8 @@
         "PRD-009",
         "PRD-010",
         "PRD-012",
-        "PRD-108-04"
+        "PRD-108-04",
+        "PRD-112-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -3005,7 +3006,8 @@
         "code": 200,
         "msg": "查询成功",
         "rows": [],
-        "total": 0
+        "total": 0,
+        "textbookFiltersApplied": true
       },
       "failureExample": {
         "code": 400,
@@ -3016,6 +3018,7 @@
         "pageSize": 20,
         "subject": "MATH",
         "contentKind": "EXERCISE",
+        "term": "FIRST",
         "purpose": "NORMAL"
       },
       "parameterDescriptions": {
@@ -3039,6 +3042,10 @@
         "paginationMode": "FLOW/KEEP_TOGETHER/ALLOW_SPLIT排版约束。",
         "outlineId": "教材大纲ID，从考点归属关联筛选。",
         "outlineNodeId": "实际教材节点ID。",
+        "stage": "学段 PRIMARY（G1–G6）或 JUNIOR（G7–G9），可独立筛选。",
+        "grade": "年级 G1 至 G9，可单独筛选。",
+        "term": "册别 FIRST（上册）或 SECOND（下册），未传时两册均可匹配。",
+        "textbookVersion": "教材版本，可单独筛选。各教材条件须由同一已确认教材大纲满足。",
         "questionType": "粗题型有效字典值。",
         "difficulty": "难度有效字典值。",
         "creationKind": "当前创作身份筛选，如原创或派生；不据此认定真题。",
@@ -3055,6 +3062,7 @@
         "msg": "本次操作说明；程序分支使用稳定业务码，不解析自然语言消息。",
         "rows": "本页结果数组，空数组是合法结果。",
         "total": "满足筛选条件的总条数；不是本页长度。",
+        "textbookFiltersApplied": "任一学段、年级、册别或教材版本已用于查询时为 true，空页仍返回 true。",
         "rows[].id": "业务记录稳定ID；按响应中的字符串保存，不转换为JavaScript Number。",
         "rows[].rowVersion": "当前并发版本字符串；不是历史正文，后续修改需要读回最新值。",
         "rows[].createBy": "创建账号标识。",
@@ -4413,9 +4421,10 @@
       "group": "reference",
       "action": "READ",
       "summary": "查询卷库",
-      "responsibility": "查询当前版本的卷库目录和题位数。支持标题、类型和当前状态的组合筛选，按卷ID降序。",
+      "responsibility": "查询当前版本的卷库目录和题位数。支持标题、类型、状态与来源学科、已确认教材版本、年级和册别组合筛选，按卷ID降序。",
       "prdRefs": [
-        "PRD-108-04"
+        "PRD-108-04",
+        "PRD-112-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#卷库查询"
@@ -4433,7 +4442,7 @@
         {
           "httpStatus": 200,
           "code": 400,
-          "condition": "页码、题单类型、状态或者标题无效",
+          "condition": "分页、目录类型、状态、标题或教材条件无效",
           "message": "请求参数无效",
           "retryable": false,
           "recovery": "校对当前登录身份、请求参数与本机记录后重试。"
@@ -4465,7 +4474,11 @@
         "total": "服务器查询范围的符合条数。",
         "title": "可选标题文字包含条件。",
         "type": "可选，EXAM、WORKBOOK、TOPIC、DAILY_CHECKIN。",
-        "status": "可选，DRAFT、FINALIZED。"
+        "status": "可选，DRAFT、FINALIZED。",
+        "subject": "可选，MATH 或 SCIENCE。",
+        "textbookVersion": "可选，现有已确认教材版本键。",
+        "grade": "可选，G1 至 G9。",
+        "term": "可选，FIRST 上册、SECOND 下册。"
       },
       "successExample": {
         "code": 200,
@@ -4482,12 +4495,15 @@
             "legacySourceId": "33"
           }
         ],
-        "total": 1
+        "total": 1,
+        "textbookFiltersApplied": true
       },
       "requestExample": {
         "title": "示例",
         "type": "EXAM",
         "status": "DRAFT",
+        "grade": "G9",
+        "term": "FIRST",
         "pageNum": 1,
         "pageSize": 20
       }

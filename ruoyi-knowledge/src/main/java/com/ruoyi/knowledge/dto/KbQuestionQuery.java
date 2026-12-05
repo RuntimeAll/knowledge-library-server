@@ -44,6 +44,10 @@ public class KbQuestionQuery {
     private String paginationMode;
     private Long outlineId;
     private Long outlineNodeId;
+    private String stage;
+    private String grade;
+    private String term;
+    private String textbookVersion;
     private String questionType;
     private String difficulty;
     private List<Integer> difficultyLevels;
@@ -59,6 +63,19 @@ public class KbQuestionQuery {
     public void setUnitKind(String unitKind) { this.unitKind = unitKind; }
     public String getPaginationMode() { return paginationMode; }
     public void setPaginationMode(String paginationMode) { this.paginationMode = paginationMode; }
+
+    public String getStage() { return stage; }
+    public void setStage(String value) { stage = value; }
+    public String getGrade() { return grade; }
+    public void setGrade(String value) { grade = value; }
+    public String getTerm() { return term; }
+    public void setTerm(String value) { term = value; }
+    public String getTextbookVersion() { return textbookVersion; }
+    public void setTextbookVersion(String value) { textbookVersion = value; }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isTextbookFiltered() {
+        return stage != null || grade != null || term != null || textbookVersion != null;
+    }
 
     public String getTitle() {
         return title;

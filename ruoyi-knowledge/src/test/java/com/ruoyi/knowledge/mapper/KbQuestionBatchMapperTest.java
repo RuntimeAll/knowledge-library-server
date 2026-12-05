@@ -91,6 +91,38 @@ class KbQuestionBatchMapperTest {
     }
 
     @Test
+    void termAloneFiltersTheSameScopeForRowsAndCount() {
+        var query = new KbQuestionQuery();
+        query.setTerm("FIRST");
+        var count = assertMatchingCountScope(query);
+        var predicates = count.getSql().replaceAll("\\s+", " ");
+        var names = count.getParameterMappings().stream().map(ParameterMapping::getProperty).toList();
+        assertTrue(predicates.contains("$.metadata.chapterRefs[*]"));
+        assertTrue(predicates.contains("JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id"));
+        assertTrue(predicates.contains("o.status='CONFIRMED'"));
+        assertEquals(List.of("term", "term"), names);
+    }
+
+    @Test
+    void textbookAndChapterConstraintsApplyToTheSameOutline() {
+        var query = new KbQuestionQuery();
+        query.setOutlineId(1L);
+        query.setOutlineNodeId(2L);
+        query.setStage("JUNIOR");
+        query.setGrade("G8");
+        query.setTerm("SECOND");
+        query.setTextbookVersion("ZHEJIAO");
+        var count = assertMatchingCountScope(query);
+        var predicates = count.getSql().replaceAll("\\s+", " ");
+        var names = count.getParameterMappings().stream().map(ParameterMapping::getProperty).toList();
+        assertTrue(predicates.contains("JOIN kb_outline_node n ON n.id=nk.node_id JOIN kb_outline o ON o.id=n.outline_id"));
+        assertTrue(predicates.contains("o.grade IN ('G7','G8','G9') AND o.grade=? AND o.term=?"));
+        assertFalse(predicates.contains("JOIN kb_kp_outline"));
+        assertEquals(List.of("outlineId", "grade", "term", "textbookVersion", "outlineNodeId",
+                "outlineId", "grade", "term", "textbookVersion", "outlineNodeId"), names);
+    }
+
+    @Test
     void pageHelperUsesMappedCountAndKeepsReturnedRowsAndTotal() throws Throwable {
         var executor = mock(Executor.class);
         when(executor.createCacheKey(any(), any(), any(), any())).thenAnswer(call -> new CacheKey());

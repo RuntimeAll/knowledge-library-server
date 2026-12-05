@@ -61,6 +61,13 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
     }
 
     public void prepareQuery(KbQuestionQuery query) {
+        query.setStage(org.apache.commons.lang3.StringUtils.trimToNull(query.getStage()));
+        query.setGrade(org.apache.commons.lang3.StringUtils.trimToNull(query.getGrade()));
+        query.setTerm(org.apache.commons.lang3.StringUtils.trimToNull(query.getTerm()));
+        query.setTextbookVersion(TextbookOptions.normalizeVersion(query.getTextbookVersion()));
+        TextbookOptions.validate(query.getGrade(), query.getTerm());
+        if (query.getStage() != null && !List.of("PRIMARY", "JUNIOR").contains(query.getStage()))
+            throw new ServiceException("学段须为 PRIMARY 或 JUNIOR", 400);
         if (query.getSourceId() != null
                 && query.getExamSourceId() != null
                 && Boolean.TRUE.equals(query.getVerifiedOnly())

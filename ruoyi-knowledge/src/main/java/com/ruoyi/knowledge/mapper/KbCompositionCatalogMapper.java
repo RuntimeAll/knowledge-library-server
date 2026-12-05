@@ -28,6 +28,36 @@ public interface KbCompositionCatalogMapper {
             <if test="filters.status != null">
               AND JSON_UNQUOTE(JSON_EXTRACT(m.v2_structure_json, '$.status')) = #{filters.status}
             </if>
+            <if test="filters.textbookFiltered">
+              AND EXISTS (
+                SELECT 1
+                FROM kb_material_reference_source ref
+                LEFT JOIN kb_exam_source e ON e.source_id = ref.source_id
+                LEFT JOIN kb_exam_source_detail ed ON ed.source_id = ref.source_id
+                LEFT JOIN kb_source_profile profile ON profile.source_id = ref.source_id
+                LEFT JOIN kb_source_outline_scope scope ON scope.source_id = ref.source_id
+                LEFT JOIN kb_outline o ON o.id = scope.outline_id
+                  AND o.catalog_kind = 'TEXTBOOK' AND o.status = 'CONFIRMED'
+                  AND (NULLIF(e.subject, '') IS NULL OR o.subject = e.subject)
+                  AND (NULLIF(e.grade, '') IS NULL OR o.grade = e.grade OR e.grade = ELT(
+                    FIELD(o.grade, 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9'),
+                    '一年级', '二年级', '三年级', '四年级', '五年级', '六年级', '七年级', '八年级', '九年级'))
+                  AND (NULLIF(ed.term, '') IS NULL OR o.term = ed.term)
+                WHERE ref.material_id = m.id
+                <if test="filters.subject != null">
+                  AND COALESCE(NULLIF(e.subject, ''), o.subject, NULLIF(profile.subject, '')) = #{filters.subject}
+                </if>
+                <if test="filters.grade != null">
+                  AND COALESCE(NULLIF(e.grade, ''), o.grade) IN (#{filters.grade}, #{filters.gradeLabel})
+                </if>
+                <if test="filters.term != null">
+                  AND COALESCE(NULLIF(ed.term, ''), o.term) = #{filters.term}
+                </if>
+                <if test="filters.textbookVersion != null">
+                  AND o.textbook_version = #{filters.textbookVersion}
+                </if>
+              )
+            </if>
             ORDER BY m.id DESC
             </script>
             """)

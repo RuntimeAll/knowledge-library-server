@@ -70,6 +70,33 @@ class KbQuestionServiceTest {
     }
 
     @Test
+    void prepareQueryAllowsTermWithoutGradeOrOutline() {
+        var query = new KbQuestionQuery();
+        query.setGrade(" ");
+        query.setTerm(" FIRST ");
+        query.setTextbookVersion("浙教版");
+        service.prepareQuery(query);
+        assertEquals("FIRST", query.getTerm());
+        assertEquals("ZHEJIAO", query.getTextbookVersion());
+        assertNull(query.getGrade());
+        assertNull(query.getOutlineId());
+        assertTrue(query.isTextbookFiltered());
+    }
+
+    @Test
+    void prepareQueryRejectsInvalidTextbookCodes() {
+        var query = new KbQuestionQuery();
+        query.setGrade("G10");
+        assertThrows(ServiceException.class, () -> service.prepareQuery(query));
+        query.setGrade("G7");
+        query.setTerm("FULL");
+        assertThrows(ServiceException.class, () -> service.prepareQuery(query));
+        query.setTerm(null);
+        query.setStage("HIGH");
+        assertThrows(ServiceException.class, () -> service.prepareQuery(query));
+    }
+
+    @Test
     void referencedQuestionRejectsDeletionBeforeRelationsAreRemoved() {
         when(mapper.countReferences(1L)).thenReturn(1L);
         assertThrows(ServiceException.class, () -> service.delete(new Long[] {1L}));

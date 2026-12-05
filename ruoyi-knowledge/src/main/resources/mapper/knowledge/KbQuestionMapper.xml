@@ -103,7 +103,36 @@
               )
             </if>
             <if test="wrongOnly == true or wrongSourceId != null">AND EXISTS(SELECT 1 FROM kb_question_source wqs JOIN kb_occurrence_collection wc ON wc.occurrence_id=wqs.id AND wc.collection_kind='WRONG_QUESTION' WHERE wqs.question_id=kb_question.id <if test="wrongSourceId != null">AND wqs.source_id=#{wrongSourceId}</if>)</if>
-            <if test="outlineId != null or outlineNodeId != null">
+            <if test="textbookFiltered">
+                AND CASE
+                    WHEN JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json, '$.metadata.chapterRefs')) = 'ARRAY'
+                    THEN EXISTS(
+                        SELECT 1 FROM JSON_TABLE(COALESCE(kb_question.v2_record_json, JSON_OBJECT()),
+                            '$.metadata.chapterRefs[*]' COLUMNS (node_id BIGINT PATH '$.nodeId')) AS refs
+                        JOIN kb_outline_node n ON n.id=refs.node_id
+                        JOIN kb_outline o ON o.id=n.outline_id
+                        WHERE <include refid="textbookConditions"/>
+                        <if test="outlineNodeId != null">AND n.id=#{outlineNodeId}</if>
+                    )
+                    ELSE EXISTS(
+                        SELECT 1 FROM kb_question_kp qk
+                        <choose>
+                            <when test="outlineNodeId != null">
+                                JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
+                                JOIN kb_outline_node n ON n.id=nk.node_id
+                                JOIN kb_outline o ON o.id=n.outline_id
+                            </when>
+                            <otherwise>
+                                JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id
+                                JOIN kb_outline o ON o.id=ko.outline_id
+                            </otherwise>
+                        </choose>
+                        WHERE qk.question_id=kb_question.id AND <include refid="textbookConditions"/>
+                        <if test="outlineNodeId != null">AND n.id=#{outlineNodeId}</if>
+                    )
+                END
+            </if>
+            <if test="!textbookFiltered and (outlineId != null or outlineNodeId != null)">
                 AND CASE
                     WHEN JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json, '$.metadata.chapterRefs')) = 'ARRAY'
                     THEN EXISTS(
@@ -134,6 +163,21 @@
                 </choose>
             </if>
         </where>
+    </sql>
+    <sql id="textbookConditions">
+        o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED' AND o.subject=kb_question.subject
+        <if test="outlineId != null">AND o.id=#{outlineId}</if>
+        <if test="stage == 'PRIMARY'">AND o.grade IN ('G1','G2','G3','G4','G5','G6')</if>
+        <if test="stage == 'JUNIOR'">AND o.grade IN ('G7','G8','G9')</if>
+        <if test="grade != null">AND o.grade=#{grade}</if>
+        <if test="term != null">AND o.term=#{term}</if>
+        <if test="textbookVersion != null">
+            AND CASE o.textbook_version
+                    WHEN '浙教版' THEN 'ZHEJIAO'
+                    WHEN '人教版' THEN 'RENJIAO'
+                    ELSE o.textbook_version
+                END = #{textbookVersion}
+        </if>
     </sql>
     <select id="selectList" resultMap="listResult">
         SELECT kb_question.*, EXISTS(

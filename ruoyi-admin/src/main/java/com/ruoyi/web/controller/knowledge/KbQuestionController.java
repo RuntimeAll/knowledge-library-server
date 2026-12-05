@@ -38,12 +38,22 @@ public class KbQuestionController extends BaseController {
 
     @PreAuthorize("@ss.hasPermi('knowledge:question:list')")
     @GetMapping("/list")
-    @com.ruoyi.web.core.docs.CoreApi(value = "question.list", response = com.ruoyi.knowledge.domain.KbQuestion.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"purpose", "excludeDeleted", "ids", "pageNum", "pageSize", "title", "query", "matchMode", "kpId", "expand", "hasImage", "status", "subject", "contentKind", "layoutMode", "unitKind", "paginationMode", "outlineId", "outlineNodeId", "questionType", "difficulty", "difficultyLevels", "creationKind", "sourceId", "verifiedOnly", "wrongOnly", "wrongSourceId", "examSourceId", "examPurpose", "examYear", "examRegionCode", "examRegionDescendants"})
-    public TableDataInfo list(KbQuestionQuery query) {
+    @com.ruoyi.web.core.docs.CoreApi(value = "question.list", response = com.ruoyi.knowledge.domain.KbQuestion.class, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"purpose", "excludeDeleted", "ids", "pageNum", "pageSize", "title", "query", "matchMode", "kpId", "expand", "hasImage", "status", "subject", "contentKind", "layoutMode", "unitKind", "paginationMode", "outlineId", "outlineNodeId", "stage", "grade", "term", "textbookVersion", "questionType", "difficulty", "difficultyLevels", "creationKind", "sourceId", "verifiedOnly", "wrongOnly", "wrongSourceId", "examSourceId", "examPurpose", "examYear", "examRegionCode", "examRegionDescendants"})
+    public QuestionPage list(KbQuestionQuery query) {
         query.validatePage();
         service.prepareQuery(query);
         com.github.pagehelper.PageHelper.startPage(query.getPageNum(), query.getPageSize()).setReasonable(false);
-        try { return getDataTable(service.list(query)); } finally { com.github.pagehelper.PageHelper.clearPage(); }
+        try {
+            TableDataInfo page = getDataTable(service.list(query));
+            return new QuestionPage(page.getRows(), page.getTotal(), page.getCode(), page.getMsg(),
+                    query.isTextbookFiltered());
+        } finally {
+            com.github.pagehelper.PageHelper.clearPage();
+        }
+    }
+
+    public record QuestionPage(java.util.List<?> rows, long total, int code, String msg,
+            boolean textbookFiltersApplied) {
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:question:query')")

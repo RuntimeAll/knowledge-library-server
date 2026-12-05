@@ -1,9 +1,9 @@
 package com.ruoyi.web.controller.knowledge;
 
 import com.ruoyi.common.annotation.Log;
+import com.ruoyi.common.constant.HttpStatus;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
-import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.knowledge.composition.KbCompositionCatalogService;
 import com.ruoyi.knowledge.composition.KbCompositionQuery;
@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /** 组合 v2，沿用题单权限，版本记录只追加。 */
@@ -43,14 +44,21 @@ public class KbCompositionController extends BaseController {
     @PreAuthorize("@ss.hasPermi('knowledge:material:list')")
     @com.ruoyi.web.core.docs.CoreApi(value = "reference.compositionCatalogue", response = KbCompositionQuery.Entry.class,
             shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, published = false,
-            queryFields = {"title", "type", "status", "pageNum", "pageSize"})
-    public TableDataInfo catalogue(@RequestParam(required = false) String title,
+            queryFields = {"title", "type", "status", "subject", "textbookVersion", "grade", "term",
+                    "pageNum", "pageSize"})
+    public CataloguePage catalogue(@RequestParam(required = false) String title,
             @RequestParam(required = false) String type, @RequestParam(required = false) String status,
+            @RequestParam(required = false) String subject, @RequestParam(required = false) String textbookVersion,
+            @RequestParam(required = false) String grade, @RequestParam(required = false) String term,
             @RequestParam(defaultValue = "1") int pageNum, @RequestParam(defaultValue = "20") int pageSize) {
-        var page = catalog.list(new KbCompositionQuery.Filters(title, type, status), pageNum, pageSize);
-        TableDataInfo response = getDataTable(page.rows());
-        response.setTotal(page.total());
-        return response;
+        var filters = new KbCompositionQuery.Filters(title, type, status, subject, textbookVersion, grade, term);
+        var page = catalog.list(filters, pageNum, pageSize);
+        return new CataloguePage(page.rows(), page.total(), HttpStatus.SUCCESS, "查询成功",
+                filters.textbookFiltered());
+    }
+
+    public record CataloguePage(List<KbCompositionQuery.Entry> rows, long total, int code, String msg,
+            boolean textbookFiltersApplied) {
     }
 
     @GetMapping("/{id}/versions")

@@ -7,6 +7,7 @@ import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.converter.ResolvedSchema;
 import io.swagger.v3.oas.models.media.ArraySchema;
+import io.swagger.v3.oas.models.media.BooleanSchema;
 import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
@@ -115,7 +116,13 @@ public final class CoreApiSchemas {
         if (api.shape() == CoreApi.Shape.PAGE) {
             envelope.addProperty("rows", new ArraySchema().items(payload));
             envelope.addProperty("total", new IntegerSchema().format("int64").description("符合相同服务端筛选的总记录数"));
-            envelope.setRequired(List.of("code", "msg", "rows", "total"));
+            if ("reference.compositionCatalogue".equals(api.value()) || "question.list".equals(api.value())) {
+                envelope.addProperty("textbookFiltersApplied", new BooleanSchema()
+                        .description("是否已按请求应用至少一项教材筛选"));
+                envelope.setRequired(List.of("code", "msg", "rows", "total", "textbookFiltersApplied"));
+            } else {
+                envelope.setRequired(List.of("code", "msg", "rows", "total"));
+            }
         } else {
             envelope.addProperty("data", api.shape() == CoreApi.Shape.ARRAY
                     ? new ArraySchema().items(payload) : payload);
