@@ -176,6 +176,10 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
             throw new ServiceException("删除或停用题须先显式恢复草稿", 409);
         if (!input.isDifficultyCoefficientSpecified())
             throw new ServiceException("须提供 difficultyCoefficient", 400);
+        if ("SOURCE_COEFFICIENT".equals(old.getDifficultySource())
+                && !Objects.equals(input.getDifficultyCoefficient(), old.getDifficultyCoefficient())) {
+            throw new ServiceException("五档难度采用原始系数，不可在旧版难度接口改动该系数", 409);
+        }
         if (!hasRemark) input.setRemark(old.getRemark());
         if (old.getV2RecordJson() != null && !Objects.equals(input.getRemark(), old.getRemark()))
             throw new ServiceException("V2 难度修订须保留原备注", 409);

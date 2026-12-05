@@ -127,6 +127,8 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     private String questionType;
     private String difficulty;
     private BigDecimal difficultyCoefficient;
+    private Integer difficultyLevel;
+    private String difficultySource;
     private boolean difficultyCoefficientSpecified;
     private String creationKind;
     private String sourceNote;
@@ -251,6 +253,29 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
         return difficulty;
     }
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public Integer getDifficultyLevel() { return difficultyLevel; }
+    public void setDifficultyLevel(Integer value) { difficultyLevel = value; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getDifficultySource() { return difficultySource; }
+    public void setDifficultySource(String value) { difficultySource = value; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public com.alibaba.fastjson2.JSONObject getSimilarityMetadata() {
+        if (v2RecordJson == null) return null;
+        var metadata = com.alibaba.fastjson2.JSON.parseObject(v2RecordJson).getJSONObject("metadata");
+        if (metadata == null) return null;
+        var result = new com.alibaba.fastjson2.JSONObject();
+        for (String name : List.of("primaryKpId", "chapterRefs", "methods", "contextType")) {
+            if (metadata.get(name) != null) result.put(name, metadata.get(name));
+        }
+        return result.isEmpty() ? null : result;
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public BigDecimal getDifficultyCoefficient() { return difficultyCoefficient; }
 
@@ -263,6 +288,10 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isDifficultyCoefficientSpecified() { return difficultyCoefficientSpecified; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getDifficultyCoefficientExact() { return getStoredDifficultyCoefficient(); }
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public String getStoredDifficultyCoefficient() {

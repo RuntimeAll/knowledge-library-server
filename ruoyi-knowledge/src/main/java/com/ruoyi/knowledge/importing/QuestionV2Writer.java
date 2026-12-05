@@ -97,6 +97,7 @@ public class QuestionV2Writer {
         ObjectNode canonical = update ? merge(old.getV2RecordJson(), incoming) : incoming;
         ObjectNode canonicalMetadata = (ObjectNode) canonical.path("metadata");
         if (canonicalMetadata.path("difficultyCoefficient").isNull()) canonicalMetadata.remove("difficultyCoefficient");
+        if (update) QuestionV2Extensions.validate(canonicalMetadata, canonical.path("creationKind").asString(), key);
         canonical.remove(List.of("intent", "clientKey", "clearFields"));
         canonical.put("schemaVersion", "kb-question-records/v2");
         Set<String> partKeys = QuestionV2Validator.structure(canonical, key, true);
@@ -140,6 +141,7 @@ public class QuestionV2Writer {
                     throw new ServiceException(key + " 外部键对应的题已停用", 409);
                 return saveItem(batch, index, record, "REUSED", reused.getId(), "已存在，复用原题");
             }
+            validateChapterSubjects(canonicalMetadata, key);
             identity = new KbImportIdentity();
             identity.setClientKey(key);
             identity.setCreateBy(batch.getCreateBy());
@@ -148,7 +150,7 @@ public class QuestionV2Writer {
             batches.insertIdentity(identity);
         }
 
-        canonical.remove(QuestionV2Validator.DERIVATION_FIELDS);
+        stripRequestDerivation(canonical);
         KbQuestion input = projection(canonical, old, batch, record, key, provenance);
         KbQuestion saved;
         if (update) {
@@ -177,7 +179,7 @@ public class QuestionV2Writer {
         canonical.put("status", saved.getStatus());
         JsonNode metadata = canonical.path("metadata");
         if (persistence.writeQuestion(saved.getId(), saved.getRowVersion(), canonical.toString(), indexText,
-                nullableJson(metadata.path("methods")), nullableJson(metadata.path("goalTypes"))) != 1)
+                legacyMethodsJson(metadata.path("methods")), nullableJson(metadata.path("goalTypes"))) != 1)
             throw new ServiceException(key + " 保存 v2 题元时题目版本变化", 409);
         if (identity != null) {
             identity.setQuestionId(saved.getId());
@@ -187,6 +189,20 @@ public class QuestionV2Writer {
         questions.bindReviewImport(saved, input, batch.getCreateBy(),
                 identity == null ? provenance : identity.getRequestFingerprint());
         return saveItem(batch, index, record, "SUCCESS", saved.getId(), "导入成功");
+    }
+
+    private void validateChapterSubjects(JsonNode metadata, String key) {
+        List<Long> nodes = metadata.path("chapterRefs").valueStream()
+                .map(ref -> QuestionV2Validator.id(ref.path("nodeId"), false, key + ".chapterRefs.nodeId"))
+                .toList();
+        if (!nodes.isEmpty() && persistence.countChaptersBySubject(nodes, metadata.path("subject").asString()) != nodes.size())
+            throw new ServiceException(key + ".chapterRefs 须引用同学科的真实教材章节", 400);
+    }
+
+    private static void stripRequestDerivation(ObjectNode record) {
+        JsonNode type = record.path("derivation").path("variantType");
+        record.remove(QuestionV2Validator.DERIVATION_FIELDS);
+        if (type.isString()) record.putObject("derivation").set("variantType", type);
     }
 
     private KbQuestion projection(ObjectNode record, KbQuestion old, KbImportBatch batch, JsonNode request,
@@ -327,7 +343,12 @@ public class QuestionV2Writer {
         for (var field : patch.properties()) {
             if ("metadata".equals(field.getKey())) {
                 var metadata = (ObjectNode) canonical.path("metadata");
-                field.getValue().properties().forEach(value -> metadata.set(value.getKey(), value.getValue()));
+                field.getValue().properties().forEach(value -> {
+                    if ("methods".equals(value.getKey())) {
+                        preserveMethodCodes(metadata.path("methods"), value.getValue());
+                    }
+                    metadata.set(value.getKey(), value.getValue());
+                });
             } else if (!Set.of("questionId", "rowVersion", "creationKind", "clearFields").contains(field.getKey())) {
                 canonical.set(field.getKey(), field.getValue());
             }
@@ -336,9 +357,21 @@ public class QuestionV2Writer {
         return canonical;
     }
 
+    // Older clients can resend a method list without knowing its codes.
+    private void preserveMethodCodes(JsonNode previous, JsonNode incoming) {
+        Map<List<JsonNode>, JsonNode> codes = new HashMap<>();
+        for (JsonNode old : previous) {
+            if (old.has("methodCode")) codes.put(List.of(old.path("name"), old.path("role")), old.get("methodCode"));
+        }
+        for (JsonNode method : incoming) {
+            JsonNode code = codes.get(List.of(method.path("name"), method.path("role")));
+            if (code != null) ((ObjectNode) method).set("methodCode", code);
+        }
+    }
+
     private boolean sameRecord(KbQuestion old, ObjectNode canonical) {
         ObjectNode previous = (ObjectNode) QuestionV2Validator.JSON.readTree(old.getV2RecordJson());
-        previous.remove(QuestionV2Validator.DERIVATION_FIELDS);
+        stripRequestDerivation(previous);
         previous.remove(List.of("status", "rowVersion", "questionId"));
         ObjectNode next = canonical.deepCopy();
         for (String name : List.of("status", "rowVersion", "questionId")) next.remove(name);
@@ -400,6 +433,14 @@ public class QuestionV2Writer {
         item.setQuestionId(id);
         item.setMessage(message == null ? "录题失败" : message.substring(0, Math.min(message.length(), 500)));
         return item;
+    }
+
+    private static String legacyMethodsJson(JsonNode methods) {
+        if (!methods.isArray()) return nullableJson(methods);
+        // Keep the established name/role projection valid under its database CHECK.
+        JsonNode projection = methods.deepCopy();
+        for (JsonNode method : projection) ((ObjectNode) method).remove("methodCode");
+        return projection.toString();
     }
 
     private static String nullableJson(JsonNode node) {

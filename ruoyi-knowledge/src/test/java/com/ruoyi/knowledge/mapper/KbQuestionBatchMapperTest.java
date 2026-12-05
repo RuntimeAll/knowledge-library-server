@@ -162,6 +162,21 @@ class KbQuestionBatchMapperTest {
     }
 
     @Test
+    void explicitQuestionChaptersAndFiveDifficultyLevelsShareTheCountScope() {
+        var query = new KbQuestionQuery();
+        query.setOutlineId(11L);
+        query.setOutlineNodeId(23L);
+        query.setDifficultyLevels(List.of(2, 4));
+        var bound = assertMatchingCountScope(query);
+        assertTrue(bound.getSql().contains("$.metadata.chapterRefs[*]"));
+        assertTrue(bound.getSql().contains("n.outline_id=?"));
+        assertTrue(bound.getSql().contains("n.id=?"));
+        assertTrue(bound.getSql().contains("kb_outline_node_kp"));
+        assertTrue(bound.getSql().contains("kb_question.difficulty_level IN"));
+        assertThrows(com.ruoyi.common.exception.ServiceException.class, () -> query.setDifficultyLevels(List.of(2, 2)));
+    }
+
+    @Test
     void relationQueriesAreBoundedToPageIdsAndHaveStableOrder() {
         Map<String, Object> input = Map.of("ids", List.of(9L, 3L));
         String points = statement("KbQuestionMapper.selectKpsForQuestions").getBoundSql(input).getSql().replaceAll("\\s+", " ");

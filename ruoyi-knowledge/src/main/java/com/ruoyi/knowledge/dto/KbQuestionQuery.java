@@ -46,6 +46,7 @@ public class KbQuestionQuery {
     private Long outlineNodeId;
     private String questionType;
     private String difficulty;
+    private List<Integer> difficultyLevels;
     private String creationKind;
     private Long sourceId;
     private Boolean verifiedOnly;
@@ -169,6 +170,17 @@ public class KbQuestionQuery {
 
     public void setDifficulty(String difficulty) {
         this.difficulty = difficulty;
+    }
+
+    public List<Integer> getDifficultyLevels() { return difficultyLevels; }
+
+    public void setDifficultyLevels(List<Integer> value) {
+        if (value != null && (value.isEmpty() || value.size() > 5
+                || value.stream().anyMatch(level -> level == null || level < 1 || level > 5)
+                || value.stream().distinct().count() != value.size())) {
+            throw new com.ruoyi.common.exception.ServiceException("difficultyLevels 须为不重复的 1 至 5 档", 400);
+        }
+        difficultyLevels = value == null ? null : List.copyOf(value);
     }
 
     public String getCreationKind() {

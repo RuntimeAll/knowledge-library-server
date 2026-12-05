@@ -11,6 +11,47 @@ class QuestionV2ValidatorTest {
     private final QuestionV2Validator validator = new QuestionV2Validator();
 
     @Test
+    void acceptsFiveBandMetadataOnlyOnNewQuestionsAndChecksSource() throws IOException {
+        var root = fixture();
+        var record = (ObjectNode) root.path("request").path("records").get(0);
+        var metadata = (ObjectNode) record.path("metadata");
+        metadata.put("difficultySource", "SOURCE_COEFFICIENT");
+        var boundaries = java.util.Map.of("0.3", 5, "0.5", 4, "0.8", 3, "0.9", 2, "1", 1);
+        boundaries.forEach((coefficient, level) -> {
+            metadata.put("difficultyCoefficient", new java.math.BigDecimal(coefficient));
+            metadata.put("difficultyLevel", level);
+            assertDoesNotThrow(() -> validator.validate(root));
+        });
+        metadata.put("difficultyCoefficient", new java.math.BigDecimal("0.8"));
+        metadata.put("difficultyLevel", 2);
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("区间"));
+        metadata.put("difficultyLevel", 3);
+        ((ObjectNode) root.path("request")).put("origin", "local-development");
+        record.put("intent", "update");
+        record.put("questionId", "23");
+        record.put("rowVersion", "1");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("新增或派生"));
+    }
+
+    @Test
+    void acceptsLearningMetadataButRejectsUnboundPrimaryAndDuplicateChapters() throws IOException {
+        var root = fixture();
+        var metadata = (ObjectNode) root.path("request").path("records").get(0).path("metadata");
+        metadata.putArray("kpIds").add("300");
+        metadata.put("primaryKpId", "300");
+        metadata.put("contextType", "EXPERIMENT");
+        metadata.putArray("methods").addObject().put("name", "控制变量法").put("methodCode", "CONTROL_VARIABLES");
+        var chapters = metadata.putArray("chapterRefs");
+        chapters.addObject().put("nodeId", "305").put("role", "PRIMARY");
+        assertDoesNotThrow(() -> validator.validate(root));
+        metadata.put("primaryKpId", "301");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("primaryKpId"));
+        metadata.put("primaryKpId", "300");
+        chapters.addObject().put("nodeId", "305").put("role", "SECONDARY");
+        assertTrue(assertThrows(ServiceException.class, () -> validator.validate(root)).getMessage().contains("重复"));
+    }
+
+    @Test
     void acceptsWenzhouQuestion29WithTwoOrderedPartsAndOnlyOneKnownScore() throws IOException {
         var root = fixture();
         var result = validator.validate(root);

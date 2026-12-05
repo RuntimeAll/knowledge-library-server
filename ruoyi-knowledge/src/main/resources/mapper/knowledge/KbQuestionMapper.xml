@@ -23,6 +23,8 @@
         <result property="itemCount" column="item_count"/>
         <result property="questionType" column="question_type"/>
         <result property="difficulty" column="difficulty"/>
+        <result property="difficultyLevel" column="difficulty_level"/>
+        <result property="difficultySource" column="difficulty_level_source"/>
         <result property="storedDifficultyCoefficient" column="difficulty_coefficient"/>
         <result property="creationKind" column="creation_kind"/>
         <result property="sourceNote" column="source_note"/>
@@ -74,6 +76,10 @@
             <if test="paginationMode != null and paginationMode != ''">AND pagination_mode=#{paginationMode}</if>
             <if test="questionType != null and questionType != ''">AND question_type=#{questionType}</if>
             <if test="difficulty != null and difficulty != ''">AND difficulty=#{difficulty}</if>
+            <if test="difficultyLevels != null">
+                AND kb_question.difficulty_level IN
+                <foreach collection="difficultyLevels" item="difficultyLevel" open="(" close=")" separator=",">#{difficultyLevel}</foreach>
+            </if>
             <if test="creationKind != null and creationKind != ''">AND creation_kind=#{creationKind}</if>
             <if test="hasImage != null">AND has_image=#{hasImage}</if>
             <if test="matchedIds != null">
@@ -97,8 +103,24 @@
               )
             </if>
             <if test="wrongOnly == true or wrongSourceId != null">AND EXISTS(SELECT 1 FROM kb_question_source wqs JOIN kb_occurrence_collection wc ON wc.occurrence_id=wqs.id AND wc.collection_kind='WRONG_QUESTION' WHERE wqs.question_id=kb_question.id <if test="wrongSourceId != null">AND wqs.source_id=#{wrongSourceId}</if>)</if>
-            <if test="outlineId != null">AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id WHERE qk.question_id=kb_question.id AND ko.outline_id=#{outlineId})</if>
-            <if test="outlineNodeId != null">AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id WHERE qk.question_id=kb_question.id AND nk.node_id=#{outlineNodeId})</if>
+            <if test="outlineId != null or outlineNodeId != null">
+                AND CASE
+                    WHEN JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json, '$.metadata.chapterRefs')) = 'ARRAY'
+                    THEN EXISTS(
+                        SELECT 1 FROM JSON_TABLE(COALESCE(kb_question.v2_record_json, JSON_OBJECT()),
+                            '$.metadata.chapterRefs[*]' COLUMNS (node_id BIGINT PATH '$.nodeId')) AS refs
+                        JOIN kb_outline_node n ON n.id=refs.node_id
+                        WHERE 1=1
+                        <if test="outlineId != null">AND n.outline_id=#{outlineId}</if>
+                        <if test="outlineNodeId != null">AND n.id=#{outlineNodeId}</if>
+                    )
+                    ELSE (
+                        1=1
+                        <if test="outlineId != null">AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id WHERE qk.question_id=kb_question.id AND ko.outline_id=#{outlineId})</if>
+                        <if test="outlineNodeId != null">AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id WHERE qk.question_id=kb_question.id AND nk.node_id=#{outlineNodeId})</if>
+                    )
+                END
+            </if>
             <if test="sourceIds != null">
                 <choose>
                     <when test="sourceIds.size() &gt; 0">

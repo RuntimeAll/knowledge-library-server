@@ -143,6 +143,8 @@ public class QuestionV2Validator {
         require(record.has("stem") == record.has("stemHtml") && (update || record.has("stem")), key + " 须同时提供 stem 和 stemHtml");
         body(record, key);
         if (record.has("metadata") || !update) metadata(record.path("metadata"), key, !update);
+        if (update) QuestionV2Extensions.validateCreateOnly(record.path("metadata"), key);
+        else QuestionV2Extensions.validate(record.path("metadata"), kind, key);
         if (record.has("clearFields")) {
             JsonNode clear = record.path("clearFields");
             Set<String> seen = new HashSet<>();
@@ -178,7 +180,8 @@ public class QuestionV2Validator {
 
         JsonNode node = record.path("derivation");
         String path = key + ".derivation";
-        fields(node, path, "operation changeNote preservedNote auxiliaryParentIds");
+        fields(node, path, "operation changeNote preservedNote auxiliaryParentIds variantType");
+        if (node.has("variantType")) QuestionV2Extensions.variantType(node.path("variantType"), path);
         String operation = text(node.path("operation"), 40, path + ".operation");
         require(operation.matches("[A-Z][A-Z0-9_]{0,39}"), path + ".operation 须为字典编码");
         String changeNote = text(node.path("changeNote"), 20_000, path + ".changeNote").strip();
@@ -248,7 +251,7 @@ public class QuestionV2Validator {
     }
 
     private static void metadata(JsonNode node, String key, boolean complete) {
-        fields(node, key + ".metadata", "contentKind subject questionType kpIds title difficulty difficultyCoefficient unitKind methods goalTypes");
+        fields(node, key + ".metadata", "contentKind subject questionType kpIds title difficulty difficultyCoefficient unitKind methods goalTypes difficultyLevel difficultySource primaryKpId chapterRefs contextType");
         require(node.size() > 0, key + ".metadata");
         if (complete || node.has("contentKind")) require(Set.of("EXERCISE", "KNOWLEDGE").contains(node.path("contentKind").asString()), key + ".contentKind");
         if (complete || node.has("subject")) require(node.path("subject").asString().matches("[A-Z][A-Z0-9_]{0,39}"), key + ".subject");
@@ -277,7 +280,8 @@ public class QuestionV2Validator {
             require(node.path("methods").isArray(), key + ".methods");
             Set<JsonNode> seen = new HashSet<>();
             for (JsonNode method : node.path("methods")) {
-                fields(method, key + ".methods", "name role");
+                fields(method, key + ".methods", "name role methodCode");
+                if (method.has("methodCode")) QuestionV2Extensions.code(method.path("methodCode"), key + ".methods.methodCode");
                 text(method.path("name"), 2_000, key + ".methods.name");
                 if (method.has("role")) require(Set.of("MAIN", "AUX").contains(method.path("role").asString()), key + ".methods.role");
                 require(seen.add(method), key + ".methods 重复");

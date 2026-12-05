@@ -52,7 +52,7 @@ public class KbImportServiceImpl implements IKbImportService {
     }
 
     public Schema schema() {
-        return new Schema(KbHtmlCodec.SCHEMA, mapper.selectInstanceId());
+        return new Schema(KbHtmlCodec.SCHEMA, mapper.selectInstanceId(), true);
     }
 
     public KbImportBatch get(Long batchId) {

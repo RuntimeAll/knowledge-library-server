@@ -169,7 +169,9 @@ class QuestionV2WriterTest {
         metadata.put("questionType", "CALCULATION");
         metadata.put("contentKind", "EXERCISE");
         var details = record.putObject("derivation");
-        details.put("operation", "NUMBER");
+        details.put("operation", "NUMBER").put("variantType", "NUMERIC");
+        metadata.put("difficultyLevel", 4).put("difficultySource", "AUTHOR_ESTIMATE");
+        metadata.putArray("methods").addObject().put("name", "加法").put("role", "MAIN").put("methodCode", "ADDITION");
         details.put("changeNote", "改用数字 3、5");
         details.put("preservedNote", "保留加法");
         details.putArray("auxiliaryParentIds").add("41");
@@ -180,7 +182,7 @@ class QuestionV2WriterTest {
         child.setStatus("DRAFT");
         when(questions.deriveImportedQuestion(eq(40L), any(), eq(List.of(41L)), eq("NUMBER"),
                 eq("改用数字 3、5"), eq("保留加法"))).thenReturn(child);
-        when(persistence.writeQuestion(eq(42L), eq(0L), anyString(), anyString(), isNull(), isNull()))
+        when(persistence.writeQuestion(eq(42L), eq(0L), anyString(), anyString(), anyString(), isNull()))
                 .thenReturn(1);
 
         var evidence = QuestionV2Validator.JSON.createObjectNode();
@@ -193,11 +195,20 @@ class QuestionV2WriterTest {
         assertEquals("a".repeat(64), input.getValue().getExpectedParentContentHash());
         assertEquals("保留原母题的单式结构", input.getValue().getShortCalculationReason());
         var serialized = ArgumentCaptor.forClass(String.class);
-        verify(persistence).writeQuestion(eq(42L), eq(0L), serialized.capture(), anyString(), isNull(), isNull());
+        var legacyMethods = ArgumentCaptor.forClass(String.class);
+        verify(persistence).writeQuestion(eq(42L), eq(0L), serialized.capture(), anyString(), legacyMethods.capture(), isNull());
         var stored = QuestionV2Validator.JSON.readTree(serialized.getValue());
         assertEquals("DERIVED", stored.path("creationKind").asString());
         assertEquals(coefficient, stored.at("/metadata/difficultyCoefficient").decimalValue());
-        assertTrue(QuestionV2Validator.DERIVATION_FIELDS.stream().noneMatch(stored::has));
+        assertFalse(stored.has("expectedParentContentHash"));
+        assertFalse(stored.has("expectedParentRowVersion"));
+        assertFalse(stored.has("parentId"));
+        assertEquals("NUMERIC", stored.at("/derivation/variantType").asString());
+        assertEquals("ADDITION", stored.at("/metadata/methods/0/methodCode").asString());
+        assertEquals(4, stored.at("/metadata/difficultyLevel").intValue());
+        var legacy = QuestionV2Validator.JSON.readTree(legacyMethods.getValue());
+        assertEquals("加法", legacy.at("/0/name").asString());
+        assertFalse(legacy.at("/0").has("methodCode"));
         assertEquals("保留原母题的单式结构", stored.path("shortCalculationReason").asString());
 
         var identity = ArgumentCaptor.forClass(KbImportIdentity.class);
@@ -212,6 +223,6 @@ class QuestionV2WriterTest {
         record.put("shortCalculationReason", "另一个原因");
         assertEquals(409, assertThrows(ServiceException.class,
                 () -> writer.write(batch, 3, record, evidence, Map.of())).getCode());
-        verify(persistence, times(1)).writeQuestion(anyLong(), anyLong(), anyString(), anyString(), isNull(), isNull());
+        verify(persistence, times(1)).writeQuestion(anyLong(), anyLong(), anyString(), anyString(), anyString(), isNull());
     }
 }
