@@ -38,7 +38,7 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
     private static final Map<String, String> TAGS = Map.of(
             "asset", "01 文件资产", "source", "02 来源资料", "question", "03 题目与知识内容",
             "product", "04 成品归档", "reference", "05 分类与参数支撑",
-            "review", "06 题目审核", "rendering", "07 模板生成", "pipeline", "08 制作任务");
+            "review", "06 题目审核", "rendering", "07 模板生成", "pipeline", "08 制作任务", "experience", "10 经验模板");
     private final CoreApiContracts contracts;
     private final boolean published;
     private final CoreApiSchemas schemas = new CoreApiSchemas();

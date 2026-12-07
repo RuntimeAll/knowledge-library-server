@@ -172,7 +172,24 @@ class CoreApiExportTest {
                 "GET /public/publications/material-links/{id}/{operationId}/{token}/materials",
                 "GET /public/publications/material-links/{id}/{operationId}/{token}/assets/{assetId}");
         assertTrue(exported.containsAll(expedited));
-        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size(), exported.size());
+        var catalogueFollowups = Set.of("GET /knowledge/experiences/{id}/archived-sample", "PUT /knowledge/outline/coverage",
+                "GET /knowledge/product-library/{id}/versions/{versionId}/cover");
+        assertTrue(exported.containsAll(catalogueFollowups));
+        var personalRoutes = Set.of(
+                "DELETE /knowledge/personal-question/favorites/{publicId}",
+                "DELETE /knowledge/personal-question/{copyId}",
+                "GET /knowledge/personal-question/by-ids",
+                "GET /knowledge/personal-question/favorites",
+                "GET /knowledge/personal-question/favorites/status",
+                "GET /knowledge/personal-question/list",
+                "GET /knowledge/personal-question/{copyId}",
+                "GET /knowledge/personal-question/{copyId}/assets/{assetId}",
+                "POST /knowledge/personal-question/copy/{publicId}",
+                "PUT /knowledge/personal-question/favorites/{publicId}",
+                "PUT /knowledge/personal-question/{copyId}");
+        assertTrue(exported.containsAll(personalRoutes));
+        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size()
+                        + catalogueFollowups.size() + personalRoutes.size(), exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());

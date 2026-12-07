@@ -1,0 +1,47 @@
+package com.ruoyi.knowledge.mapper;
+
+import com.ruoyi.knowledge.domain.KbQuestion;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.AssetRef;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Content;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.CopyRow;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.FavoriteRow;
+import java.util.List;
+import org.apache.ibatis.annotations.Param;
+
+public interface PersonalQuestionMapper {
+    List<CopyRow> copies(@Param("owner") long owner, @Param("q") String keyword,
+            @Param("subject") String subject, @Param("type") String questionType);
+
+    List<CopyRow> copiesByIds(@Param("owner") long owner, @Param("ids") List<Long> ids);
+
+    CopyRow copy(@Param("owner") long owner, @Param("id") long id);
+
+    CopyRow lockCopy(@Param("owner") long owner, @Param("id") long id);
+
+    CopyRow copyBySource(@Param("owner") long owner, @Param("source") long sourceQuestionId);
+
+    CopyRow lockCopyBySource(@Param("owner") long owner, @Param("source") long sourceQuestionId);
+
+    void insertCopy(@Param("owner") long owner, @Param("source") KbQuestion source);
+
+    int updateCopy(@Param("owner") long owner, @Param("id") long id, @Param("version") long rowVersion,
+            @Param("content") Content content);
+
+    int deleteCopy(@Param("owner") long owner, @Param("id") long id, @Param("version") long rowVersion);
+
+    List<AssetRef> copyAssets(@Param("owner") long owner, @Param("ids") List<Long> ids);
+
+    boolean hasCopyAsset(@Param("owner") long owner, @Param("id") long id, @Param("asset") long assetId);
+
+    void insertCopyAssets(@Param("id") long id, @Param("assets") List<Long> assetIds);
+
+    List<FavoriteRow> favorites(@Param("owner") long owner, @Param("q") String keyword,
+            @Param("subject") String subject, @Param("type") String questionType,
+            @Param("approvalJson") String approvalJson);
+
+    List<Long> favoriteStatus(@Param("owner") long owner, @Param("ids") List<Long> ids);
+
+    void insertFavorite(@Param("owner") long owner, @Param("source") long sourceQuestionId);
+
+    void deleteFavorite(@Param("owner") long owner, @Param("source") long sourceQuestionId);
+}

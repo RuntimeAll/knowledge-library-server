@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.mapper.PersonalQuestionMapper">
+    <sql id="copyColumns">id, source_question_id, row_version, title, subject, question_type, stem_html,
+        answer_html, analysis_html, create_time, update_time</sql>
+    <select id="copies" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
+        SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy WHERE owner_id=#{owner}
+        <if test="q != null">
+          AND (title LIKE CONCAT('%', #{q}, '%') ESCAPE '!' OR stem_text LIKE CONCAT('%', #{q}, '%') ESCAPE '!')
+        </if>
+        <if test="subject != null">AND subject=#{subject}</if>
+        <if test="type != null">AND question_type=#{type}</if>
+        ORDER BY update_time DESC, id DESC
+    </select>
+    <select id="copiesByIds" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
+        SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy WHERE owner_id=#{owner} AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="copy" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
+        SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy WHERE owner_id=#{owner} AND id=#{id}
+    </select>
+    <select id="lockCopy" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
+        SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy WHERE owner_id=#{owner} AND id=#{id} FOR UPDATE
+    </select>
+    <select id="copyBySource" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
+        SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy
+        WHERE owner_id=#{owner} AND source_question_id=#{source}
+    </select>
+    <select id="lockCopyBySource" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
+        SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy
+        WHERE owner_id=#{owner} AND source_question_id=#{source} FOR UPDATE
+    </select>
+    <insert id="insertCopy">
+        INSERT INTO kb_personal_question_copy(owner_id, source_question_id, source_row_version, title,
+          subject, question_type, stem_html, stem_text, answer_html, analysis_html)
+        VALUES (#{owner}, #{source.id}, #{source.rowVersion}, #{source.title},
+          #{source.subject}, #{source.questionType}, #{source.stemHtml}, COALESCE(#{source.stemText}, ''),
+          #{source.answerHtml}, #{source.analysisHtml})
+    </insert>
+    <update id="updateCopy">
+        UPDATE kb_personal_question_copy
+        SET title=#{content.title}, stem_html=#{content.stemHtml}, stem_text=#{content.stemText},
+          answer_html=#{content.answerHtml}, analysis_html=#{content.analysisHtml},
+          update_time=CURRENT_TIMESTAMP(3), row_version=row_version+1
+        WHERE id=#{id} AND owner_id=#{owner} AND row_version=#{version}
+    </update>
+    <delete id="deleteCopy">
+        DELETE FROM kb_personal_question_copy
+        WHERE id=#{id} AND owner_id=#{owner} AND row_version=#{version}
+    </delete>
+    <select id="copyAssets" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$AssetRef">
+        SELECT a.copy_id, a.asset_id FROM kb_personal_question_copy_asset a
+        JOIN kb_personal_question_copy c ON c.id=a.copy_id
+        WHERE c.owner_id=#{owner} AND a.copy_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY a.copy_id, a.asset_id
+    </select>
+    <select id="hasCopyAsset" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM kb_personal_question_copy_asset a
+          JOIN kb_personal_question_copy c ON c.id=a.copy_id
+          WHERE c.owner_id=#{owner} AND a.copy_id=#{id} AND a.asset_id=#{asset})
+    </select>
+    <insert id="insertCopyAssets">
+        INSERT INTO kb_personal_question_copy_asset(copy_id, asset_id) VALUES
+        <foreach collection="assets" item="asset" separator=",">(#{id}, #{asset})</foreach>
+    </insert>
+    <select id="favorites" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$FavoriteRow">
+        SELECT f.source_question_id, f.create_time FROM kb_personal_question_favorite f
+        <if test="q != null or subject != null or type != null">
+          JOIN kb_question ON kb_question.id=f.source_question_id
+        </if>
+        WHERE f.owner_id=#{owner}
+        <if test="q != null or subject != null or type != null">
+          AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/>
+        </if>
+        <if test="q != null">
+          AND (kb_question.title LIKE CONCAT('%', #{q}, '%') ESCAPE '!'
+            OR kb_question.stem_text LIKE CONCAT('%', #{q}, '%') ESCAPE '!')
+        </if>
+        <if test="subject != null">AND kb_question.subject=#{subject}</if>
+        <if test="type != null">AND kb_question.question_type=#{type}</if>
+        ORDER BY f.create_time DESC, f.source_question_id DESC
+    </select>
+    <select id="favoriteStatus" resultType="long">
+        SELECT source_question_id FROM kb_personal_question_favorite WHERE owner_id=#{owner} AND source_question_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY source_question_id
+    </select>
+    <insert id="insertFavorite">
+        INSERT INTO kb_personal_question_favorite(owner_id,source_question_id) VALUES(#{owner},#{source})
+        ON DUPLICATE KEY UPDATE source_question_id=VALUES(source_question_id)
+    </insert>
+    <delete id="deleteFavorite">
+        DELETE FROM kb_personal_question_favorite WHERE owner_id=#{owner} AND source_question_id=#{source}
+    </delete>
+</mapper>

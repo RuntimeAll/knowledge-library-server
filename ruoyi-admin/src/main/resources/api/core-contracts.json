@@ -45984,6 +45984,926 @@
         "coverageStatus": "UNASSESSED、PARTIAL 或 COMPLETE，必填。",
         "coverageNote": "最长1000字符，省略保留已有说明，标为部分或完整时须填写。"
       }
+    },
+    "personalQuestion.list": {
+      "group": "question",
+      "action": "READ",
+      "summary": "分页查询本人副本",
+      "responsibility": "按标题、题干、学科和题型筛选当前账号的副本，按更新时间和 ID 倒序。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "服务端分页，超出末页保留总数。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "每次查询只读。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        }
+      ],
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 20,
+        "q": "行程",
+        "subject": "MATH"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "查询成功",
+        "rows": [
+          {
+            "id": "31",
+            "sourceQuestionId": "71079",
+            "rowVersion": "0",
+            "title": "行程问题（个人副本）",
+            "subject": "MATH",
+            "questionType": "APPLICATION",
+            "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+            "answerHtml": null,
+            "analysisHtml": null,
+            "assetIds": [],
+            "createTime": "2026-12-05T12:00:00",
+            "updateTime": "2026-12-05T12:00:00"
+          }
+        ],
+        "total": 1
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "请求参数无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "pageNum": "服务端页码，默认 1。",
+        "pageSize": "每页 1 到 100 条，默认 20 条。",
+        "q": "按标题或正文过滤，最多 100 字符。",
+        "subject": "学科代码。",
+        "questionType": "题型代码。",
+        "rows[].id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "rows[].sourceQuestionId": "创建副本或收藏时引用的公共题 ID。",
+        "rows[].rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "rows[].title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "rows[].subject": "学科代码。",
+        "rows[].questionType": "题型代码。",
+        "rows[].stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "rows[].answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "rows[].analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "rows[].assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "rows[].createTime": "创建时间。",
+        "rows[].updateTime": "最近更新时间。",
+        "rows": "本页记录。",
+        "total": "所有符合条件的本账号记录总数。"
+      }
+    },
+    "personalQuestion.byIds": {
+      "group": "question",
+      "action": "READ",
+      "summary": "按实际需要读回本人副本",
+      "responsibility": "用于组卷还原，由本人 ID 限定返回结果。不存在和非本人记录均不进入结果。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "每次查询只读。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        }
+      ],
+      "requestExample": {
+        "ids": "31"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": [
+          {
+            "id": "31",
+            "sourceQuestionId": "71079",
+            "rowVersion": "0",
+            "title": "行程问题（个人副本）",
+            "subject": "MATH",
+            "questionType": "APPLICATION",
+            "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+            "answerHtml": null,
+            "analysisHtml": null,
+            "assetIds": [],
+            "createTime": "2026-12-05T12:00:00",
+            "updateTime": "2026-12-05T12:00:00"
+          }
+        ]
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "请求参数无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "ids": "逗号分隔的副本 ID，最多 100 个。",
+        "data[].id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "data[].sourceQuestionId": "创建副本或收藏时引用的公共题 ID。",
+        "data[].rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "data[].title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "data[].subject": "学科代码。",
+        "data[].questionType": "题型代码。",
+        "data[].stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "data[].answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "data[].analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data[].assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "data[].createTime": "创建时间。",
+        "data[].updateTime": "最近更新时间。",
+        "data": "本次查询或写入读回结果。"
+      }
+    },
+    "personalQuestion.get": {
+      "group": "question",
+      "action": "READ",
+      "summary": "读取本人副本",
+      "responsibility": "读取本人副本题干、答案和解析，来源更新后副本内容保持独立。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "每次查询只读。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        }
+      ],
+      "requestExample": {
+        "copyId": "31"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "31",
+          "sourceQuestionId": "71079",
+          "rowVersion": "0",
+          "title": "行程问题（个人副本）",
+          "subject": "MATH",
+          "questionType": "APPLICATION",
+          "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+          "answerHtml": null,
+          "analysisHtml": null,
+          "assetIds": [],
+          "createTime": "2026-12-05T12:00:00",
+          "updateTime": "2026-12-05T12:00:00"
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "copyId": "当前登录账号的副本 ID。",
+        "data.id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "data.sourceQuestionId": "创建副本或收藏时引用的公共题 ID。",
+        "data.rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "data.title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "data.subject": "学科代码。",
+        "data.questionType": "题型代码。",
+        "data.stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "data.answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "data.analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最近更新时间。",
+        "data": "本次查询或写入读回结果。"
+      }
+    },
+    "personalQuestion.copy": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "从公共题创建本人副本",
+      "responsibility": "按当前公共题版本复制内容和有效题图，同一账号反复创建返回原副本。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "副本按本人和源题复用，收藏引用可重复建立或移除。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        }
+      ],
+      "requestExample": {
+        "publicId": "71079"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "31",
+          "sourceQuestionId": "71079",
+          "rowVersion": "0",
+          "title": "行程问题（个人副本）",
+          "subject": "MATH",
+          "questionType": "APPLICATION",
+          "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+          "answerHtml": null,
+          "analysisHtml": null,
+          "assetIds": [],
+          "createTime": "2026-12-05T12:00:00",
+          "updateTime": "2026-12-05T12:00:00"
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "publicId": "公共题稳定 ID。",
+        "data.id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "data.sourceQuestionId": "创建副本或收藏时引用的公共题 ID。",
+        "data.rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "data.title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "data.subject": "学科代码。",
+        "data.questionType": "题型代码。",
+        "data.stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "data.answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "data.analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最近更新时间。",
+        "data": "本次查询或写入读回结果。"
+      }
+    },
+    "personalQuestion.update": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "编辑本人副本",
+      "responsibility": "校验本人归属与当前版本，更新后返回新的个人对象。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "写入使用当前行版本，响应未知时先读回。",
+        "concurrency": "按本人记录和当前行版本原子修改。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "客户端版本落后于服务端",
+          "message": "副本已变化，请刷新后重试",
+          "retryable": false,
+          "recovery": "读回本人的最新版本后重新操作。"
+        }
+      ],
+      "requestExample": {
+        "rowVersion": "0",
+        "title": "行程问题（个人副本）",
+        "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+        "answerHtml": null,
+        "analysisHtml": null
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "31",
+          "sourceQuestionId": "71079",
+          "rowVersion": "1",
+          "title": "行程问题（个人副本）",
+          "subject": "MATH",
+          "questionType": "APPLICATION",
+          "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+          "answerHtml": null,
+          "analysisHtml": null,
+          "assetIds": [],
+          "createTime": "2026-12-05T12:00:00",
+          "updateTime": "2026-12-05T12:00:00"
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "副本已变化，请刷新后重试"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "copyId": "当前登录账号的副本 ID。",
+        "rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "data.sourceQuestionId": "创建副本或收藏时引用的公共题 ID。",
+        "data.rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "data.title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "data.subject": "学科代码。",
+        "data.questionType": "题型代码。",
+        "data.stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "data.answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "data.analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最近更新时间。",
+        "data": "本次查询或写入读回结果。"
+      }
+    },
+    "personalQuestion.delete": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "删除本人副本",
+      "responsibility": "校验本人归属与当前版本，同步释放副本的题图引用。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "写入使用当前行版本，响应未知时先读回。",
+        "concurrency": "按本人记录和当前行版本原子修改。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "客户端版本落后于服务端",
+          "message": "副本已变化，请刷新后重试",
+          "retryable": false,
+          "recovery": "读回本人的最新版本后重新操作。"
+        }
+      ],
+      "requestExample": {
+        "copyId": "31",
+        "rowVersion": "0"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功"
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "副本已变化，请刷新后重试"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "copyId": "当前登录账号的副本 ID。",
+        "rowVersion": "并发版本字符串，更新或删除须传当前版本。"
+      }
+    },
+    "personalQuestion.asset": {
+      "group": "question",
+      "action": "EXPORT",
+      "summary": "下载本人副本的题图",
+      "responsibility": "先校验副本归属和创建时的题图引用，再沿用现有存储和下载权限。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query') and @ss.hasPermi('knowledge:asset:download')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "每次查询只读。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        }
+      ],
+      "requestExample": {
+        "copyId": "31",
+        "assetId": "65"
+      },
+      "successExample": "二进制原字节",
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "copyId": "当前登录账号的副本 ID。",
+        "assetId": "副本创建时引用的实际题图 ID。"
+      }
+    },
+    "personalQuestion.favorites": {
+      "group": "question",
+      "action": "READ",
+      "summary": "分页查询本人收藏",
+      "responsibility": "读取公共原题当前可用版本。无筛选时保留失效收藏 ID 供取消，筛选只匹配当前可读题。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "服务端分页，超出末页保留总数。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "每次查询只读。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        }
+      ],
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 20,
+        "q": "行程",
+        "subject": "MATH"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "查询成功",
+        "rows": [
+          {
+            "sourceQuestionId": "71079",
+            "title": "行程问题（个人副本）",
+            "subject": "MATH",
+            "questionType": "APPLICATION",
+            "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+            "createTime": "2026-12-05T12:00:00",
+            "id": "71079",
+            "available": true
+          }
+        ],
+        "total": 1
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "请求参数无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "pageNum": "服务端页码，默认 1。",
+        "pageSize": "每页 1 到 100 条，默认 20 条。",
+        "q": "按标题或正文过滤，最多 100 字符。",
+        "subject": "学科代码。",
+        "questionType": "题型代码。",
+        "rows[].sourceQuestionId": "创建副本或收藏时引用的公共题 ID。",
+        "rows[].title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "rows[].subject": "学科代码。",
+        "rows[].questionType": "题型代码。",
+        "rows[].stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "rows[].createTime": "创建时间。",
+        "rows[].id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "rows[].available": "来源当前满足正常可用题资格时为 true。",
+        "rows": "本页记录。",
+        "total": "所有符合条件的本账号记录总数。"
+      }
+    },
+    "personalQuestion.favoriteStatus": {
+      "group": "question",
+      "action": "READ",
+      "summary": "读取本人收藏状态",
+      "responsibility": "按所传公共题 ID 查询本人的收藏引用。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "每次查询只读。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        }
+      ],
+      "requestExample": {
+        "ids": "71079"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": [
+          "71079"
+        ]
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "请求参数无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "ids": "逗号分隔的公共题 ID，最多 100 个。",
+        "data": "当前账号已收藏的公共题 ID 数组。"
+      }
+    },
+    "personalQuestion.favorite": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "收藏公共题",
+      "responsibility": "当前可用的公共题可建立收藏引用，重复收藏保持一条引用。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "副本按本人和源题复用，收藏引用可重复建立或移除。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        }
+      ],
+      "requestExample": {
+        "publicId": "71079"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功"
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "publicId": "公共题稳定 ID。"
+      }
+    },
+    "personalQuestion.unfavorite": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "取消本人收藏",
+      "responsibility": "取消当前账号与公共题的收藏引用，停用或删除的源题仍可从收藏夹移除。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "参数和正文大小遵循当前内部契约。",
+        "idempotency": "副本按本人和源题复用，收藏引用可重复建立或移除。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        }
+      ],
+      "requestExample": {
+        "publicId": "71079"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功"
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "没有权限，请联系管理员授权"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "publicId": "公共题稳定 ID。"
+      }
     }
   }
 }

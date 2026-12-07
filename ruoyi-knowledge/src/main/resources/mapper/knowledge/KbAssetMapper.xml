@@ -55,5 +55,6 @@
       + (SELECT COUNT(*) FROM kb_publication WHERE share_asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_client_input_asset WHERE asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_client_result_file WHERE asset_id=#{assetId})
+      + (SELECT COUNT(*) FROM kb_personal_question_copy_asset WHERE asset_id=#{assetId})
   </select>
 </mapper>

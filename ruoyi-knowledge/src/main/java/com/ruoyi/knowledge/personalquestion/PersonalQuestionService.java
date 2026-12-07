@@ -1,0 +1,338 @@
+package com.ruoyi.knowledge.personalquestion;
+
+import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
+import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.knowledge.domain.KbQuestion;
+import com.ruoyi.knowledge.dto.KbQuestionQuery;
+import com.ruoyi.knowledge.html.KbHtmlCodec;
+import com.ruoyi.knowledge.mapper.PersonalQuestionMapper;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.AssetRef;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Content;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Copy;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.CopyRow;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Edit;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Favorite;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.FavoriteRow;
+import com.ruoyi.knowledge.review.KbQualityRead;
+import com.ruoyi.knowledge.review.KbReviewService;
+import com.ruoyi.knowledge.service.IKbQuestionService;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PersonalQuestionService {
+    private static final int MAX_PAGE_SIZE = 100;
+    private final PersonalQuestionMapper mapper;
+    private final IKbQuestionService questions;
+    private final KbReviewService reviews;
+    private final KbHtmlCodec html;
+
+    public PersonalQuestionService(PersonalQuestionMapper mapper, IKbQuestionService questions, KbReviewService reviews,
+            KbHtmlCodec html) {
+        this.mapper = mapper;
+        this.questions = questions;
+        this.reviews = reviews;
+        this.html = html;
+    }
+
+    @Transactional(readOnly = true)
+    public PersonalQuestionModels.Page<Copy> list(int pageNum, int pageSize, String q, String subject, String questionType) {
+        long owner = currentOwner();
+        String keyword = searchTerm(q);
+        var page = readPage(pageNum, pageSize, () -> mapper.copies(owner, keyword, optionalCode(subject), optionalCode(questionType)));
+        return new PersonalQuestionModels.Page<>(copies(owner, page.rows()), page.total());
+    }
+
+    @Transactional(readOnly = true)
+    public Copy get(long id) {
+        long owner = currentOwner();
+        return copy(owner, requireCopy(mapper.copy(owner, positive(id))));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Copy> byIds(String ids) {
+        long owner = currentOwner();
+        List<Long> order = parseIds(ids);
+        Map<String, Copy> found = copies(owner, mapper.copiesByIds(owner, order)).stream()
+                .collect(Collectors.toMap(Copy::id, Function.identity()));
+        return order.stream().map(id -> found.get(Long.toString(id))).filter(Objects::nonNull).toList();
+    }
+
+    @KbQualityRead
+    @Transactional
+    public Copy createCopy(long sourceId) {
+        long owner = currentOwner();
+        positive(sourceId);
+        CopyRow existing = mapper.copyBySource(owner, sourceId);
+        if (existing != null) {
+            return copy(owner, existing);
+        }
+        requirePublic(sourceId);
+        KbQuestion source = questions.get(sourceId);
+        try {
+            mapper.insertCopy(owner, source);
+        } catch (DuplicateKeyException concurrentCopy) {
+            return copy(owner, requireCopy(mapper.lockCopyBySource(owner, sourceId)));
+        }
+        CopyRow saved = requireCopy(mapper.lockCopyBySource(owner, sourceId));
+        List<Long> assetIds = source.getAssetIds();
+        if (assetIds != null && !assetIds.isEmpty()) {
+            mapper.insertCopyAssets(saved.id(), assetIds.stream().distinct().toList());
+        }
+        return copy(owner, saved);
+    }
+
+    @Transactional
+    public Copy updateCopy(long id, Edit edit) {
+        long owner = currentOwner();
+        CopyRow current = requireCopy(mapper.lockCopy(owner, positive(id)));
+        requireVersion(current, version(edit.rowVersion()));
+        String title = edit.title().strip();
+        if (title.isEmpty()) {
+            throw new ServiceException("题目名称不能为空", 400);
+        }
+        Set<String> assetIds = Set.copyOf(copy(owner, current).assetIds());
+        String stem = part(edit.stemHtml(), current.stemHtml(), "stem", assetIds);
+        if (stem == null) {
+            throw new ServiceException("副本题干不能为空", 400);
+        }
+        String answer = part(edit.answerHtml(), current.answerHtml(), "answer", assetIds);
+        String analysis = part(edit.analysisHtml(), current.analysisHtml(), "analysis", assetIds);
+        Element stemBody = Jsoup.parseBodyFragment(stem).body();
+        if (stemBody.text().isBlank() && stemBody.selectFirst("img,svg,[data-latex]") == null) {
+            throw new ServiceException("副本题干不能为空", 400);
+        }
+        if (mapper.updateCopy(owner, id, current.rowVersion(),
+                new Content(title, stem, stemBody.text(), answer, analysis)) != 1) {
+            throw conflict();
+        }
+        return copy(owner, requireCopy(mapper.copy(owner, id)));
+    }
+
+    @Transactional
+    public void deleteCopy(long id, String rowVersion) {
+        long owner = currentOwner();
+        CopyRow current = requireCopy(mapper.lockCopy(owner, positive(id)));
+        requireVersion(current, version(rowVersion));
+        if (mapper.deleteCopy(owner, id, current.rowVersion()) != 1) {
+            throw conflict();
+        }
+    }
+
+    @KbQualityRead
+    @Transactional(readOnly = true)
+    public PersonalQuestionModels.Page<Favorite> favorites(int pageNum, int pageSize, String q, String subject, String questionType) {
+        long owner = currentOwner();
+        String keyword = searchTerm(q);
+        String subjectCode = optionalCode(subject);
+        String typeCode = optionalCode(questionType);
+        String approvalJson = keyword == null && subjectCode == null && typeCode == null
+                ? null : reviews.approvalJson();
+        var page = readPage(pageNum, pageSize,
+                () -> mapper.favorites(owner, keyword, subjectCode, typeCode, approvalJson));
+        List<FavoriteRow> records = page.rows();
+        Map<Long, KbQuestion> readable = publicQuestions(records.stream().map(FavoriteRow::sourceQuestionId).toList())
+                .stream().collect(Collectors.toMap(KbQuestion::getId, Function.identity()));
+        List<Favorite> rows = records.stream()
+                .map(row -> favorite(row, readable.get(row.sourceQuestionId()))).toList();
+        return new PersonalQuestionModels.Page<>(rows, page.total());
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> favoriteStatus(String ids) {
+        return mapper.favoriteStatus(currentOwner(), parseIds(ids)).stream().map(String::valueOf).toList();
+    }
+
+    @KbQualityRead
+    @Transactional
+    public void favorite(long sourceId) {
+        long owner = currentOwner();
+        positive(sourceId);
+        if (!mapper.favoriteStatus(owner, List.of(sourceId)).isEmpty()) {
+            return;
+        }
+        requirePublic(sourceId);
+        mapper.insertFavorite(owner, sourceId);
+    }
+
+    @Transactional
+    public void unfavorite(long sourceId) {
+        mapper.deleteFavorite(currentOwner(), positive(sourceId));
+    }
+
+    @Transactional(readOnly = true)
+    public void requireCopyAsset(long id, long assetId) {
+        if (!mapper.hasCopyAsset(currentOwner(), positive(id), positive(assetId))) {
+            throw new ServiceException("副本附件不存在", 404);
+        }
+    }
+
+    private String part(String value, String current, String kind, Set<String> assetIds) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        if (value.equals(current)) {
+            return current;
+        }
+        Element field = new Element("div").attr("data-part", kind).html(value);
+        for (Element image : field.select("img")) {
+            String assetId = image.attr("data-asset-id");
+            String src = image.attr("src");
+            if (assetId.isEmpty() && src.startsWith("kb-asset:")) {
+                assetId = src.substring("kb-asset:".length());
+            }
+            if (!assetIds.contains(assetId) || (!src.isEmpty() && !src.equals("kb-asset:" + assetId))) {
+                throw new ServiceException("副本只可使用创建时的题图", 400);
+            }
+            image.attr("src", "kb-asset:" + assetId).attr("data-asset-id", assetId);
+        }
+        for (Element math : field.select("[data-tex]:not([data-latex])")) {
+            if ("span".equals(math.tagName())) {
+                math.attr("data-latex", math.attr("data-tex"));
+            }
+        }
+        return html.sanitize(field);
+    }
+
+    private List<KbQuestion> publicQuestions(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        KbQuestionQuery query = new KbQuestionQuery();
+        query.setPurpose("NORMAL");
+        query.setPageNum(null);
+        query.setPageSize(null);
+        query.setIds(ids);
+        return questions.list(query);
+    }
+
+    private void requirePublic(long id) {
+        if (publicQuestions(List.of(id)).isEmpty()) {
+            throw new ServiceException("公共题不存在或当前不可用", 404);
+        }
+    }
+
+    private Favorite favorite(FavoriteRow row, KbQuestion question) {
+        String id = Long.toString(row.sourceQuestionId());
+        return question == null
+                ? new Favorite(id, id, false, null, null, null, null, row.createTime())
+                : new Favorite(id, id, true, question.getTitle(), question.getSubject(),
+                        question.getQuestionType(), question.getStemHtml(), row.createTime());
+    }
+
+    private Copy copy(long owner, CopyRow row) {
+        return copies(owner, List.of(row)).get(0);
+    }
+
+    private List<Copy> copies(long owner, List<CopyRow> rows) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<String>> assets = mapper.copyAssets(owner, rows.stream().map(CopyRow::id).toList())
+                .stream().collect(Collectors.groupingBy(AssetRef::copyId,
+                        Collectors.mapping(a -> Long.toString(a.assetId()), Collectors.toList())));
+        return rows.stream().map(row -> new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()),
+                Long.toString(row.rowVersion()), row.title(), row.subject(), row.questionType(), row.stemHtml(),
+                row.answerHtml(), row.analysisHtml(), assets.getOrDefault(row.id(), List.of()),
+                row.createTime(), row.updateTime())).toList();
+    }
+
+    private static <T> PersonalQuestionModels.Page<T> readPage(int number, int size, Supplier<List<T>> load) {
+        if (number < 1 || size < 1 || size > MAX_PAGE_SIZE) {
+            throw new ServiceException("页码从1开始，每页1至100条", 400);
+        }
+        Page<T> page = PageHelper.startPage(number, size);
+        page.setReasonable(false);
+        try {
+            List<T> rows = load.get();
+            return new PersonalQuestionModels.Page<>(rows, page.getTotal());
+        } finally {
+            PageHelper.clearPage();
+        }
+    }
+
+    private static List<Long> parseIds(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new ServiceException("至少传入一个有效ID", 400);
+        }
+        String[] values = raw.split(",", 101);
+        if (values.length > 100) {
+            throw new ServiceException("一次最多传100个ID", 400);
+        }
+        return Arrays.stream(values).map(value -> positive(version(value))).distinct().toList();
+    }
+
+    private static String searchTerm(String q) {
+        if (q == null || q.isBlank()) {
+            return null;
+        }
+        String value = q.strip();
+        if (value.length() > 100) {
+            throw new ServiceException("关键词最多100个字符", 400);
+        }
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
+    private static String optionalCode(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String code = value.strip();
+        if (!code.matches("[A-Za-z][A-Za-z0-9_]{0,39}")) {
+            throw new ServiceException("筛选选项无效", 400);
+        }
+        return code;
+    }
+
+    private static long version(String value) {
+        try {
+            if (value == null || !value.matches("0|[1-9][0-9]{0,18}")) {
+                throw new NumberFormatException();
+            }
+            return Long.parseLong(value);
+        } catch (NumberFormatException invalid) {
+            throw new ServiceException("ID或版本无效", 400);
+        }
+    }
+
+    private static long positive(long id) {
+        if (id <= 0) {
+            throw new ServiceException("ID无效", 400);
+        }
+        return id;
+    }
+
+    private static CopyRow requireCopy(CopyRow row) {
+        if (row == null) {
+            throw new ServiceException("个人题目不存在", 404);
+        }
+        return row;
+    }
+
+    private static void requireVersion(CopyRow current, long expected) {
+        if (current.rowVersion() != expected) {
+            throw conflict();
+        }
+    }
+
+    private static ServiceException conflict() {
+        return new ServiceException("副本已变化，请刷新后重试", 409);
+    }
+
+    private static long currentOwner() {
+        return SecurityUtils.getUserId();
+    }
+}

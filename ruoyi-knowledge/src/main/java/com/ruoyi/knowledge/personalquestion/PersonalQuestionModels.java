@@ -1,0 +1,53 @@
+package com.ruoyi.knowledge.personalquestion;
+
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.LocalDateTime;
+import java.util.List;
+
+public final class PersonalQuestionModels {
+
+    private PersonalQuestionModels() {
+    }
+
+    public record Edit(
+            @NotNull @Pattern(regexp = "(0|[1-9][0-9]{0,18})") String rowVersion,
+            @NotNull @Size(max = 300) String title,
+            @NotNull @Size(max = 65536) String stemHtml,
+            @Size(max = 65536) String answerHtml,
+            @Size(max = 65536) String analysisHtml) {
+    }
+
+    public record Page<T>(List<T> rows, long total, int code, String msg) {
+        public Page(List<T> rows, long total) {
+            this(rows, total, 200, "查询成功");
+        }
+    }
+
+    public record Copy(
+            String id, String sourceQuestionId, String rowVersion, String title,
+            String subject, String questionType, String stemHtml, String answerHtml,
+            String analysisHtml, List<String> assetIds, LocalDateTime createTime, LocalDateTime updateTime) {
+    }
+
+    public record Favorite(
+            String id, String sourceQuestionId, boolean available, String title,
+            String subject, String questionType, String stemHtml, LocalDateTime createTime) {
+    }
+
+    public record CopyRow(
+            long id, long sourceQuestionId, long rowVersion, String title, String subject,
+            String questionType, String stemHtml, String answerHtml, String analysisHtml,
+            LocalDateTime createTime, LocalDateTime updateTime) {
+    }
+
+    public record FavoriteRow(long sourceQuestionId, LocalDateTime createTime) {
+    }
+
+    public record AssetRef(long copyId, long assetId) {
+    }
+
+    public record Content(String title, String stemHtml, String stemText, String answerHtml, String analysisHtml) {
+    }
+}

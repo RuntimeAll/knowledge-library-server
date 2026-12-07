@@ -373,6 +373,8 @@ public final class CoreApiSchemas {
             nullable = List.of("textbookVersion", "grade", "term");
         } else if (bean == com.ruoyi.knowledge.clientpreference.WorkspacePreferenceModels.Config.class) {
             nullable = List.of("configSchemaVersion", "materialTemplateSelection", "answerMode");
+        } else if (bean == com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Edit.class) {
+            nullable = List.of("answerHtml", "analysisHtml");
         }
         nullable.forEach(field -> nullableProperty(model, field));
     }
