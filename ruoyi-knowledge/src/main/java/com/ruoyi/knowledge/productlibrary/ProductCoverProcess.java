@@ -25,6 +25,7 @@ class ProductCoverProcess {
     static final String DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     private static final Logger LOG = LoggerFactory.getLogger(ProductCoverProcess.class);
     private static final long MAX_SOURCE_BYTES = 128L * 1024 * 1024;
+    private static final long MAX_DOCX_BYTES = 16L * 1024 * 1024;
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final Pattern SHA256 = Pattern.compile("[A-Fa-f0-9]{64}");
     private final IKbAssetService assets;
@@ -50,7 +51,11 @@ class ProductCoverProcess {
                 || source.sha256() == null || !SHA256.matcher(source.sha256()).matches()) {
             return false;
         }
-        return switch (ProductCoverRasterizer.mimeType(source.contentType())) {
+        String type = ProductCoverRasterizer.mimeType(source.contentType());
+        if (DOCX.equals(type) && source.size() > MAX_DOCX_BYTES) {
+            return false;
+        }
+        return switch (type) {
             case DOCX, "text/html", "application/xhtml+xml", "application/zip", "application/x-zip-compressed" ->
                     python != null && Files.isRegularFile(python) && Files.isExecutable(python)
                     && script != null && Files.isRegularFile(script) && Files.isReadable(script)

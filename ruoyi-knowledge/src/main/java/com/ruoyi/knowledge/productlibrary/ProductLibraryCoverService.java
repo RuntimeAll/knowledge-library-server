@@ -41,12 +41,13 @@ public class ProductLibraryCoverService {
         String type = ProductCoverRasterizer.mimeType(source.contentType());
         boolean needsDerivedFile = "application/zip".equals(type) || "application/x-zip-compressed".equals(type)
                 || ProductCoverProcess.DOCX.equals(type);
-        if (needsDerivedFile || "text/html".equals(type) || "application/xhtml+xml".equals(type)) {
+        boolean pdf = "application/pdf".equals(type) && ProductCoverRasterizer.supports(type, source.size());
+        if (pdf || needsDerivedFile || "text/html".equals(type) || "application/xhtml+xml".equals(type)) {
             byte[] approved = approvedFiles.read(workId, versionId, source.sha256());
             if (approved != null) {
                 return withEtag(approved);
             }
-            if (jobs.pending(workId, versionId, source)) {
+            if (!pdf && jobs.pending(workId, versionId, source)) {
                 throw new ServiceException("封面正在生成，请稍后重试", 503);
             }
             if (needsDerivedFile) {

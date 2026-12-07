@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -13,7 +15,11 @@ import static org.mockito.Mockito.when;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.productlibrary.mapper.ProductLibraryMapper;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,6 +96,8 @@ class ProductLibraryCoverServiceTest {
                 temp.toString(), temp.toString());
 
         assertTrue(process.supports(new ProductLibraryRows.CoverSource(17L, ProductCoverProcess.DOCX, 100, SOURCE_HASH)));
+        assertFalse(process.supports(new ProductLibraryRows.CoverSource(17L, ProductCoverProcess.DOCX,
+                16L * 1024 * 1024 + 1, SOURCE_HASH)));
         for (String mime : new String[]{"application/msword", "application/vnd.ms-word.document.macroEnabled.12",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.template", "application/octet-stream"}) {
             assertFalse(process.supports(new ProductLibraryRows.CoverSource(17L, mime, 100, SOURCE_HASH)));
@@ -97,5 +105,36 @@ class ProductLibraryCoverServiceTest {
             assertEquals(404, assertThrows(ServiceException.class, () -> service.get("work", "v1")).getCode());
         }
         verifyNoInteractions(files, jobs, assets, rasterizer);
+    }
+
+    @Test
+    void verifiedPdfPageIsAvailableWithoutOpeningAnOriginalOrStartingAWorker() {
+        when(mapper.coverSource("work", "version")).thenReturn(
+                new ProductLibraryRows.CoverSource(17L, "application/pdf", 4200, SOURCE_HASH));
+        byte[] png = {1, 2, 3};
+        when(files.read("work", "version", SOURCE_HASH)).thenReturn(png);
+        assertArrayEquals(png, service.get("work", "version").png());
+        when(mapper.coverSource("work", "version")).thenReturn(null);
+        assertEquals(404, assertThrows(ServiceException.class, () -> service.get("work", "version")).getCode());
+        verifyNoInteractions(assets, rasterizer, jobs);
+    }
+
+    @Test
+    void pdfWithoutAVerifiedDerivativeStillRendersItsOwnSource() throws Exception {
+        byte[] original = {1, 3, 5, 7};
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(original));
+        var source = new ProductLibraryRows.CoverSource(17L, "application/pdf", original.length, hash);
+        when(mapper.coverSource("work", "version")).thenReturn(source);
+        when(assets.openProductCoverSource(17L)).thenReturn(new ByteArrayInputStream(original));
+        byte[] png = {2, 4, 6};
+        when(rasterizer.render(any(InputStream.class), eq("application/pdf"), eq((long) original.length)))
+                .thenAnswer(call -> {
+                    assertArrayEquals(original, call.getArgument(0, InputStream.class).readAllBytes());
+                    return png;
+                });
+
+        assertArrayEquals(png, service.get("work", "version").png());
+        verify(files).read("work", "version", hash);
+        verifyNoInteractions(jobs);
     }
 }

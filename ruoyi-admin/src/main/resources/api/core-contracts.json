@@ -37032,7 +37032,7 @@
       "group": "product",
       "action": "READ",
       "summary": "读取书架成品指定版次的首页缩略图",
-      "responsibility": "沿用书架可见范围，在指定可用版只返回主件首页、静态首屏或首帧。DOCX 按该版本主件 SHA 调度离线转换并读取物理第一页。教学ZIP仅返回与学生入口同版且已核验的预生成PNG。",
+      "responsibility": "沿用书架可见范围，在指定可用版只返回主件首页、静态首屏或首帧。PDF 优先读取同版同主件 SHA 的已核验首页，缺失时直接渲染原 PDF 第一页。DOCX 按该版本主件 SHA 调度离线转换并读取物理第一页。教学ZIP仅返回与学生入口同版且已核验的预生成PNG。",
       "prdRefs": ["PRD-112"],
       "contractRefs": ["docs/knowledge-api-contract.md#书架首图", "docs/PRODUCT-LIBRARY.md"],
       "permissionRule": "@ss.hasPermi('knowledge:product:list')",
