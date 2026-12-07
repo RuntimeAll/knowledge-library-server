@@ -188,6 +188,16 @@ public class KbAssetServiceImpl implements IKbAssetService {
     }
 
     @Override
+    public InputStream openProductCoverSource(Long assetId) {
+        KbAsset asset = assetId == null ? null : mapper.selectById(assetId);
+        if (asset == null || !"READY".equals(asset.getStatus())
+                || !("PRODUCT_ORIGINAL".equals(asset.getPurpose()) || "SOURCE_ORIGINAL".equals(asset.getPurpose()))) {
+            throw new ServiceException("封面来源暂不可用", 404);
+        }
+        return open(asset);
+    }
+
+    @Override
     public InputStream openTaskContent(Long assetId) {
         return open(ready(assetId));
     }

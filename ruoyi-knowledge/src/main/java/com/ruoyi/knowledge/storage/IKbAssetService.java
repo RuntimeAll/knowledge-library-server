@@ -19,6 +19,8 @@ public interface IKbAssetService {
     /** Internal trusted execution boundary; caller must validate its persisted owner-bound lease. */
     KbAsset uploadBytesForOwner(byte[] bytes, String originalName, String contentType, String purpose, String testRunId, String idempotencyKey, String ownerUsername);
     InputStream openContent(Long assetId);
+    /** For server-side rasterization only, after selecting a public shelf version and its MAIN source. */
+    InputStream openProductCoverSource(Long assetId);
     /** Call only after the task service verifies ownership or the exact execution and file scope. */
     InputStream openTaskContent(Long assetId);
     Preview preview(Long assetId);

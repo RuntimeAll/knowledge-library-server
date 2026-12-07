@@ -3,6 +3,8 @@ package com.ruoyi.knowledge.storage;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import com.ruoyi.common.exception.ServiceException;
@@ -101,6 +103,24 @@ class KbAssetServiceTest {
         when(mapper.countReferences(8L)).thenReturn(1);
         assertThrows(ServiceException.class, () -> service.delete(8L));
         verifyNoInteractions(storage);
+    }
+
+    @Test
+    void productCoverUsesOnlyTheOrdinarySelectAndRejectsIneligibleAssets() throws IOException {
+        byte[] bytes = {1, 2, 3};
+        KbAsset source = asset(bytes, "READY");
+        source.setPurpose("PRODUCT_ORIGINAL");
+        when(mapper.selectById(8L)).thenReturn(source);
+        when(storage.open(source.getBucketName(), source.getObjectKey(), source.getOssVersionId()))
+                .thenReturn(new ByteArrayInputStream(bytes));
+        try (var stream = service.openProductCoverSource(8L)) {
+            assertArrayEquals(bytes, stream.readAllBytes());
+        }
+        source.setPurpose(TaskPrivateAssetPurpose.RESULT);
+        assertEquals(404, assertThrows(ServiceException.class, () -> service.openProductCoverSource(8L)).getCode());
+        verify(mapper, never()).selectByIdForUpdate(any());
+        verify(storage).open(source.getBucketName(), source.getObjectKey(), source.getOssVersionId());
+        verifyNoMoreInteractions(storage);
     }
 
     @Test

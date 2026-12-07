@@ -29,6 +29,7 @@ public final class ProductLibraryRows {
         public long assetId, size;
         public String fileName, contentType, sha256, assetStatus;
     }
+    public record CoverSource(long assetId, String contentType, long size, String sha256) { }
     public static final class Relation {
         public String id, workId, relatedWorkId, type, baseVersionId, operationKey, requestHash, note, createBy;
         public long createdAt;

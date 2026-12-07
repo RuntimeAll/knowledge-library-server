@@ -37028,6 +37028,40 @@
         "data.files[].available": "该原资产当前是否READY可取回。"
       }
     },
+    "productLibrary.cover": {
+      "group": "product",
+      "action": "READ",
+      "summary": "读取书架成品指定版次的首页缩略图",
+      "responsibility": "沿用书架可见范围，在指定可用版只返回主件首页、静态首屏或首帧。教学ZIP仅返回与学生入口同版且已核验的预生成PNG。",
+      "prdRefs": ["PRD-112"],
+      "contractRefs": ["docs/knowledge-api-contract.md#书架首图", "docs/PRODUCT-LIBRARY.md"],
+      "permissionRule": "@ss.hasPermi('knowledge:product:list')",
+      "invocationRules": {
+        "pagination": "单作品指定版次的一个缩略图，无分页。",
+        "limits": "输入为已存在的主成品和具体版次ID，不接受查询参数。缩略图长边不超过420像素。",
+        "idempotency": "只读。重复读取同一版次时重新核可见性；验证值一致且仍可见时可返回 HTTP 304。",
+        "concurrency": "版次固定主件，读取时检查作品仍上架、版次和主件仍可用；原件及配套文件授权沿用现状。",
+        "partialSuccess": "单张图一次返回；缺失或无法派生时返回空体 HTTP 404。",
+        "recovery": "404 显示封面暂缺。503 按 Retry-After 后重试指定版次；不从原件端点取封面。"
+      },
+      "businessErrors": [
+        {"httpStatus": 400, "code": 400, "condition": "标识格式无效或传入查询参数", "message": "无响应体", "retryable": false, "recovery": "使用书架返回的作品和版次ID，不传其他参数。"},
+        {"httpStatus": 200, "code": 401, "condition": "未登录或登录已过期", "message": "认证失败", "retryable": false, "recovery": "重新登录本人账号。"},
+        {"httpStatus": 200, "code": 403, "condition": "缺少书架查看权限", "message": "没有权限，请联系管理员授权", "retryable": false, "recovery": "核对本人书架访问权限。"},
+        {"httpStatus": 404, "code": 404, "condition": "版本不可见或主件没有可派生的封面", "message": "无响应体", "retryable": false, "recovery": "显示封面暂缺。"},
+        {"httpStatus": 503, "code": 503, "condition": "暂时无法处理生成请求", "message": "无响应体", "retryable": true, "recovery": "按 Retry-After 稍后重试。"}
+      ],
+      "successExample": "image/png 首页缩略图字节。使用 If-None-Match 可在仍有书架权限时取得 304。",
+      "failureExample": {"code": 403, "msg": "没有权限，请联系管理员授权"},
+      "requestExample": {
+        "id": "bdcb79c6-5c41-4eaf-ba41-4b5a2e009715",
+        "versionId": "444efa39-c925-47ac-9194-e47367d7715a"
+      },
+      "parameterDescriptions": {
+        "id": "书架列出的主成品ID。",
+        "versionId": "属于该主成品的有效版次ID。书架卡用 currentVersionId。"
+      }
+    },
     "productLibrary.download": {
       "group": "product",
       "action": "READ",

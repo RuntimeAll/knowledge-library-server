@@ -25,6 +25,7 @@ public interface ProductLibraryMapper {
     ProductLibraryRows.Version versionByKey(@Param("workId") String workId, @Param("key") String key);
     List<ProductLibraryRows.Member> members(@Param("versionIds") List<String> versionIds);
     ProductLibraryRows.Member member(@Param("workId") String workId, @Param("memberId") String memberId);
+    ProductLibraryRows.CoverSource coverSource(@Param("workId") String workId, @Param("versionId") String versionId);
     List<ProductLibraryRows.File> files(@Param("ids") List<Long> ids);
     List<ProductLibraryRows.QuestionLink> questions(@Param("ids") List<Long> ids);
     void insertWork(ProductLibraryRows.Work row);
