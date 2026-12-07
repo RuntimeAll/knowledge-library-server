@@ -3,6 +3,8 @@ package com.ruoyi.knowledge.productlibrary;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -11,7 +13,10 @@ import static org.mockito.Mockito.when;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.productlibrary.mapper.ProductLibraryMapper;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ProductLibraryCoverServiceTest {
     private static final String SOURCE_HASH = "a".repeat(64);
@@ -51,5 +56,46 @@ class ProductLibraryCoverServiceTest {
         assertEquals(503, assertThrows(ServiceException.class, () -> service.get("work", "version")).getCode());
         verify(jobs).pending("work", "version", source);
         verifyNoInteractions(assets, rasterizer);
+    }
+
+    @Test
+    void wordCoverIsBoundToVisibleVersionAndSourceAndNeverFallsBackToTheOriginal() {
+        String newHash = "b".repeat(64);
+        var old = new ProductLibraryRows.CoverSource(17L, ProductCoverProcess.DOCX, 4200, SOURCE_HASH);
+        var updated = new ProductLibraryRows.CoverSource(18L, ProductCoverProcess.DOCX, 4210, newHash);
+        byte[] oldPng = {1, 2, 3};
+        when(mapper.coverSource("work", "v1")).thenReturn(old);
+        when(mapper.coverSource("work", "v2")).thenReturn(updated);
+        when(files.read("work", "v1", SOURCE_HASH)).thenReturn(oldPng);
+        when(jobs.pending("work", "v2", updated)).thenReturn(true, false);
+
+        assertArrayEquals(oldPng, service.get("work", "v1").png());
+        assertEquals(503, assertThrows(ServiceException.class, () -> service.get("work", "v2")).getCode());
+        assertEquals(404, assertThrows(ServiceException.class, () -> service.get("work", "v2")).getCode());
+
+        byte[] updatedPng = {4, 5, 6};
+        when(files.read("work", "v2", newHash)).thenReturn(updatedPng);
+        assertArrayEquals(updatedPng, service.get("work", "v2").png());
+        when(mapper.coverSource("work", "v2")).thenReturn(null);
+        assertEquals(404, assertThrows(ServiceException.class, () -> service.get("work", "v2")).getCode());
+        verifyNoInteractions(assets, rasterizer);
+    }
+
+    @Test
+    void workerAcceptsOnlyTheDocumentMimeAmongWordFormats(@TempDir Path temp) throws Exception {
+        Path executable = Files.createFile(temp.resolve("python"));
+        assertTrue(executable.toFile().setExecutable(true));
+        Path script = Files.createFile(temp.resolve("submit.py"));
+        var process = new ProductCoverProcess(assets, executable.toString(), script.toString(),
+                temp.toString(), temp.toString());
+
+        assertTrue(process.supports(new ProductLibraryRows.CoverSource(17L, ProductCoverProcess.DOCX, 100, SOURCE_HASH)));
+        for (String mime : new String[]{"application/msword", "application/vnd.ms-word.document.macroEnabled.12",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.template", "application/octet-stream"}) {
+            assertFalse(process.supports(new ProductLibraryRows.CoverSource(17L, mime, 100, SOURCE_HASH)));
+            when(mapper.coverSource("work", "v1")).thenReturn(new ProductLibraryRows.CoverSource(17L, mime, 100, SOURCE_HASH));
+            assertEquals(404, assertThrows(ServiceException.class, () -> service.get("work", "v1")).getCode());
+        }
+        verifyNoInteractions(files, jobs, assets, rasterizer);
     }
 }

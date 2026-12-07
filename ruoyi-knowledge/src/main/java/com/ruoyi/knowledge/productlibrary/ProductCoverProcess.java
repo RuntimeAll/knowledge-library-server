@@ -22,6 +22,7 @@ import org.springframework.util.FileSystemUtils;
 /** Runs the configured offline renderer only for a shelf version's already authorized MAIN asset. */
 @Component
 class ProductCoverProcess {
+    static final String DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     private static final Logger LOG = LoggerFactory.getLogger(ProductCoverProcess.class);
     private static final long MAX_SOURCE_BYTES = 128L * 1024 * 1024;
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_-]{1,64}");
@@ -50,7 +51,7 @@ class ProductCoverProcess {
             return false;
         }
         return switch (ProductCoverRasterizer.mimeType(source.contentType())) {
-            case "text/html", "application/xhtml+xml", "application/zip", "application/x-zip-compressed" ->
+            case DOCX, "text/html", "application/xhtml+xml", "application/zip", "application/x-zip-compressed" ->
                     python != null && Files.isRegularFile(python) && Files.isExecutable(python)
                     && script != null && Files.isRegularFile(script) && Files.isReadable(script)
                     && cacheDirectory != null && Files.isDirectory(cacheDirectory) && Files.isWritable(cacheDirectory)
