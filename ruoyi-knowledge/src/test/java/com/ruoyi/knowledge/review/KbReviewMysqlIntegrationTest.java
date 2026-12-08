@@ -189,15 +189,34 @@ class KbReviewMysqlIntegrationTest {
         assertFalse(service.readiness(imported).eligible());
         assertThrows(ServiceException.class, () -> service.assertUsable(List.of(imported)));
 
-        var query = new KbQuestionQuery();
-        query.setPurpose("NORMAL");
-        query.setIds(ids);
-        query.setApprovalJson(projection);
-        query.useMisiaiPublication(true);
-        PageHelper.startPage(1, 1).setReasonable(false);
-        var page = (Page<KbQuestion>) questions.selectList(query);
-        assertEquals(2, page.getTotal());
-        assertEquals(List.of(imported), page.stream().map(KbQuestion::getId).toList());
+        try (var context = context()) {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "misiaiPublicationEnabled", true);
+            var questionService = context.getBean(com.ruoyi.knowledge.service.IKbQuestionService.class);
+            var query = new KbQuestionQuery();
+            query.setPurpose("NORMAL");
+            query.setIds(ids);
+            observed.sql.clear();
+            PageHelper.startPage(1, 1).setReasonable(false);
+            var page = (Page<KbQuestion>) questionService.list(query);
+            assertEquals(2, page.getTotal());
+            assertEquals(List.of(imported), page.stream().map(KbQuestion::getId).toList());
+            assertEquals("<p>1+1</p>", page.get(0).getStemHtml());
+            var issued = observed.sql.stream().map(sql -> sql.strip().toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("\\s+", " ")).toList();
+            assertTrue(issued.get(0).startsWith("select count(*)"));
+            assertTrue(issued.get(1).startsWith("select kb_question.id"));
+            assertTrue(issued.get(1).contains("limit"));
+            assertTrue(issued.get(2).startsWith("select kb_question.*"));
+            assertTrue(issued.get(2).contains("force index (primary)"));
+            assertFalse(issued.get(2).contains("local_review"));
+
+            observed.sql.clear();
+            PageHelper.startPage(3, 1).setReasonable(false);
+            var empty = (Page<KbQuestion>) questionService.list(query);
+            assertTrue(empty.isEmpty());
+            assertEquals(2, empty.getTotal());
+            assertTrue(observed.sql.stream().noneMatch(sql -> sql.contains("FORCE INDEX")));
+        }
         jdbc.update("UPDATE kb_question SET row_version=2 WHERE id=?", imported);
         assertEquals(List.of(approved), mapper.teacherUsableIds(ids, projection, true));
     }

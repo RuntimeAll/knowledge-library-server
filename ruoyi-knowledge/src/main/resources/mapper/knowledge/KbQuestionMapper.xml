@@ -217,17 +217,38 @@
                 END = #{textbookVersion}
         </if>
     </sql>
-    <select id="selectList" resultMap="listResult">
-        SELECT kb_question.*, EXISTS(
+    <sql id="questionBodyColumns">
+        kb_question.*, EXISTS(
             SELECT 1 FROM kb_question_source exam_qs JOIN kb_source exam_s ON exam_s.id=exam_qs.source_id
             JOIN kb_verified_exam_source exam_e ON exam_e.source_id=exam_qs.source_id
             WHERE exam_qs.question_id=kb_question.id AND kb_question.content_kind='EXERCISE'
               AND exam_s.source_kind='EXAM' AND exam_e.authenticity_status='VERIFIED'
               AND exam_qs.match_status='VERIFIED' AND exam_qs.matched_stem_hash=kb_question.stem_hash
         ) AS is_real_exam
+    </sql>
+    <select id="selectList" resultMap="listResult">
+        SELECT <include refid="questionBodyColumns"/>
         <include refid="listFrom"/>
         <include refid="listWhere"/>
         ORDER BY id DESC
+    </select>
+    <select id="selectTeacherPageIds" resultType="long">
+        SELECT kb_question.id
+        <include refid="listFrom"/>
+        <include refid="listWhere"/>
+        ORDER BY kb_question.id DESC
+    </select>
+    <select id="selectTeacherPageIds_COUNT" resultType="long">
+        SELECT COUNT(*)
+        <include refid="listFrom"/>
+        <include refid="listWhere"/>
+    </select>
+    <select id="selectTeacherPageBodies" resultMap="listResult">
+        SELECT <include refid="questionBodyColumns"/>
+        FROM kb_question FORCE INDEX (PRIMARY)
+        WHERE kb_question.id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY kb_question.id DESC
     </select>
     <!-- PageHelper uses the mapped _COUNT statement instead of parsing and wrapping the result SQL. -->
     <select id="selectList_COUNT" resultType="long">

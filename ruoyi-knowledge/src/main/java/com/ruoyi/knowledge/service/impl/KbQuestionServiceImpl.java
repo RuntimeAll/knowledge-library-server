@@ -120,7 +120,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
                 { throw new ServiceException("维护查询需要题目查看权限", 403); }
             query.setApprovalJson(null);
         }
-        List<KbQuestion> page = mapper.selectList(query);
+        List<KbQuestion> page = query.isMisiaiPublicationEnabled() ? selectTeacherPage(query) : mapper.selectList(query);
         if (page.isEmpty()) return page;
         List<Long> questionIds = page.stream().map(KbQuestion::getId).toList();
         Map<Long, List<Long>> kpIds = mapper.selectKpsForQuestions(questionIds).stream()
@@ -138,6 +138,18 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
             question.setMatchedWrongOccurrences(wrongMatches.getOrDefault(question.getId(), List.of()));
         }
         return page;
+    }
+
+    private List<KbQuestion> selectTeacherPage(KbQuestionQuery query) {
+        List<Long> ids = mapper.selectTeacherPageIds(query);
+        List<KbQuestion> bodies = ids.isEmpty() ? List.of() : mapper.selectTeacherPageBodies(ids);
+        if (ids instanceof com.github.pagehelper.Page<?> page) {
+            var result = new com.github.pagehelper.Page<KbQuestion>(page.getPageNum(), page.getPageSize(), page.isCount());
+            result.setTotal(page.getTotal());
+            result.addAll(bodies);
+            return result;
+        }
+        return bodies;
     }
 
     @com.ruoyi.knowledge.review.KbQualityRead
