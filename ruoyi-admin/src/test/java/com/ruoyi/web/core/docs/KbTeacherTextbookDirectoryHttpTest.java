@@ -118,7 +118,7 @@ class KbTeacherTextbookDirectoryHttpTest {
         assertEquals(List.of("subject", "stage", "textbookVersion", "grade", "term"), operation.getParameters()
                 .stream().map(Parameter::getName).toList());
         assertTrue(operation.getParameters().stream().allMatch(parameter -> Boolean.TRUE.equals(parameter.getRequired())));
-        assertEquals(List.of("PRD-113"), operation.getExtensions().get("x-kb-prd-refs"));
+        assertEquals(List.of("PRD-112"), operation.getExtensions().get("x-kb-prd-refs"));
     }
 
     private static MockHttpServletRequestBuilder directory(String grade) {

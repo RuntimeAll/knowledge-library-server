@@ -2924,7 +2924,7 @@
       "summary": "读取教师题库的已确认教材目录",
       "responsibility": "按学校学段、学科、教材版本、年级、学期定位唯一已确认教材并返回只读章节目录。空章可用于普通题库筛选，题目仍由普通检索独立验证可用资格。",
       "prdRefs": [
-        "PRD-113"
+        "PRD-112"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md"
@@ -2977,8 +2977,8 @@
             {
               "id": "27",
               "parentId": null,
-              "title": "第一章",
-              "sortOrder": 1
+              "title": "第3章 实数",
+              "sortOrder": 3
             }
           ]
         }
