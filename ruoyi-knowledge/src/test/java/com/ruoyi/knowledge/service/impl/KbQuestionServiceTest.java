@@ -84,6 +84,36 @@ class KbQuestionServiceTest {
     }
 
     @Test
+    void chapterSubtreeUsesTheSelectedOutlineAndAllowsAnEmptyResult() {
+        var query = new KbQuestionQuery();
+        query.setOutlineId(18L);
+        query.setOutlineNodeId(182L);
+        query.setChapterMatch("SUBTREE");
+
+        when(mapper.selectOutlineSubtree(182L, 18L)).thenReturn(List.of(182L, 183L, 184L));
+        service.prepareQuery(query);
+        assertEquals(List.of(182L, 183L, 184L), query.getEffectiveOutlineNodeIds());
+
+        when(mapper.selectOutlineSubtree(182L, 18L)).thenReturn(List.of());
+        service.prepareQuery(query);
+        assertEquals(List.of(), query.getEffectiveOutlineNodeIds());
+    }
+
+    @Test
+    void chapterMatchDefaultsToExactAndSubtreeRequiresANode() {
+        var query = new KbQuestionQuery();
+        query.setOutlineNodeId(182L);
+        service.prepareQuery(query);
+        assertEquals("EXACT", query.getChapterMatch());
+        assertNull(query.getEffectiveOutlineNodeIds());
+        verify(mapper, never()).selectOutlineSubtree(any(), any());
+
+        query.setOutlineNodeId(null);
+        query.setChapterMatch("SUBTREE");
+        assertThrows(ServiceException.class, () -> service.prepareQuery(query));
+    }
+
+    @Test
     void prepareQueryRejectsInvalidTextbookCodes() {
         var query = new KbQuestionQuery();
         query.setGrade("G10");

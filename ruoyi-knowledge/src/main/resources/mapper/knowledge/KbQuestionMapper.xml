@@ -112,7 +112,7 @@
                         JOIN kb_outline_node n ON n.id=refs.node_id
                         JOIN kb_outline o ON o.id=n.outline_id
                         WHERE <include refid="textbookConditions"/>
-                        <if test="outlineNodeId != null">AND n.id=#{outlineNodeId}</if>
+                        <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
                     )
                     ELSE EXISTS(
                         SELECT 1 FROM kb_question_kp qk
@@ -128,7 +128,7 @@
                             </otherwise>
                         </choose>
                         WHERE qk.question_id=kb_question.id AND <include refid="textbookConditions"/>
-                        <if test="outlineNodeId != null">AND n.id=#{outlineNodeId}</if>
+                        <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
                     )
                 END
             </if>
@@ -141,12 +141,19 @@
                         JOIN kb_outline_node n ON n.id=refs.node_id
                         WHERE 1=1
                         <if test="outlineId != null">AND n.outline_id=#{outlineId}</if>
-                        <if test="outlineNodeId != null">AND n.id=#{outlineNodeId}</if>
+                        <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
                     )
                     ELSE (
                         1=1
                         <if test="outlineId != null">AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id WHERE qk.question_id=kb_question.id AND ko.outline_id=#{outlineId})</if>
-                        <if test="outlineNodeId != null">AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id WHERE qk.question_id=kb_question.id AND nk.node_id=#{outlineNodeId})</if>
+                        <if test="outlineNodeId != null">
+                            AND EXISTS(
+                                SELECT 1 FROM kb_question_kp qk
+                                JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
+                                WHERE qk.question_id=kb_question.id
+                                <include refid="outlineNodeScope"><property name="nodeColumn" value="nk.node_id"/></include>
+                            )
+                        </if>
                     )
                 END
             </if>
@@ -164,6 +171,31 @@
             </if>
         </where>
     </sql>
+    <sql id="outlineNodeScope">
+        <if test="outlineNodeId != null">
+            <choose>
+                <when test="effectiveOutlineNodeIds == null">AND ${nodeColumn}=#{outlineNodeId}</when>
+                <when test="effectiveOutlineNodeIds.size() == 0">AND 1=0</when>
+                <otherwise>
+                    AND ${nodeColumn} IN
+                    <foreach collection="effectiveOutlineNodeIds" item="nodeId" open="(" close=")" separator=",">
+                        #{nodeId}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+    <select id="selectOutlineSubtree" resultType="long">
+        WITH RECURSIVE outline_subtree(id, outline_id) AS (
+            SELECT id, outline_id FROM kb_outline_node
+            WHERE id=#{nodeId}
+            <if test="outlineId != null">AND outline_id=#{outlineId}</if>
+            UNION DISTINCT
+            SELECT child.id, child.outline_id FROM kb_outline_node child
+            JOIN outline_subtree parent ON child.outline_id=parent.outline_id AND child.parent_id=parent.id
+        )
+        SELECT id FROM outline_subtree ORDER BY id
+    </select>
     <sql id="textbookConditions">
         o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED' AND o.subject=kb_question.subject
         <if test="outlineId != null">AND o.id=#{outlineId}</if>

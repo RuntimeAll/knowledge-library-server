@@ -16,6 +16,8 @@ public interface KbQuestionMapper {
 
     List<KbQuestion> selectList(KbQuestionQuery query);
 
+    List<Long> selectOutlineSubtree(@Param("nodeId") Long nodeId, @Param("outlineId") Long outlineId);
+
     int insert(KbQuestion entity);
 
     int update(KbQuestion entity);

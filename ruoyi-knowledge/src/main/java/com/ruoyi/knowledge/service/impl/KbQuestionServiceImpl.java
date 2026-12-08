@@ -66,6 +66,13 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         query.setTerm(org.apache.commons.lang3.StringUtils.trimToNull(query.getTerm()));
         query.setTextbookVersion(TextbookOptions.normalizeVersion(query.getTextbookVersion()));
         TextbookOptions.validate(query.getGrade(), query.getTerm());
+        query.setChapterMatch(choice(query.getChapterMatch(), "EXACT", "EXACT", "SUBTREE"));
+        if ("SUBTREE".equals(query.getChapterMatch())) {
+            if (query.getOutlineNodeId() == null || query.getOutlineNodeId() <= 0L) {
+                throw new ServiceException("包含子节查询需要有效的章节节点", 400);
+            }
+            query.useOutlineSubtree(mapper.selectOutlineSubtree(query.getOutlineNodeId(), query.getOutlineId()));
+        }
         if (query.getStage() != null && !List.of("PRIMARY", "JUNIOR").contains(query.getStage()))
             throw new ServiceException("学段须为 PRIMARY 或 JUNIOR", 400);
         if (query.getSourceId() != null

@@ -209,6 +209,36 @@ class KbQuestionBatchMapperTest {
     }
 
     @Test
+    void resolvedChapterSubtreeAppliesToBothChapterSourcesAndCount() {
+        var query = new KbQuestionQuery();
+        query.setOutlineId(18L);
+        query.setOutlineNodeId(182L);
+        query.useOutlineSubtree(List.of(182L, 183L, 184L));
+        var direct = assertMatchingCountScope(query);
+        assertTrue(direct.getSql().contains("n.id IN"));
+        assertTrue(direct.getSql().contains("nk.node_id IN"));
+        assertEquals(8, direct.getParameterMappings().size());
+
+        query.setGrade("G8");
+        var textbook = assertMatchingCountScope(query);
+        assertEquals(2, textbook.getSql().split("n.id IN", -1).length - 1);
+
+        query.useOutlineSubtree(List.of());
+        assertEquals(2, assertMatchingCountScope(query).getSql().split("AND 1=0", -1).length - 1);
+    }
+
+    @Test
+    void chapterTreeNeverWalksIntoADifferentOutline() {
+        var query = Map.of("nodeId", 182L, "outlineId", 18L);
+        var sql = statement("KbQuestionMapper.selectOutlineSubtree").getBoundSql(query);
+        assertTrue(sql.getSql().contains("WHERE id=?"));
+        assertTrue(sql.getSql().contains("AND outline_id=?"));
+        assertTrue(sql.getSql().contains("child.outline_id=parent.outline_id AND child.parent_id=parent.id"));
+        assertTrue(sql.getSql().contains("UNION DISTINCT"));
+        assertEquals(2, sql.getParameterMappings().size());
+    }
+
+    @Test
     void relationQueriesAreBoundedToPageIdsAndHaveStableOrder() {
         Map<String, Object> input = Map.of("ids", List.of(9L, 3L));
         String points = statement("KbQuestionMapper.selectKpsForQuestions").getBoundSql(input).getSql().replaceAll("\\s+", " ");

@@ -44,6 +44,8 @@ public class KbQuestionQuery {
     private String paginationMode;
     private Long outlineId;
     private Long outlineNodeId;
+    private String chapterMatch;
+    private List<Long> effectiveOutlineNodeIds;
     private String stage;
     private String grade;
     private String term;
@@ -175,6 +177,24 @@ public class KbQuestionQuery {
 
     public void setOutlineNodeId(Long outlineNodeId) {
         this.outlineNodeId = outlineNodeId;
+    }
+
+    public String getChapterMatch() {
+        return chapterMatch;
+    }
+
+    public void setChapterMatch(String value) {
+        chapterMatch = value;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public List<Long> getEffectiveOutlineNodeIds() {
+        return effectiveOutlineNodeIds;
+    }
+
+    /** Only query preparation can supply the validated, same-outline subtree. */
+    public void useOutlineSubtree(List<Long> ids) {
+        effectiveOutlineNodeIds = List.copyOf(ids);
     }
 
     public void setQuestionType(String questionType) {
