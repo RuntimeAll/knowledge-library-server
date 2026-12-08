@@ -2918,6 +2918,99 @@
         "data.items.message": "本条成功/失败说明；失败时保留兄弟成功项。"
       }
     },
+    "question.textbookDirectory": {
+      "group": "question",
+      "action": "READ",
+      "summary": "读取教师题库的已确认教材目录",
+      "responsibility": "按学校学段、学科、教材版本、年级、学期定位唯一已确认教材并返回只读章节目录。空章可用于普通题库筛选，题目仍由普通检索独立验证可用资格。",
+      "prdRefs": [
+        "PRD-113"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "唯一确认册的章节目录一次返回，无分页。",
+        "limits": "须提供完整五项教材条件，同册匹配最多读取两条用于消歧。调用者不能按目录ID、维护状态或题目用途扩大范围。",
+        "idempotency": "只读，相同参数可重复查询。",
+        "concurrency": "册与节点在同一个只读事务获取。",
+        "partialSuccess": "无匹配或有多个匹配时分别返回 NOT_FOUND、AMBIGUOUS，并保留空 nodes 和 null outline。",
+        "recovery": "条件不完整或格式无效时修正后重试。歧义需要维护人员确认教材记录。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "缺少五项教材条件之一或值不合法",
+          "message": "缺少条件或教材条件不合法",
+          "retryable": false,
+          "recovery": "按题库支持的学科、学段、教材版本、年级和学期填写完整条件。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录已过期",
+          "message": "认证失败",
+          "retryable": false,
+          "recovery": "重新登录本人账号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少题库列表权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对本人题库访问权限。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "resolution": "MATCHED",
+          "outline": {
+            "id": "16",
+            "title": "浙教版数学七年级上册"
+          },
+          "nodes": [
+            {
+              "id": "27",
+              "parentId": null,
+              "title": "第一章",
+              "sortOrder": 1
+            }
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "没有权限，请联系管理员授权"
+      },
+      "requestExample": {
+        "subject": "MATH",
+        "stage": "JUNIOR",
+        "textbookVersion": "ZHEJIAO",
+        "grade": "G7",
+        "term": "FIRST"
+      },
+      "parameterDescriptions": {
+        "subject": "必填。MATH 或 SCIENCE。",
+        "stage": "必填。PRIMARY 或 JUNIOR。",
+        "textbookVersion": "必填。教材版本代码或受支持的别名，最大40字符。",
+        "grade": "必填。G1 至 G9，须属于本次学段。",
+        "term": "必填。FIRST 或 SECOND。",
+        "data.resolution": "MATCHED 为唯一确认册，NOT_FOUND 为无匹配，AMBIGUOUS 为多个确认册。",
+        "data.outline": "唯一匹配册的摘要，未匹配或歧义时为 null。",
+        "data.outline.id": "教材目录稳定ID，以十进制字符串返回。",
+        "data.outline.title": "确认教材目录显示名称。",
+        "data.nodes": "同册章节节点，未匹配或歧义时为空数组。",
+        "data.nodes[].id": "节点稳定ID，以十进制字符串返回。",
+        "data.nodes[].parentId": "同册父节点ID，顶级节点为 null。",
+        "data.nodes[].title": "章节节点显示名称。",
+        "data.nodes[].sortOrder": "章节显示排序值，旧数据空值取 0。"
+      }
+    },
     "question.list": {
       "group": "question",
       "action": "READ",

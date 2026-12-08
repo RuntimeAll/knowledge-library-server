@@ -188,8 +188,9 @@ class CoreApiExportTest {
                 "PUT /knowledge/personal-question/favorites/{publicId}",
                 "PUT /knowledge/personal-question/{copyId}");
         assertTrue(exported.containsAll(personalRoutes));
+        assertTrue(exported.contains("GET /knowledge/question/textbook-directory"));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size()
-                        + catalogueFollowups.size() + personalRoutes.size(), exported.size());
+                        + catalogueFollowups.size() + personalRoutes.size() + 1, exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());

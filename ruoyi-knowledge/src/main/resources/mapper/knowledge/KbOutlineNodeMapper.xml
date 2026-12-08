@@ -28,6 +28,13 @@
     </select>
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">INSERT INTO kb_outline_node (outline_id,parent_id,title,sort_order,row_version,create_by,create_time,update_by,update_time,remark) VALUES (#{outlineId},#{parentId},#{title},#{sortOrder},0,#{createBy},NOW(),#{createBy},NOW(),#{remark})</insert>
     <update id="update">UPDATE kb_outline_node SET outline_id=#{outlineId},parent_id=#{parentId},title=#{title},sort_order=#{sortOrder},row_version=row_version+1,update_by=#{updateBy},update_time=NOW(),remark=#{remark} WHERE id=#{id} AND row_version=#{rowVersion}</update>
+    <select id="selectTeacherDirectoryNodes" resultMap="result">
+        SELECT node.id, parent.id AS parent_id, node.title, COALESCE(node.sort_order, 0) AS sort_order
+        FROM kb_outline_node node
+        LEFT JOIN kb_outline_node parent ON parent.id=node.parent_id AND parent.outline_id=node.outline_id
+        WHERE node.outline_id=#{outlineId}
+        ORDER BY sort_order,node.id
+    </select>
     <delete id="deleteById">DELETE FROM kb_outline_node WHERE id=#{id}</delete>
     <select id="selectKpIds" resultType="long">SELECT kp_id FROM kb_outline_node_kp WHERE node_id=#{id}</select>
     <select id="selectKpsForNodes" resultType="com.ruoyi.knowledge.dto.KbOutlineNodeKp">

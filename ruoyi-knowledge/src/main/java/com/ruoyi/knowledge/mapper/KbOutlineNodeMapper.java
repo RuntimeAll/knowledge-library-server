@@ -14,6 +14,8 @@ public interface KbOutlineNodeMapper {
 
     List<KbOutlineNode> selectList(KbOutlineNode query);
 
+    List<KbOutlineNode> selectTeacherDirectoryNodes(@Param("outlineId") Long outlineId);
+
     int insert(KbOutlineNode entity);
 
     int update(KbOutlineNode entity);

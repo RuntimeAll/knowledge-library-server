@@ -66,6 +66,18 @@
         </where>
         ORDER BY o.id DESC
     </select>
+    <select id="selectConfirmedTeacherDirectory" resultMap="result">
+        SELECT id, title FROM kb_outline
+        WHERE catalog_kind='TEXTBOOK' AND status='CONFIRMED'
+          AND subject=#{subject} AND grade=#{grade} AND term=#{term}
+          AND CASE textbook_version
+                  WHEN '浙教版' THEN 'ZHEJIAO'
+                  WHEN '人教版' THEN 'RENJIAO'
+                  ELSE textbook_version
+              END = #{textbookVersion}
+        ORDER BY id
+        LIMIT 2
+    </select>
     <select id="countMatchingTextbook" resultType="long">
         SELECT COUNT(*) FROM kb_outline
         WHERE catalog_kind='TEXTBOOK' AND subject=#{subject} AND grade=#{grade} AND term=#{term}
