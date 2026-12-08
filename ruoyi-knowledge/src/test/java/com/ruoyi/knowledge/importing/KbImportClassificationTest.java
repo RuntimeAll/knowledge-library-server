@@ -1,10 +1,13 @@
 package com.ruoyi.knowledge.importing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.html.HtmlQuestionDocument;
 import com.ruoyi.knowledge.html.KbHtmlCodec;
@@ -91,6 +94,26 @@ class KbImportClassificationTest {
         assertEquals("SINGLE", saved.getUnitKind());
         assertEquals("KEEP_TOGETHER", saved.getPaginationMode());
         assertEquals("不要改变表格次序", saved.getLayoutNote());
+    }
+
+    @Test
+    void ordinaryImportCannotWriteOrReuseMigrationPublicationIdentity() {
+        HtmlQuestionDocument document = codec.readArticle(Jsoup.parse("""
+                <article data-client-key="MISIAI-PUBLISHED-V1:5:1" data-intent="create">
+                <section data-part="stem">题干</section></article>
+                """).selectFirst("article"));
+        var resolved = resolved(document);
+        assertEquals(400, assertThrows(ServiceException.class, () -> worker.write(batch, 0, resolved)).getCode());
+        assertEquals(400, assertThrows(ServiceException.class,
+                () -> worker.reuse(batch, 0, document, document.fingerprint())).getCode());
+        HtmlQuestionDocument ordinary = codec.readArticle(Jsoup.parse("""
+                <article data-client-key="ordinary-5" data-intent="create">
+                <section data-part="stem">题干</section></article>
+                """).selectFirst("article"));
+        batch.setCreateBy("__misiai_publication_20261125__");
+        var ordinaryArticle = resolved(ordinary);
+        assertEquals(400, assertThrows(ServiceException.class, () -> worker.write(batch, 0, ordinaryArticle)).getCode());
+        verifyNoInteractions(mapper, questions);
     }
 
     private ResolvedArticle resolved(HtmlQuestionDocument document) {

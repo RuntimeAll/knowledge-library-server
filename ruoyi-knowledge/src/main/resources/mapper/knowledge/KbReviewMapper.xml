@@ -126,6 +126,36 @@
       AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/>
     )
   </sql>
+  <sql id="teacherEligible">
+    <choose>
+      <when test="misiaiPublicationEnabled">
+        kb_question.status='READY' AND CASE WHEN
+          EXISTS(
+            SELECT 1 FROM kb_import_identity imported
+            WHERE imported.create_by='__misiai_publication_20261125__'
+              AND imported.client_key=CONCAT('misiai-published-v1:',kb_question.id,':',kb_question.row_version)
+              AND imported.question_id=kb_question.id
+              AND CAST(imported.create_by AS BINARY)=CAST('__misiai_publication_20261125__' AS BINARY)
+              AND CAST(imported.client_key AS BINARY)=CAST(CONCAT('misiai-published-v1:',kb_question.id,':',kb_question.row_version) AS BINARY)
+              AND REGEXP_LIKE(imported.request_fingerprint,'^[0-9a-f]{64}$','c')
+          )
+          AND (COALESCE(kb_question.has_image,FALSE)=FALSE OR EXISTS(
+            SELECT 1 FROM kb_question_asset qa WHERE qa.question_id=kb_question.id
+          ))
+          AND NOT EXISTS(
+            SELECT 1 FROM kb_question_asset qa LEFT JOIN kb_asset asset ON asset.asset_id=qa.asset_id
+            WHERE qa.question_id=kb_question.id AND (asset.status IS NULL OR asset.status&lt;&gt;'READY')
+          )
+        THEN TRUE ELSE <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/> END
+      </when>
+      <otherwise><include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/></otherwise>
+    </choose>
+  </sql>
+  <select id="teacherUsableIds" resultType="long">
+    SELECT kb_question.id FROM kb_question WHERE kb_question.id IN
+    <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    AND <include refid="teacherEligible"/> ORDER BY kb_question.id
+  </select>
   <select id="usableIds" resultType="long">
     SELECT kb_question.id FROM kb_question WHERE kb_question.id IN
     <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>

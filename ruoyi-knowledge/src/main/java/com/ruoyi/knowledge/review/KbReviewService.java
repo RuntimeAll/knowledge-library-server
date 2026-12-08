@@ -32,6 +32,8 @@ public class KbReviewService {
     private final KnowledgeDictionary dictionary;
     private final TransactionTemplate transaction;
     private final boolean enabled;
+    @Value("${knowledge.review.misiai-publication-enabled:false}")
+    private boolean misiaiPublicationEnabled;
     private final KbReviewProofs proofs;
     private long projectionGeneration = -1;
     private String projectionJson;
@@ -50,6 +52,7 @@ public class KbReviewService {
     }
 
     public boolean enabled() { return enabled; }
+    public boolean misiaiPublicationEnabled() { return enabled && misiaiPublicationEnabled; }
     public String contentHash(KbQuestion question) { return proofs.basis(question); }
 
     public ReviewModels.Readiness readiness(Long id) {
@@ -270,18 +273,36 @@ public class KbReviewService {
     }
 
     public List<Long> unavailableIds(List<Long> ids) {
+        return unavailableIds(ids, false);
+    }
+
+    public List<Long> teacherUnavailableIds(List<Long> ids) {
+        return unavailableIds(ids, misiaiPublicationEnabled());
+    }
+
+    private List<Long> unavailableIds(List<Long> ids, boolean includeMisiai) {
         if (ids == null || ids.size() > 500 || ids.stream().anyMatch(Objects::isNull)) { throw new ServiceException("题单数量最多500且ID不可为空", 400); }
         if (ids.isEmpty()) { return List.of(); }
         requireEnabled();
         gate.enter();
         try {
-            java.util.Set<Long> usable = new java.util.HashSet<>(mapper.usableIds(ids.stream().distinct().toList(), approvalJson()));
-            return ids.stream().distinct().filter(id -> !usable.contains(id)).toList();
+            List<Long> unique = ids.stream().distinct().toList();
+            String approvals = approvalJson();
+            var usable = new java.util.HashSet<>(includeMisiai
+                    ? mapper.teacherUsableIds(unique, approvals, true) : mapper.usableIds(unique, approvals));
+            return unique.stream().filter(id -> !usable.contains(id)).toList();
         } finally { gate.leave(); }
     }
 
     public void assertUsable(List<Long> ids) {
-        List<Long> failed = unavailableIds(ids);
+        requireAvailable(unavailableIds(ids));
+    }
+
+    public void assertTeacherUsable(List<Long> ids) {
+        requireAvailable(teacherUnavailableIds(ids));
+    }
+
+    private static void requireAvailable(List<Long> failed) {
         if (!failed.isEmpty()) { throw new ServiceException("以下题目尚不可正式使用：" + failed, 409); }
     }
 
@@ -309,6 +330,7 @@ public class KbReviewService {
             { throw new ServiceException("母题版本或完整内容摘要已变化，请重新冻结母题", 409); }
         assertUsable(List.of(id));
         ReviewModels.Prepared approval = approval(id);
+        if (approval == null) { throw new ServiceException("母题缺少当前独立审批记录", 409); }
         return new ReviewModels.ParentFreeze(id.toString(), parent.getRowVersion().toString(),
                 proofs.basis(parent), approval.operationId(), parent, mapper.facts(id));
     }

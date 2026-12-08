@@ -123,7 +123,7 @@ class PersonalQuestionServiceTest {
     @Test
     void favoritesUseOwnerAndPublicAvailabilityWithoutExposingWithdrawnContent() {
         login(7);
-        when(mapper.favorites(7, null, null, null, null))
+        when(mapper.favorites(7, null, null, null, null, false))
                 .thenReturn(List.of(new FavoriteRow(71, LocalDateTime.now())));
         when(questions.list(any())).thenReturn(List.of());
         var row = service.favorites(1, 20, null, null, null).rows().get(0);
@@ -135,7 +135,7 @@ class PersonalQuestionServiceTest {
 
         when(reviews.approvalJson()).thenReturn("[]");
         service.favorites(1, 20, "50%", "MATH", "CHOICE");
-        verify(mapper).favorites(7, "50!%", "MATH", "CHOICE", "[]");
+        verify(mapper).favorites(7, "50!%", "MATH", "CHOICE", "[]", false);
         service.list(1, 20, "_题", "SCIENCE", "FILL");
         verify(mapper).copies(7, "!_题", "SCIENCE", "FILL");
     }

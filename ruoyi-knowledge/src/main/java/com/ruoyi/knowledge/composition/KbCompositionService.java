@@ -173,7 +173,7 @@ public class KbCompositionService {
         var questionIds = structure.slots().stream().map(Slot::questionId).distinct().sorted().toList();
         for (long questionId : questionIds)
             demand(questions.lockById(questionId) != null, code, "题目不存在 " + questionId);
-        if (finalize) reviews.assertUsable(questionIds);
+        if (finalize) reviews.assertTeacherUsable(questionIds);
         Map<Long, Set<String>> keys = new HashMap<>();
         for (Slot slot : structure.slots()) {
             if (!slot.partScores().isEmpty()) {

@@ -37,7 +37,8 @@ public interface PersonalQuestionMapper {
 
     List<FavoriteRow> favorites(@Param("owner") long owner, @Param("q") String keyword,
             @Param("subject") String subject, @Param("type") String questionType,
-            @Param("approvalJson") String approvalJson);
+            @Param("approvalJson") String approvalJson,
+            @Param("misiaiPublicationEnabled") boolean misiaiPublicationEnabled);
 
     List<Long> favoriteStatus(@Param("owner") long owner, @Param("ids") List<Long> ids);
 

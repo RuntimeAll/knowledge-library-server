@@ -19,6 +19,8 @@ public interface KbReviewMapper {
     int invalidAssets(Long id);
     List<Long> impacted(@Param("kind") String kind, @Param("id") Long id, @Param("limit") int limit);
     List<Long> usableIds(@Param("ids") List<Long> ids, @Param("approvalJson") String approvalJson);
+    List<Long> teacherUsableIds(@Param("ids") List<Long> ids, @Param("approvalJson") String approvalJson,
+            @Param("misiaiPublicationEnabled") boolean misiaiPublicationEnabled);
     int importIdentityMatches(ReviewModels.ImportBinding binding);
     int frozenParentMatches(@Param("questionId") Long questionId, @Param("parentId") Long parentId);
     List<com.ruoyi.knowledge.domain.KbOccurrence> candidateOccurrences(@Param("questionId") Long questionId,

@@ -76,7 +76,7 @@ public class KbMaterialServiceImpl implements IKbMaterialService {
         data.setReferenceSources(mapper.selectReferences(id));
         data.setQuestions(questions.getMany(data.getQuestionIds()));
         data.setQuestionCount(data.getQuestionIds().size());
-        data.setUnavailableQuestionIds(reviews.unavailableIds(data.getQuestionIds()).stream().map(String::valueOf).toList());
+        data.setUnavailableQuestionIds(reviews.teacherUnavailableIds(data.getQuestionIds()).stream().map(String::valueOf).toList());
         data.setSelectionValid(data.getUnavailableQuestionIds().isEmpty() && valid(data));
         data.prepareV2Read(true);
         return data;
@@ -161,7 +161,7 @@ public class KbMaterialServiceImpl implements IKbMaterialService {
             found(questionMapper.lockById(id));
         List<Long> existing = mapper.selectQuestionIds(data.getId());
         // Existing unavailable references remain visible; only newly introduced references require current approval.
-        reviews.assertUsable(data.getQuestionIds().stream().filter(id -> !existing.contains(id)).toList());
+        reviews.assertTeacherUsable(data.getQuestionIds().stream().filter(id -> !existing.contains(id)).toList());
         if (!validForWrite(data)) throw new ServiceException("选题须自身在参考范围内有当前有效的已核实真题出处", 409);
         mapper.deleteItems(data.getId());
         mapper.deleteReferences(data.getId());

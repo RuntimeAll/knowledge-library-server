@@ -161,6 +161,45 @@ class KbReviewMysqlIntegrationTest {
         assertTrue(stalePage.isEmpty(), "The approval-driven list must still check state, version and live dependency facts");
     }
 
+    @Test void misiaiPublicationIsTeacherOnlyAndRequiresTheExactCurrentIdentityAndReadyAssets() {
+        long approved = seed(), imported = seed(), other = seed(), stale = seed();
+        long failedAsset = seed(), missingAsset = seed(), draft = seed();
+        service.act(approved, "APPROVE", command(approved, "approve-standard-" + approved, 0));
+        for (long id : List.of(imported, other, stale, failedAsset, missingAsset)) {
+            assertEquals(1, jdbc.update("UPDATE kb_question SET status='READY',row_version=1 WHERE id=?", id));
+        }
+        String actor = "__misiai_publication_20261125__";
+        for (long id : List.of(imported, stale, failedAsset, missingAsset, draft)) {
+            jdbc.update("INSERT INTO kb_import_identity VALUES (?,?,?,?)",
+                    "misiai-published-v1:" + id + ":" + (id == stale || id == draft ? 0 : 1),
+                    actor, id, "a".repeat(64));
+        }
+        jdbc.update("INSERT INTO kb_import_identity VALUES (?,?,?,?)",
+                "misiai-published-v1:" + other + ":1", "another-teacher", other, "b".repeat(64));
+        jdbc.update("INSERT INTO kb_asset VALUES (?,'FAILED',?,1)", failedAsset, "b".repeat(64));
+        jdbc.update("INSERT INTO kb_question_asset VALUES (?,?)", failedAsset, failedAsset);
+        jdbc.update("UPDATE kb_question SET has_image=TRUE WHERE id=?", missingAsset);
+        var ids = List.of(approved, imported, other, stale, failedAsset, missingAsset, draft);
+        var projection = service.approvalJson();
+        assertEquals(List.of(approved), mapper.teacherUsableIds(ids, projection, false));
+        assertEquals(List.of(approved, imported), mapper.teacherUsableIds(ids, projection, true));
+        assertEquals(List.of(approved), mapper.usableIds(ids, projection));
+        assertFalse(service.readiness(imported).eligible());
+        assertThrows(ServiceException.class, () -> service.assertUsable(List.of(imported)));
+
+        var query = new KbQuestionQuery();
+        query.setPurpose("NORMAL");
+        query.setIds(ids);
+        query.setApprovalJson(projection);
+        query.useMisiaiPublication(true);
+        PageHelper.startPage(1, 1).setReasonable(false);
+        var page = (Page<KbQuestion>) questions.selectList(query);
+        assertEquals(2, page.getTotal());
+        assertEquals(List.of(imported), page.stream().map(KbQuestion::getId).toList());
+        jdbc.update("UPDATE kb_question SET row_version=2 WHERE id=?", imported);
+        assertEquals(List.of(approved), mapper.teacherUsableIds(ids, projection, true));
+    }
+
     @Test void lostCommitAcknowledgementRecoversWithoutAnotherStateChange() {
         long id = seed();
         PlatformTransactionManager lossy = new PlatformTransactionManager() {

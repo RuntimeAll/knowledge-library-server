@@ -109,6 +109,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
     @Transactional(readOnly = true)
     public List<KbQuestion> list(KbQuestionQuery query) {
         query.setPurpose(choice(query.getPurpose(), "NORMAL", "NORMAL", "MAINTENANCE"));
+        query.useMisiaiPublication("NORMAL".equals(query.getPurpose()) && reviews.misiaiPublicationEnabled());
         if ("NORMAL".equals(query.getPurpose())) {
             if (query.getStatus() != null && !"READY".equals(query.getStatus()))
                 { throw new ServiceException("NORMAL用途不能筛选非正常状态", 400); }

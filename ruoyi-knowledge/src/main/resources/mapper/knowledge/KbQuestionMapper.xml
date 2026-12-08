@@ -42,7 +42,8 @@
     </resultMap>
     <sql id="listFrom">
         <!-- Keep the FULLTEXT branch's existing access path to its stem_text index. -->
-        <bind name="approvalDriven" value="purpose == 'NORMAL' and (query == null or query == '' or matchMode != 'FULLTEXT')"/>
+        <bind name="approvalDriven" value="purpose == 'NORMAL' and !misiaiPublicationEnabled
+            and (query == null or query == '' or matchMode != 'FULLTEXT')"/>
         FROM
         <choose>
             <when test="approvalDriven">
@@ -57,7 +58,7 @@
         <where>
             <choose>
                 <when test="approvalDriven">AND kb_question.status='READY' AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/></when>
-                <when test="purpose == 'NORMAL'">AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/></when>
+                <when test="purpose == 'NORMAL'">AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherEligible"/></when>
             </choose>
             <if test="ids != null">AND kb_question.id IN <foreach collection="ids" item="qid" open="(" close=")" separator=",">#{qid}</foreach></if>
             <if test="title != null and title != ''">AND title LIKE CONCAT('%', #{title}, '%')</if>

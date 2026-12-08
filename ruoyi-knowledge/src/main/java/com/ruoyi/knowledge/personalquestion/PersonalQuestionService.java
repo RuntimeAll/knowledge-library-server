@@ -141,8 +141,9 @@ public class PersonalQuestionService {
         String typeCode = optionalCode(questionType);
         String approvalJson = keyword == null && subjectCode == null && typeCode == null
                 ? null : reviews.approvalJson();
+        boolean misiaiPublicationEnabled = reviews.misiaiPublicationEnabled();
         var page = readPage(pageNum, pageSize,
-                () -> mapper.favorites(owner, keyword, subjectCode, typeCode, approvalJson));
+                () -> mapper.favorites(owner, keyword, subjectCode, typeCode, approvalJson, misiaiPublicationEnabled));
         List<FavoriteRow> records = page.rows();
         Map<Long, KbQuestion> readable = publicQuestions(records.stream().map(FavoriteRow::sourceQuestionId).toList())
                 .stream().collect(Collectors.toMap(KbQuestion::getId, Function.identity()));

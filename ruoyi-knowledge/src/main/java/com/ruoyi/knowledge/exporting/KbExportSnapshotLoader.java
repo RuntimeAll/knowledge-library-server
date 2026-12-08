@@ -59,7 +59,7 @@ public class KbExportSnapshotLoader {
         if (ids==null || ids.isEmpty() || ids.size()>200 || ids.stream().anyMatch(Objects::isNull) || new HashSet<>(ids).size()!=ids.size())
             { throw new ServiceException("导出请选择1至200个不重复题目",400); }
         if ("NORMAL".equals(purpose)) {
-            reviews.assertUsable(ids);
+            reviews.assertTeacherUsable(ids);
             if (material!=null && !Boolean.TRUE.equals(material.getSelectionValid())) { throw new ServiceException("专项引用已失效",409); }
         }
         List<KbQuestion> selected=questions.getMany(ids);

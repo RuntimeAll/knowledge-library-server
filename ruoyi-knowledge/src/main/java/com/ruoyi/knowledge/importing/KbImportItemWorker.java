@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** One question, its provenance and result receipt commit together. */
 @Service
 public class KbImportItemWorker {
+    private static final String MIGRATION_PUBLICATION_ACTOR = "__misiai_publication_20261125__";
+    private static final String MIGRATION_PUBLICATION_PREFIX = "misiai-published-v1:";
     private final IKbQuestionService questions;
     private final IKbSourceService sources;
     private final KbImportMapper mapper;
@@ -41,10 +43,11 @@ public class KbImportItemWorker {
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "NONE")
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public KbImportItem write(KbImportBatch batch, int order, ResolvedArticle resolved) {
+        HtmlQuestionDocument document = resolved.document();
+        rejectMigrationPublicationIdentity(batch, document);
         guard(batch);
         KbImportItem previous = mapper.selectItem(batch.getBatchId(), order);
         if (previous != null) return previous;
-        HtmlQuestionDocument document = resolved.document();
         KbImportIdentity identity = null;
         if (!"update".equals(document.intent())) {
             KbImportIdentity existing = mapper.selectIdentity(batch.getCreateBy(), document.clientKey());
@@ -127,6 +130,7 @@ public class KbImportItemWorker {
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "NONE")
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public KbImportItem reuse(KbImportBatch batch, int order, HtmlQuestionDocument document, String fingerprint) {
+        rejectMigrationPublicationIdentity(batch, document);
         guard(batch);
         KbImportItem previous = mapper.selectItem(batch.getBatchId(), order);
         if (previous != null) return previous;
@@ -152,6 +156,13 @@ public class KbImportItemWorker {
         if (old == null) mapper.insertResource(resource);
         else if (!old.getSha256().equals(resource.getSha256()) || !old.getAssetId().equals(resource.getAssetId())) {
             throw new ServiceException("已接收资源清单与原请求不一致", 409);
+        }
+    }
+
+    private static void rejectMigrationPublicationIdentity(KbImportBatch batch, HtmlQuestionDocument document) {
+        if (MIGRATION_PUBLICATION_ACTOR.equalsIgnoreCase(batch.getCreateBy())
+                || document.clientKey().regionMatches(true, 0, MIGRATION_PUBLICATION_PREFIX, 0, MIGRATION_PUBLICATION_PREFIX.length())) {
+            throw new ServiceException("该导入标识保留给幂思迁移", 400);
         }
     }
 

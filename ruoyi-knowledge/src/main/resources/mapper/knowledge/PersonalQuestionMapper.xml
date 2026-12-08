@@ -71,7 +71,7 @@
         </if>
         WHERE f.owner_id=#{owner}
         <if test="q != null or subject != null or type != null">
-          AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/>
+          AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherEligible"/>
         </if>
         <if test="q != null">
           AND (kb_question.title LIKE CONCAT('%', #{q}, '%') ESCAPE '!'
