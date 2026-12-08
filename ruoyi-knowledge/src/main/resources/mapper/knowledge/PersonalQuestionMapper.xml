@@ -68,6 +68,7 @@
         SELECT f.source_question_id, f.create_time FROM kb_personal_question_favorite f
         <if test="q != null or subject != null or type != null">
           JOIN kb_question ON kb_question.id=f.source_question_id
+          <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherApprovalJoin"/>
         </if>
         WHERE f.owner_id=#{owner}
         <if test="q != null or subject != null or type != null">

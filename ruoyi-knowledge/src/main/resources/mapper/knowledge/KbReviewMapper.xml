@@ -126,10 +126,22 @@
       AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/>
     )
   </sql>
+  <sql id="teacherApprovalJoin">
+    <if test="misiaiPublicationEnabled">
+      <!-- DISTINCT prevents derived-table merging, so approval facts are checked once per statement. -->
+      LEFT JOIN (
+        SELECT DISTINCT kb_question.id AS approved_id
+        FROM <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalRows"/>
+        STRAIGHT_JOIN kb_question ON kb_question.id=a.question_id AND kb_question.row_version=a.row_version
+        WHERE kb_question.status='READY' AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/>
+      ) local_review ON local_review.approved_id=kb_question.id
+    </if>
+  </sql>
   <sql id="teacherEligible">
     <choose>
       <when test="misiaiPublicationEnabled">
-        kb_question.status='READY' AND CASE WHEN
+        kb_question.status='READY' AND (
+          local_review.approved_id IS NOT NULL OR (
           EXISTS(
             SELECT 1 FROM kb_import_identity imported
             WHERE imported.create_by='__misiai_publication_20261125__'
@@ -146,13 +158,16 @@
             SELECT 1 FROM kb_question_asset qa LEFT JOIN kb_asset asset ON asset.asset_id=qa.asset_id
             WHERE qa.question_id=kb_question.id AND (asset.status IS NULL OR asset.status&lt;&gt;'READY')
           )
-        THEN TRUE ELSE <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/> END
+          )
+        )
       </when>
       <otherwise><include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/></otherwise>
     </choose>
   </sql>
   <select id="teacherUsableIds" resultType="long">
-    SELECT kb_question.id FROM kb_question WHERE kb_question.id IN
+    SELECT kb_question.id FROM kb_question
+    <include refid="teacherApprovalJoin"/>
+    WHERE kb_question.id IN
     <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
     AND <include refid="teacherEligible"/> ORDER BY kb_question.id
   </select>

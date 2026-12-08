@@ -163,13 +163,15 @@ class KbReviewMysqlIntegrationTest {
 
     @Test void misiaiPublicationIsTeacherOnlyAndRequiresTheExactCurrentIdentityAndReadyAssets() {
         long approved = seed(), imported = seed(), other = seed(), stale = seed();
-        long failedAsset = seed(), missingAsset = seed(), draft = seed();
+        long failedAsset = seed(), missingAsset = seed(), draft = seed(), staleApproval = seed();
         service.act(approved, "APPROVE", command(approved, "approve-standard-" + approved, 0));
+        service.act(staleApproval, "APPROVE", command(staleApproval, "approve-stale-" + staleApproval, 0));
+        jdbc.update("UPDATE kb_source SET row_version=1 WHERE id=?", staleApproval);
         for (long id : List.of(imported, other, stale, failedAsset, missingAsset)) {
             assertEquals(1, jdbc.update("UPDATE kb_question SET status='READY',row_version=1 WHERE id=?", id));
         }
         String actor = "__misiai_publication_20261125__";
-        for (long id : List.of(imported, stale, failedAsset, missingAsset, draft)) {
+        for (long id : List.of(approved, imported, stale, failedAsset, missingAsset, draft)) {
             jdbc.update("INSERT INTO kb_import_identity VALUES (?,?,?,?)",
                     "misiai-published-v1:" + id + ":" + (id == stale || id == draft ? 0 : 1),
                     actor, id, "a".repeat(64));
@@ -179,7 +181,7 @@ class KbReviewMysqlIntegrationTest {
         jdbc.update("INSERT INTO kb_asset VALUES (?,'FAILED',?,1)", failedAsset, "b".repeat(64));
         jdbc.update("INSERT INTO kb_question_asset VALUES (?,?)", failedAsset, failedAsset);
         jdbc.update("UPDATE kb_question SET has_image=TRUE WHERE id=?", missingAsset);
-        var ids = List.of(approved, imported, other, stale, failedAsset, missingAsset, draft);
+        var ids = List.of(approved, imported, other, stale, failedAsset, missingAsset, draft, staleApproval);
         var projection = service.approvalJson();
         assertEquals(List.of(approved), mapper.teacherUsableIds(ids, projection, false));
         assertEquals(List.of(approved, imported), mapper.teacherUsableIds(ids, projection, true));

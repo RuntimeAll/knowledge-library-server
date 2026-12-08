@@ -51,7 +51,12 @@
                 <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalRows"/>
                 STRAIGHT_JOIN kb_question ON kb_question.id=a.question_id AND kb_question.row_version=a.row_version
             </when>
-            <otherwise>kb_question</otherwise>
+            <otherwise>
+                kb_question
+                <if test="purpose == 'NORMAL'">
+                    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherApprovalJoin"/>
+                </if>
+            </otherwise>
         </choose>
     </sql>
     <sql id="listWhere">
