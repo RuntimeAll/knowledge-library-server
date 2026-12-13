@@ -224,6 +224,25 @@ public class KbQuestionQuery {
         difficultyLevels = value == null ? null : List.copyOf(value);
     }
 
+    private String methodCode;
+    private String methodRole;
+
+    public String getMethodCode() { return methodCode; }
+    public void setMethodCode(String value) {
+        if (value != null && !value.matches("[A-Z][A-Z0-9_]{0,63}")) {
+            throw new com.ruoyi.common.exception.ServiceException("methodCode 须为有效编码", 400);
+        }
+        methodCode = value;
+    }
+
+    public String getMethodRole() { return methodRole; }
+    public void setMethodRole(String value) {
+        if (value != null && !List.of("MAIN", "AUX").contains(value)) {
+            throw new com.ruoyi.common.exception.ServiceException("methodRole 须为 MAIN 或 AUX", 400);
+        }
+        methodRole = value;
+    }
+
     public String getCreationKind() {
         return creationKind;
     }

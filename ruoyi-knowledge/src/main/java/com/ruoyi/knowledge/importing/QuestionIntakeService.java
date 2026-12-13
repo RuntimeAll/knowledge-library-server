@@ -78,6 +78,11 @@ public class QuestionIntakeService {
         String version = root.path("schemaVersion").asString();
         if (QuestionV2Validator.SCHEMA.equals(version)) {
             var input = v2.validate(root);
+            if (input.request().path("records").valueStream()
+                    .anyMatch(record -> "update".equals(record.path("intent").asString()))
+                    && !SecurityUtils.hasPermi("knowledge:question:edit")) {
+                throw new ServiceException("修订公共题需要题目修改权限", 403);
+            }
             String key = input.request().path("idempotencyKey").asString();
             Long sourceId = QuestionV2Validator.optionalId(input.request(), "sourceId");
             KbExamSourcePreflight check = sourceId == null ? null : sourcePreflight(sourceId);

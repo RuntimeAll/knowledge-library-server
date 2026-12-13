@@ -25,7 +25,7 @@ public interface QuestionV2Mapper {
     @Select("""
         <script>
         SELECT COUNT(*) FROM kb_outline_node n JOIN kb_outline o ON n.outline_id=o.id
-        WHERE o.subject=#{subject} AND o.catalog_kind='TEXTBOOK' AND n.id IN
+        WHERE o.subject=#{subject} AND o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED' AND n.id IN
         <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
         </script>
         """)

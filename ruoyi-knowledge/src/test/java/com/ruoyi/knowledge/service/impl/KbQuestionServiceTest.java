@@ -43,7 +43,8 @@ class KbQuestionServiceTest {
                         mock(IKbKpService.class),
                         mock(IKbAssetService.class),
                         mock(KbOccurrenceMapper.class),
-                        mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class));
+                        mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class),
+                    mock(com.ruoyi.knowledge.importing.QuestionSharedContentService.class));
         persisted = new KbQuestion();
         persisted.setId(1L);
         persisted.setRowVersion(3L);

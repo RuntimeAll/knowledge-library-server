@@ -36,7 +36,8 @@ class KbListBatchingTest {
         KbOccurrenceMapper occurrences = mock(KbOccurrenceMapper.class);
         KbQuestionServiceImpl service = new KbQuestionServiceImpl(questions, mock(KbKpMapper.class),
                 mock(IKbKpService.class), mock(IKbAssetService.class), occurrences,
-                mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class));
+                mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class),
+                    mock(com.ruoyi.knowledge.importing.QuestionSharedContentService.class));
         List<Long> ids = IntStream.rangeClosed(1, 20).mapToObj(i -> (long) i).toList();
         List<KbQuestion> stored = new ArrayList<>();
         for (int index = ids.size() - 1; index >= 0; index--) {
@@ -94,7 +95,8 @@ class KbListBatchingTest {
             KbQuestionMapper questions = mock(KbQuestionMapper.class);
             KbOccurrenceMapper occurrences = mock(KbOccurrenceMapper.class);
             KbQuestionServiceImpl service = new KbQuestionServiceImpl(questions, mock(KbKpMapper.class),
-                    mock(IKbKpService.class), mock(IKbAssetService.class), occurrences, mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class));
+                    mock(IKbKpService.class), mock(IKbAssetService.class), occurrences, mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class),
+                    mock(com.ruoyi.knowledge.importing.QuestionSharedContentService.class));
             Page<KbQuestion> page = new Page<>(2, pageSize);
             page.setTotal(97);
             List<Long> ids = IntStream.range(0, pageSize).mapToObj(i -> 100L - i).toList();
@@ -190,7 +192,8 @@ class KbListBatchingTest {
         KbQuestionMapper questions = mock(KbQuestionMapper.class);
         KbOccurrenceMapper occurrences = mock(KbOccurrenceMapper.class);
         KbQuestionServiceImpl questionService = new KbQuestionServiceImpl(questions, mock(KbKpMapper.class),
-                mock(IKbKpService.class), mock(IKbAssetService.class), occurrences, mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class));
+                mock(IKbKpService.class), mock(IKbAssetService.class), occurrences, mock(KnowledgeDictionary.class), mock(com.ruoyi.knowledge.review.KbReviewService.class),
+                    mock(com.ruoyi.knowledge.importing.QuestionSharedContentService.class));
         Page<KbQuestion> emptyQuestions = new Page<>(100, 10); emptyQuestions.setTotal(3);
         when(questions.selectList(any())).thenReturn(emptyQuestions);
         assertSame(emptyQuestions, questionService.list(new KbQuestionQuery()));

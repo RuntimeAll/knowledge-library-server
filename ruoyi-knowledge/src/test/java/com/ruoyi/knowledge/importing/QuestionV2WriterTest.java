@@ -31,7 +31,7 @@ class QuestionV2WriterTest {
         var ledger = mock(KbReviewLedger.class);
         var codec = new KbHtmlCodec();
         var writer = new QuestionV2Writer(batches, persistence, questions, mock(IKbSourceService.class),
-                mock(IKbAssetService.class), codec);
+                mock(IKbAssetService.class), codec, mock(QuestionSharedContentService.class));
         var proofs = new KbReviewProofs(ledger, null, null, null, null, null, codec);
         var batch = new KbImportBatch();
         batch.setBatchId(1L);
@@ -89,7 +89,7 @@ class QuestionV2WriterTest {
         var persistence = mock(QuestionV2Mapper.class);
         var questions = mock(IKbQuestionService.class);
         var writer = new QuestionV2Writer(batches, persistence, questions, mock(IKbSourceService.class),
-                mock(IKbAssetService.class), new KbHtmlCodec());
+                mock(IKbAssetService.class), new KbHtmlCodec(), mock(QuestionSharedContentService.class));
         var batch = new KbImportBatch();
         batch.setBatchId(1L);
         batch.setClaimToken("lease");
@@ -144,7 +144,7 @@ class QuestionV2WriterTest {
         var persistence = mock(QuestionV2Mapper.class);
         var questions = mock(IKbQuestionService.class);
         var writer = new QuestionV2Writer(batches, persistence, questions, mock(IKbSourceService.class),
-                mock(IKbAssetService.class), new KbHtmlCodec());
+                mock(IKbAssetService.class), new KbHtmlCodec(), mock(QuestionSharedContentService.class));
         var batch = new KbImportBatch();
         batch.setBatchId(1L);
         batch.setClaimToken("test-claim");

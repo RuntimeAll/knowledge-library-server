@@ -16,6 +16,7 @@ import com.ruoyi.knowledge.domain.KbQuestionKp;
 import com.ruoyi.knowledge.dto.KbLineage;
 import com.ruoyi.knowledge.dto.KbQuestionQuery;
 import com.ruoyi.knowledge.html.KbHtmlLayout;
+import com.ruoyi.knowledge.importing.QuestionSharedContentService;
 import com.ruoyi.knowledge.mapper.KbKpMapper;
 import com.ruoyi.knowledge.mapper.KbOccurrenceMapper;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
@@ -41,6 +42,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
     private final IKbAssetService assets;
     private final KbOccurrenceMapper occurrences;
     private final KnowledgeDictionary dictionary;
+    private final QuestionSharedContentService shared;
     private final com.ruoyi.knowledge.review.KbReviewService reviews;
 
     public KbQuestionServiceImpl(
@@ -50,7 +52,8 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
             IKbAssetService assets,
             KbOccurrenceMapper occurrences,
             KnowledgeDictionary dictionary,
-            com.ruoyi.knowledge.review.KbReviewService reviews) {
+            com.ruoyi.knowledge.review.KbReviewService reviews,
+            QuestionSharedContentService shared) {
         this.mapper = mapper;
         this.points = points;
         this.kpService = kpService;
@@ -58,6 +61,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         this.occurrences = occurrences;
         this.dictionary = dictionary;
         this.reviews = reviews;
+        this.shared = shared;
     }
 
     public void prepareQuery(KbQuestionQuery query) {
@@ -98,11 +102,12 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         if (query.getExamYear() != null && (query.getExamYear() < 1 || query.getExamYear() > 9999))
             throw new ServiceException("考试年份无效", 400);
         query.setMatchMode(choice(query.getMatchMode(), "CONTAINS", "CONTAINS", "FULLTEXT"));
-        if (query.getKpId() != null)
-            query.setMatchedIds(
-                    new ArrayList<>(
-                            kpService.matchingQuestionIds(
-                                    query.getKpId(), !Boolean.FALSE.equals(query.getExpand()))));
+        if (query.getMethodRole() != null && query.getMethodCode() == null)
+            throw new ServiceException("methodRole 需要 methodCode", 400);
+        if (query.getKpId() != null) {
+            if (Boolean.FALSE.equals(query.getExpand())) found(points.selectById(query.getKpId()));
+            else query.setMatchedIds(new ArrayList<>(kpService.matchingQuestionIds(query.getKpId(), true)));
+        }
     }
 
     @com.ruoyi.knowledge.review.KbQualityRead
@@ -219,7 +224,9 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
                 && Objects.equals(input.getDifficultyCoefficient(), old.getDifficultyCoefficient())
                 && Objects.equals(input.getRemark(), old.getRemark())) return get(old.getId());
         changed(mapper.updateDifficultyMetadata(input));
-        return get(old.getId());
+        KbQuestion saved = get(old.getId());
+        if (saved.getContentRevisionId() != null) shared.revisePublicDifficulty(saved);
+        return saved;
     }
 
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "QUESTION")

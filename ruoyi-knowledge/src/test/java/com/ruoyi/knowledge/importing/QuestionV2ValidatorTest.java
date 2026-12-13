@@ -1,14 +1,43 @@
 package com.ruoyi.knowledge.importing;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
+import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.knowledge.importing.mapper.KbImportMapper;
+import com.ruoyi.knowledge.storage.IKbAssetService;
 import java.io.IOException;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import tools.jackson.databind.node.ObjectNode;
 
 class QuestionV2ValidatorTest {
     private final QuestionV2Validator validator = new QuestionV2Validator();
+
+    @Test
+    void anImportOnlyAccountCannotRevisePublicQuestions() throws IOException {
+        var root = fixture();
+        var request = (ObjectNode) root.path("request");
+        request.put("origin", "local-development");
+        var record = (ObjectNode) request.path("records").get(0);
+        record.put("intent", "update").put("questionId", "23").put("rowVersion", "1");
+        var batches = mock(KbImportMapper.class);
+        var intake = new QuestionIntakeService(null, validator, null, null, mock(IKbAssetService.class),
+                batches, null, null, null, null);
+        var login = new LoginUser(77L, null, null, Set.of("knowledge:import:execute"));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null));
+        try {
+            var error = assertThrows(ServiceException.class,
+                    () -> intake.submit(QuestionV2Validator.JSON.writeValueAsBytes(root), null));
+            assertEquals(403, error.getCode());
+            verifyNoInteractions(batches);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
 
     @Test
     void acceptsFiveBandMetadataOnlyOnNewQuestionsAndChecksSource() throws IOException {

@@ -816,7 +816,7 @@ class CoreApiExportTest {
     private List<Map<String, Object>> observed() throws Exception {
         var mapping = context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
         List<Map<String, Object>> result = new ArrayList<>();
-        Path root = projectRoot();
+        Path backend = backendRoot(projectRoot());
         for (var entry : mapping.getHandlerMethods().entrySet()) {
             var handler = entry.getValue();
             if (!handler.getBeanType().getName().startsWith("com.ruoyi.web.controller.")) {
@@ -837,7 +837,7 @@ class CoreApiExportTest {
                     }
                     item.put("source", handler.getBeanType().getName() + "#" + handler.getMethod().getName());
                     item.put("sourceFile", sourceFile);
-                    item.put("sourceHash", sha(Files.readAllBytes(root.resolve(sourceFile))));
+                    item.put("sourceHash", sha(Files.readAllBytes(backend.resolve(sourceFile.substring("backend/".length())))));
                     result.add(item);
                 }
             }
@@ -847,23 +847,35 @@ class CoreApiExportTest {
     }
 
     static Path projectRoot() {
-        Path path = Path.of("").toAbsolutePath();
-        while (path != null && !Files.isDirectory(path.resolve("backend/ruoyi-admin"))) {
-            path = path.getParent();
+        Path standalone = null;
+        for (Path path = Path.of("").toAbsolutePath(); path != null; path = path.getParent()) {
+            Path integratedBackend = path.resolve("backend");
+            if (Files.isDirectory(integratedBackend.resolve("ruoyi-admin"))
+                    && (standalone == null || standalone.equals(integratedBackend))) {
+                return path;
+            }
+            if (standalone == null && Files.isRegularFile(path.resolve("ruoyi-admin/pom.xml"))) {
+                standalone = path;
+            }
         }
-        if (path == null) { throw new IllegalStateException("Cannot find codeplace"); }
-        return path;
+        if (standalone == null) throw new IllegalStateException("Cannot find the backend source tree");
+        return standalone;
+    }
+
+    private static Path backendRoot(Path root) {
+        return Files.isDirectory(root.resolve("backend/ruoyi-admin")) ? root.resolve("backend") : root;
     }
 
     static String sourceDigest(Path root) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (var stream = Files.walk(root.resolve("backend"))) {
+        Path backend = backendRoot(root);
+        try (var stream = Files.walk(backend)) {
             List<Path> paths = stream.filter(Files::isRegularFile)
-                    .filter(path -> !path.toString().matches(".*[/](target|\\.git|node_modules)[/].*"))
+                    .filter(path -> !path.toString().matches(".*[/](target|\\.git|\\.runtime|node_modules)[/].*"))
                     .filter(path -> path.toString().matches(".*\\.(java|xml|yml|yaml|json|properties)$"))
-                    .sorted(Comparator.comparing(path -> root.relativize(path).toString())).toList();
+                    .sorted(Comparator.comparing(path -> backend.relativize(path).toString())).toList();
             for (Path path : paths) {
-                String row = root.relativize(path) + "\0" + sha(Files.readAllBytes(path)) + "\n";
+                String row = "backend/" + backend.relativize(path) + "\0" + sha(Files.readAllBytes(path)) + "\n";
                 digest.update(row.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
         }

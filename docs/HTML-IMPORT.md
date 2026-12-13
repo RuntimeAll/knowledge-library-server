@@ -82,3 +82,11 @@ ZIP 包含 `index.html`、`questions/<id>.html`、`manifest.json`、`assets/` �
 CLI：`python tools/knowledge-client.py resume BATCH_ID --receipt .runtime/resumed.json --run-id ORIGINAL_TEST_RUN`。凭据只取进程环境 `KB_USERNAME` / `KB_PASSWORD`；正式非测试批次省略run-id。保持同一创建账号。
 
 测试清理先按已核对batchIds删除 `kb_import_resource`、逐题回执和批次，再处理精确资产ID及对象版本，不能仅凭路径前缀批量删除。已删除题目的稳定外部键保留删除语义，旧请求不会自动复活题目；确需重新新建时使用新clientKey。
+
+## V2 共享题元
+
+`POST /knowledge/import/intake` 的 V2 公共题修订同时要求 `knowledge:import:execute` 和 `knowledge:question:edit`。题目的当前版、稳定题元关系、不可变修订、修订资产引用和单题回执随同一数据库事务写入。迁移 `sql/knowledge-question-shared-content-20261213.sql` 在五档扩展与个人副本表之后执行。
+
+`GET /knowledge/question/{id}?includeRecord=true` 返回当前 `rowVersion`、只读 `questionV2`，以及有共享修订时的 `contentRevisionId`。修订版本用于追溯题面，行版本用于并发校验。历史题保留已有正文和查询回退。
+
+`GET /knowledge/question/list` 可将 `methodCode`、可选 `methodRole=MAIN|AUX` 与 `kpId`、教材章节和 `difficultyLevels` 组合查询。请求缺省的字段保留原值。按原方法名切换主辅时保留已有编码，可能隐式丢码的修订返回业务 409。明确以 `null` 或空数组清空整组解法可继续提交。

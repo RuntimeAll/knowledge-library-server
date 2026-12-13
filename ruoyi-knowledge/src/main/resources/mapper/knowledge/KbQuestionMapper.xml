@@ -5,6 +5,7 @@
 <mapper namespace="com.ruoyi.knowledge.mapper.KbQuestionMapper">
     <resultMap id="result" type="com.ruoyi.knowledge.domain.KbQuestion">
         <result property="id" column="id"/>
+        <result property="contentRevisionId" column="content_revision_id"/>
         <result property="v2RecordJson" column="v2_record_json"/>
         <result property="title" column="title"/>
         <result property="stemHtml" column="stem_html"/>
@@ -35,7 +36,11 @@
         <result property="updateTime" column="update_time"/>
         <result property="remark" column="remark"/>
     </resultMap>
-    <select id="selectById" resultMap="result">SELECT * FROM kb_question WHERE id=#{id}</select>
+    <select id="selectById" resultMap="result">
+        SELECT q.*, (SELECT content.current_revision_id FROM kb_question_content content
+                    WHERE content.public_question_id=q.id) AS content_revision_id
+        FROM kb_question q WHERE q.id=#{id}
+    </select>
     <select id="lockById" resultMap="result">SELECT * FROM kb_question WHERE id=#{id} FOR UPDATE</select>
     <resultMap id="listResult" type="com.ruoyi.knowledge.domain.KbQuestion" extends="result">
         <result property="isRealExam" column="is_real_exam"/>
@@ -83,8 +88,35 @@
             <if test="questionType != null and questionType != ''">AND question_type=#{questionType}</if>
             <if test="difficulty != null and difficulty != ''">AND difficulty=#{difficulty}</if>
             <if test="difficultyLevels != null">
-                AND kb_question.difficulty_level IN
+                AND COALESCE(
+                    (SELECT content.difficulty_level FROM kb_question_content content
+                     WHERE content.public_question_id=kb_question.id),
+                    kb_question.difficulty_level
+                ) IN
                 <foreach collection="difficultyLevels" item="difficultyLevel" open="(" close=")" separator=",">#{difficultyLevel}</foreach>
+            </if>
+            <if test="methodCode != null">
+                AND (
+                    EXISTS(SELECT 1 FROM kb_question_content content
+                        JOIN kb_question_content_method method ON method.content_id=content.id
+                        WHERE content.public_question_id=kb_question.id AND method.method_code=#{methodCode}
+                        <if test="methodRole != null">AND method.role=#{methodRole}</if>)
+                    OR (NOT <include refid="hasSharedContent"/> AND EXISTS(
+                        SELECT 1 FROM JSON_TABLE(COALESCE(kb_question.v2_record_json, JSON_OBJECT()),
+                          '$.metadata.methods[*]' COLUMNS (method_code VARCHAR(64) PATH '$.methodCode',
+                                                           method_role VARCHAR(4) PATH '$.role')) methods
+                        WHERE BINARY methods.method_code=#{methodCode}
+                        <if test="methodRole != null">AND BINARY methods.method_role=#{methodRole}</if>))
+                )
+            </if>
+            <if test="kpId != null and expand == false">
+                AND (
+                    EXISTS(SELECT 1 FROM kb_question_content content
+                        JOIN kb_question_content_kp point ON point.content_id=content.id
+                        WHERE content.public_question_id=kb_question.id AND point.kp_id=#{kpId})
+                    OR (NOT <include refid="hasSharedContent"/> AND EXISTS(SELECT 1 FROM kb_question_kp point
+                        WHERE point.question_id=kb_question.id AND point.kp_id=#{kpId}))
+                )
             </if>
             <if test="creationKind != null and creationKind != ''">AND creation_kind=#{creationKind}</if>
             <if test="hasImage != null">AND has_image=#{hasImage}</if>
@@ -109,58 +141,33 @@
               )
             </if>
             <if test="wrongOnly == true or wrongSourceId != null">AND EXISTS(SELECT 1 FROM kb_question_source wqs JOIN kb_occurrence_collection wc ON wc.occurrence_id=wqs.id AND wc.collection_kind='WRONG_QUESTION' WHERE wqs.question_id=kb_question.id <if test="wrongSourceId != null">AND wqs.source_id=#{wrongSourceId}</if>)</if>
-            <if test="textbookFiltered">
+            <if test="textbookFiltered or outlineId != null or outlineNodeId != null">
                 AND CASE
+                    WHEN <include refid="hasSharedContent"/> THEN
+                        CASE WHEN EXISTS (
+                            SELECT 1 FROM kb_question_content content
+                            JOIN kb_question_content_chapter refs ON refs.content_id=content.id
+                            WHERE content.public_question_id=kb_question.id
+                        )
+                        THEN EXISTS (
+                            SELECT 1 FROM kb_question_content content
+                            JOIN kb_question_content_chapter refs ON refs.content_id=content.id
+                            JOIN kb_outline_node n ON n.id=refs.outline_node_id
+                            JOIN kb_outline o ON o.id=n.outline_id
+                            WHERE content.public_question_id=kb_question.id
+                            <include refid="chapterConditions"/>
+                        )
+                        ELSE <include refid="inferredChapterFilter"/>
+                        END
                     WHEN JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json, '$.metadata.chapterRefs')) = 'ARRAY'
-                    THEN EXISTS(
+                    THEN EXISTS (
                         SELECT 1 FROM JSON_TABLE(COALESCE(kb_question.v2_record_json, JSON_OBJECT()),
                             '$.metadata.chapterRefs[*]' COLUMNS (node_id BIGINT PATH '$.nodeId')) AS refs
                         JOIN kb_outline_node n ON n.id=refs.node_id
                         JOIN kb_outline o ON o.id=n.outline_id
-                        WHERE <include refid="textbookConditions"/>
-                        <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
+                        WHERE 1=1 <include refid="chapterConditions"/>
                     )
-                    ELSE EXISTS(
-                        SELECT 1 FROM kb_question_kp qk
-                        <choose>
-                            <when test="outlineNodeId != null">
-                                JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
-                                JOIN kb_outline_node n ON n.id=nk.node_id
-                                JOIN kb_outline o ON o.id=n.outline_id
-                            </when>
-                            <otherwise>
-                                JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id
-                                JOIN kb_outline o ON o.id=ko.outline_id
-                            </otherwise>
-                        </choose>
-                        WHERE qk.question_id=kb_question.id AND <include refid="textbookConditions"/>
-                        <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
-                    )
-                END
-            </if>
-            <if test="!textbookFiltered and (outlineId != null or outlineNodeId != null)">
-                AND CASE
-                    WHEN JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json, '$.metadata.chapterRefs')) = 'ARRAY'
-                    THEN EXISTS(
-                        SELECT 1 FROM JSON_TABLE(COALESCE(kb_question.v2_record_json, JSON_OBJECT()),
-                            '$.metadata.chapterRefs[*]' COLUMNS (node_id BIGINT PATH '$.nodeId')) AS refs
-                        JOIN kb_outline_node n ON n.id=refs.node_id
-                        WHERE 1=1
-                        <if test="outlineId != null">AND n.outline_id=#{outlineId}</if>
-                        <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
-                    )
-                    ELSE (
-                        1=1
-                        <if test="outlineId != null">AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id WHERE qk.question_id=kb_question.id AND ko.outline_id=#{outlineId})</if>
-                        <if test="outlineNodeId != null">
-                            AND EXISTS(
-                                SELECT 1 FROM kb_question_kp qk
-                                JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
-                                WHERE qk.question_id=kb_question.id
-                                <include refid="outlineNodeScope"><property name="nodeColumn" value="nk.node_id"/></include>
-                            )
-                        </if>
-                    )
+                    ELSE <include refid="inferredChapterFilter"/>
                 END
             </if>
             <if test="sourceIds != null">
@@ -202,6 +209,50 @@
         )
         SELECT id FROM outline_subtree ORDER BY id
     </select>
+    <sql id="hasSharedContent">
+        EXISTS(SELECT 1 FROM kb_question_content content WHERE content.public_question_id=kb_question.id)
+    </sql>
+    <sql id="chapterConditions">
+        <choose>
+            <when test="textbookFiltered">AND <include refid="textbookConditions"/></when>
+            <when test="outlineId != null">AND n.outline_id=#{outlineId}</when>
+        </choose>
+        <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
+    </sql>
+    <sql id="inferredChapterFilter">
+        <choose>
+            <when test="textbookFiltered">
+                EXISTS(
+                    SELECT 1 FROM kb_question_kp qk
+                    <choose>
+                        <when test="outlineNodeId != null">
+                            JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
+                            JOIN kb_outline_node n ON n.id=nk.node_id
+                            JOIN kb_outline o ON o.id=n.outline_id
+                        </when>
+                        <otherwise>
+                            JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id
+                            JOIN kb_outline o ON o.id=ko.outline_id
+                        </otherwise>
+                    </choose>
+                    WHERE qk.question_id=kb_question.id AND <include refid="textbookConditions"/>
+                    <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
+                )
+            </when>
+            <otherwise>
+                (1=1
+                <if test="outlineId != null">
+                    AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id
+                        WHERE qk.question_id=kb_question.id AND ko.outline_id=#{outlineId})
+                </if>
+                <if test="outlineNodeId != null">
+                    AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
+                        WHERE qk.question_id=kb_question.id
+                        <include refid="outlineNodeScope"><property name="nodeColumn" value="nk.node_id"/></include>)
+                </if>)
+            </otherwise>
+        </choose>
+    </sql>
     <sql id="textbookConditions">
         o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED' AND o.subject=kb_question.subject
         <if test="outlineId != null">AND o.id=#{outlineId}</if>

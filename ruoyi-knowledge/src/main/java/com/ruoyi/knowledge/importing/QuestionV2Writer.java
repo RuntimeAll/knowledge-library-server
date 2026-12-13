@@ -38,15 +38,18 @@ public class QuestionV2Writer {
     private final IKbSourceService sources;
     private final IKbAssetService assets;
     private final KbHtmlCodec html;
+    private final QuestionSharedContentService shared;
 
     public QuestionV2Writer(KbImportMapper batches, QuestionV2Mapper persistence, IKbQuestionService questions,
-                            IKbSourceService sources, IKbAssetService assets, KbHtmlCodec html) {
+                            IKbSourceService sources, IKbAssetService assets, KbHtmlCodec html,
+                            QuestionSharedContentService shared) {
         this.batches = batches;
         this.persistence = persistence;
         this.questions = questions;
         this.sources = sources;
         this.assets = assets;
         this.html = html;
+        this.shared = shared;
     }
 
     void validateBatch(QuestionV2Validator.Input input, Long sourceId, String instance) {
@@ -103,12 +106,10 @@ public class QuestionV2Writer {
         Set<String> partKeys = QuestionV2Validator.structure(canonical, key, true);
         JsonNode occurrence = evidence.path("examOccurrence");
         if (!occurrence.isMissingNode()) QuestionV2Validator.validateOccurrence(occurrence, key, partKeys, true);
-        ObjectNode body = QuestionV2Validator.JSON.createObjectNode();
-        for (String name : List.of("stemHtml", "options", "items")) {
-            if (canonical.has(name)) body.set(name, canonical.path(name).deepCopy());
-        }
-        for (JsonNode part : body.path("items")) ((ObjectNode) part).remove(List.of("answerHtml", "analysisHtml", "stem"));
-        String provenance = provenanceHash(body, byId);
+        ObjectNode body = sourceBody(canonical);
+        JsonNode priorRecord = update ? QuestionV2Validator.JSON.readTree(old.getV2RecordJson()) : null;
+        String provenance = priorRecord != null && priorRecord.hasNonNull("sourceFingerprint") && body.equals(sourceBody(priorRecord))
+                ? priorRecord.path("sourceFingerprint").asString() : provenanceHash(body, byId);
         canonical.put("sourceFingerprint", provenance);
         canonical.put("sourceFingerprintVersion", "question-source/v2-sha256");
 
@@ -120,7 +121,9 @@ public class QuestionV2Writer {
         ObjectNode snapshot = canonical.path("sourceSnapshot").isObject()
                 ? (ObjectNode) canonical.path("sourceSnapshot") : canonical.putObject("sourceSnapshot");
         if (batch.getSourceId() != null) snapshot.put("sourceId", Long.toString(batch.getSourceId()));
-        snapshot.set("intakeEvidence", evidence);
+        ObjectNode savedEvidence = snapshot.path("intakeEvidence").isObject()
+                ? (ObjectNode) snapshot.path("intakeEvidence") : snapshot.putObject("intakeEvidence");
+        evidence.properties().forEach(field -> savedEvidence.set(field.getKey(), field.getValue()));
         if (evidence.has("missingKnowledgePointReason"))
             snapshot.set("missingKnowledgePointReason", evidence.path("missingKnowledgePointReason"));
         if (!images.isEmpty()) {
@@ -152,6 +155,9 @@ public class QuestionV2Writer {
 
         stripRequestDerivation(canonical);
         KbQuestion input = projection(canonical, old, batch, record, key, provenance);
+        pruneResourceAliases(snapshot, input.getAssetIds());
+        boolean contentChanged = !update || !sameRecord(old, canonical);
+        if (update && contentChanged) validateChapterSubjects(canonicalMetadata, key);
         KbQuestion saved;
         if (update) {
             for (KbOccurrence current : sources.occurrences(old.getId(), null)) {
@@ -161,7 +167,7 @@ public class QuestionV2Writer {
                 }
             }
             saved = questions.updateImportedQuestion(input);
-            if (saved.getRowVersion().equals(old.getRowVersion()) && !sameRecord(old, canonical)) {
+            if (saved.getRowVersion().equals(old.getRowVersion()) && contentChanged) {
                 if (persistence.advanceQuestion(saved.getId(), saved.getRowVersion(), batch.getCreateBy()) != 1)
                     throw new ServiceException(key + " 题目版本冲突", 409);
                 saved = questions.get(saved.getId());
@@ -181,6 +187,10 @@ public class QuestionV2Writer {
         if (persistence.writeQuestion(saved.getId(), saved.getRowVersion(), canonical.toString(), indexText,
                 legacyMethodsJson(metadata.path("methods")), nullableJson(metadata.path("goalTypes"))) != 1)
             throw new ServiceException(key + " 保存 v2 题元时题目版本变化", 409);
+        if (contentChanged) {
+            shared.savePublic(saved.getId(), saved.getRowVersion(), canonical, saved.getStemHash(),
+                    input.getAssetIds(), batch.getCreateBy());
+        }
         if (identity != null) {
             identity.setQuestionId(saved.getId());
             batches.updateIdentity(identity);
@@ -196,7 +206,15 @@ public class QuestionV2Writer {
                 .map(ref -> QuestionV2Validator.id(ref.path("nodeId"), false, key + ".chapterRefs.nodeId"))
                 .toList();
         if (!nodes.isEmpty() && persistence.countChaptersBySubject(nodes, metadata.path("subject").asString()) != nodes.size())
-            throw new ServiceException(key + ".chapterRefs 须引用同学科的真实教材章节", 400);
+            throw new ServiceException(key + ".chapterRefs 须引用同学科的已确认教材章节", 400);
+    }
+
+    private static void pruneResourceAliases(ObjectNode snapshot, List<Long> assets) {
+        if (!(snapshot.path("resources") instanceof ObjectNode aliases)) return;
+        Set<String> used = new java.util.HashSet<>();
+        assets.forEach(asset -> used.add(asset.toString()));
+        aliases.remove(aliases.properties().stream()
+                .filter(field -> !used.contains(field.getValue().asString())).map(Map.Entry::getKey).toList());
     }
 
     private static void stripRequestDerivation(ObjectNode record) {
@@ -317,6 +335,15 @@ public class QuestionV2Writer {
         return asset;
     }
 
+    private static ObjectNode sourceBody(JsonNode record) {
+        ObjectNode body = QuestionV2Validator.JSON.createObjectNode();
+        for (String name : List.of("stemHtml", "options", "items")) {
+            if (record.has(name)) body.set(name, record.path(name).deepCopy());
+        }
+        for (JsonNode part : body.path("items")) ((ObjectNode) part).remove(List.of("answerHtml", "analysisHtml", "stem"));
+        return body;
+    }
+
     private String provenanceHash(ObjectNode record, Map<Long, KbAsset> byId) {
         rewriteHashes(record, byId);
         return QuestionIntakeService.fingerprint(QuestionV2Validator.JSON.writeValueAsBytes(record));
@@ -357,15 +384,20 @@ public class QuestionV2Writer {
         return canonical;
     }
 
-    // Older clients can resend a method list without knowing its codes.
+    // Older clients can resend names and roles. Keep existing codes across unambiguous role changes.
     private void preserveMethodCodes(JsonNode previous, JsonNode incoming) {
-        Map<List<JsonNode>, JsonNode> codes = new HashMap<>();
+        if (incoming.isEmpty()) return;
         for (JsonNode old : previous) {
-            if (old.has("methodCode")) codes.put(List.of(old.path("name"), old.path("role")), old.get("methodCode"));
-        }
-        for (JsonNode method : incoming) {
-            JsonNode code = codes.get(List.of(method.path("name"), method.path("role")));
-            if (code != null) ((ObjectNode) method).set("methodCode", code);
+            if (!old.hasNonNull("methodCode")) continue;
+            List<JsonNode> sameName = incoming.valueStream()
+                    .filter(method -> method.path("name").equals(old.path("name"))).toList();
+            JsonNode target = sameName.stream()
+                    .filter(method -> method.path("role").equals(old.path("role"))).findFirst()
+                    .orElse(sameName.size() == 1 ? sameName.get(0) : null);
+            if (target == null || target.hasNonNull("methodCode")) {
+                throw new ServiceException("解法修订不能隐式移除已有编码或产生归属歧义", 409);
+            }
+            ((ObjectNode) target).set("methodCode", old.get("methodCode"));
         }
     }
 
