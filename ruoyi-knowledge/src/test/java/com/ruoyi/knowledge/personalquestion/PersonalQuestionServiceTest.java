@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -18,12 +19,14 @@ import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.html.KbHtmlCodec;
+import com.ruoyi.knowledge.importing.QuestionSharedContentService;
 import com.ruoyi.knowledge.mapper.PersonalQuestionMapper;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.AssetRef;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Content;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.CopyRow;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Edit;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.FavoriteRow;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.SnapshotRow;
 import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.service.IKbQuestionService;
 import java.time.LocalDateTime;
@@ -40,7 +43,9 @@ class PersonalQuestionServiceTest {
     private final PersonalQuestionMapper mapper = mock(PersonalQuestionMapper.class);
     private final IKbQuestionService questions = mock(IKbQuestionService.class);
     private final KbReviewService reviews = mock(KbReviewService.class);
-    private final PersonalQuestionService service = new PersonalQuestionService(mapper, questions, reviews, new KbHtmlCodec());
+    private final QuestionSharedContentService shared = mock(QuestionSharedContentService.class);
+    private final PersonalQuestionService service = new PersonalQuestionService(mapper, questions, reviews,
+            new KbHtmlCodec(), shared);
 
     @AfterEach
     void clearLogin() {
@@ -53,11 +58,20 @@ class PersonalQuestionServiceTest {
         CopyRow existing = row(33, 71, 1, "<p>老师的版本</p>");
         when(mapper.copyBySource(7, 71)).thenReturn(existing);
         assertEquals("33", service.createCopy(71).id());
-        verifyNoInteractions(questions);
+        verifyNoInteractions(questions, shared);
 
         login(9);
         KbQuestion source = new KbQuestion();
         source.setId(71L);
+        source.setRowVersion(5L);
+        source.setStemHtml("<p>公共题</p>");
+        source.setKpIds(List.of(400L));
+        source.setV2RecordJson("""
+                {"questionId":"71","rowVersion":"5","sourceSnapshot":{"sourceId":"88"},
+                 "stem":"公共题","stemHtml":"<p>公共题</p>","metadata":{"kpIds":["400"],"primaryKpId":"400",
+                    "methods":[{"name":"相加","role":"MAIN","methodCode":"ADD"}]}}
+                """);
+        when(mapper.lockPublicVersion(71)).thenReturn(5L);
         source.setAssetIds(List.of(46L, 46L));
         when(questions.list(any())).thenReturn(List.of(source));
         when(questions.get(71L)).thenReturn(source);
@@ -67,6 +81,10 @@ class PersonalQuestionServiceTest {
         assertEquals("34", copy.id());
         assertEquals(List.of("46"), copy.assetIds());
         verify(mapper).insertCopyAssets(34, List.of(46L));
+        verify(shared).savePersonal(eq(34L), eq(0L), argThat(record ->
+                "34".equals(record.path("questionId").asString()) && !record.has("sourceSnapshot")
+                        && "ADD".equals(record.path("metadata").path("methods").get(0).path("methodCode").asString())),
+                anyString(), eq(List.of(46L)), eq("personal-test"));
         verify(questions).list(argThat(query -> "NORMAL".equals(query.getPurpose()) && List.of(71L).equals(query.getIds())));
     }
 
@@ -118,6 +136,36 @@ class PersonalQuestionServiceTest {
         assertEquals("46", parsed.selectFirst("img").attr("data-asset-id"));
         assertEquals("x^2", parsed.selectFirst("[data-latex]").attr("data-latex"));
         assertFalse(parsed.selectFirst("img").hasAttr("onerror"));
+    }
+
+    @Test
+    void personalGroupEditKeepsOwnedStructureAndRejectsRenumbering() {
+        login(7);
+        String original = """
+                <p>共用题干</p><div data-kb-role="group" data-columns="1"><div data-item-key="p1">选择
+                <ol><li><strong>A. </strong>甲</li><li><strong>B. </strong>乙</li></ol></div>
+                <div data-item-key="p2">填空</div></div>
+                """;
+        String edited = original.replace("选择", "请选择").replace("乙", "修改后的选项");
+        when(mapper.lockCopy(7, 33)).thenReturn(row(33, 71, 2, original));
+        when(mapper.copySnapshot(7, 33)).thenReturn(new SnapshotRow(51, """
+                {"questionId":"33","metadata":{"methods":[{"name":"比较","methodCode":"COMPARE"}]},
+                 "items":[{"key":"p1","questionType":"CHOICE","stem":"选择","stemHtml":"选择",
+                   "options":[{"key":"A","text":"甲"},{"key":"B","text":"乙"}]},
+                   {"key":"p2","questionType":"FILL","stem":"填空","stemHtml":"填空"}]}
+                """));
+        assertStatus(400, () -> service.updateCopy(33,
+                new Edit("2", "标题", original.replace("p2", "renumbered"), null, null)));
+        verify(mapper, never()).updateCopy(eq(7L), eq(33L), eq(2L), any());
+        when(mapper.updateCopy(eq(7L), eq(33L), eq(2L), any())).thenReturn(1);
+        when(mapper.copy(7, 33)).thenReturn(row(33, 71, 3, edited));
+        assertEquals("3", service.updateCopy(33, new Edit("2", "新标题", edited, null, null)).rowVersion());
+        verify(shared).savePersonal(eq(33L), eq(3L), argThat(record ->
+                "COMPARE".equals(record.path("metadata").path("methods").get(0).path("methodCode").asString())
+                        && "修改后的选项".equals(record.path("items").get(0).path("options").get(1).path("text").asString())
+                        && "p2".equals(record.path("items").get(1).path("key").asString())),
+                anyString(), eq(List.of()), eq("personal-test"));
+        verifyNoInteractions(questions);
     }
 
     @Test

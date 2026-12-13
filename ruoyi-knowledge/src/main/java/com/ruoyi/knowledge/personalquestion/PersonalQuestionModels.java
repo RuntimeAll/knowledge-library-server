@@ -1,10 +1,12 @@
 package com.ruoyi.knowledge.personalquestion;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
+import tools.jackson.databind.JsonNode;
 
 public final class PersonalQuestionModels {
 
@@ -28,7 +30,11 @@ public final class PersonalQuestionModels {
     public record Copy(
             String id, String sourceQuestionId, String rowVersion, String title,
             String subject, String questionType, String stemHtml, String answerHtml,
-            String analysisHtml, List<String> assetIds, LocalDateTime createTime, LocalDateTime updateTime) {
+            String analysisHtml, List<String> assetIds, LocalDateTime createTime, LocalDateTime updateTime,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String contentRevisionId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode questionV2,
+            @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode metadata,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ChapterName> chapterNames) {
     }
 
     public record Favorite(
@@ -40,6 +46,12 @@ public final class PersonalQuestionModels {
             long id, long sourceQuestionId, long rowVersion, String title, String subject,
             String questionType, String stemHtml, String answerHtml, String analysisHtml,
             LocalDateTime createTime, LocalDateTime updateTime) {
+    }
+
+    public record SnapshotRow(long revisionId, String snapshot) {
+    }
+
+    public record ChapterName(String id, String name) {
     }
 
     public record FavoriteRow(long sourceQuestionId, LocalDateTime createTime) {

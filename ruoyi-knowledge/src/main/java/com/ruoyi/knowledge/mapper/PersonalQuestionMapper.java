@@ -2,9 +2,11 @@ package com.ruoyi.knowledge.mapper;
 
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.AssetRef;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.ChapterName;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Content;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.CopyRow;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.FavoriteRow;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.SnapshotRow;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
@@ -21,6 +23,12 @@ public interface PersonalQuestionMapper {
     CopyRow copyBySource(@Param("owner") long owner, @Param("source") long sourceQuestionId);
 
     CopyRow lockCopyBySource(@Param("owner") long owner, @Param("source") long sourceQuestionId);
+
+    Long lockPublicVersion(@Param("source") long source);
+
+    SnapshotRow copySnapshot(@Param("owner") long owner, @Param("id") long id);
+
+    List<ChapterName> copyChapterNames(@Param("owner") long owner, @Param("id") long id);
 
     void insertCopy(@Param("owner") long owner, @Param("source") KbQuestion source);
 

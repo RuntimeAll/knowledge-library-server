@@ -7,6 +7,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.dto.KbQuestionQuery;
 import com.ruoyi.knowledge.html.KbHtmlCodec;
+import com.ruoyi.knowledge.importing.QuestionSharedContentService;
 import com.ruoyi.knowledge.mapper.PersonalQuestionMapper;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.AssetRef;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Content;
@@ -30,6 +31,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -39,13 +41,15 @@ public class PersonalQuestionService {
     private final IKbQuestionService questions;
     private final KbReviewService reviews;
     private final KbHtmlCodec html;
+    private final QuestionSharedContentService sharedContent;
 
     public PersonalQuestionService(PersonalQuestionMapper mapper, IKbQuestionService questions, KbReviewService reviews,
-            KbHtmlCodec html) {
+            KbHtmlCodec html, QuestionSharedContentService sharedContent) {
         this.mapper = mapper;
         this.questions = questions;
         this.reviews = reviews;
         this.html = html;
+        this.sharedContent = sharedContent;
     }
 
     @Transactional(readOnly = true)
@@ -72,7 +76,7 @@ public class PersonalQuestionService {
     }
 
     @KbQualityRead
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Copy createCopy(long sourceId) {
         long owner = currentOwner();
         positive(sourceId);
@@ -80,18 +84,30 @@ public class PersonalQuestionService {
         if (existing != null) {
             return copy(owner, existing);
         }
-        requirePublic(sourceId);
+        KbQuestion visible = requirePublic(sourceId);
+        Long lockedVersion = mapper.lockPublicVersion(sourceId);
+        if (lockedVersion == null || !Objects.equals(lockedVersion, visible.getRowVersion())) {
+            throw new ServiceException("公共题版本已变化，请重新打开后复制", 409);
+        }
         KbQuestion source = questions.get(sourceId);
+        if (!Objects.equals(lockedVersion, source.getRowVersion())) {
+            throw new ServiceException("公共题版本已变化，请重新打开后复制", 409);
+        }
         try {
             mapper.insertCopy(owner, source);
         } catch (DuplicateKeyException concurrentCopy) {
             return copy(owner, requireCopy(mapper.lockCopyBySource(owner, sourceId)));
         }
         CopyRow saved = requireCopy(mapper.lockCopyBySource(owner, sourceId));
-        List<Long> assetIds = source.getAssetIds();
-        if (assetIds != null && !assetIds.isEmpty()) {
-            mapper.insertCopyAssets(saved.id(), assetIds.stream().distinct().toList());
+        List<Long> assetIds = source.getAssetIds() == null
+                ? List.of() : source.getAssetIds().stream().distinct().toList();
+        if (!assetIds.isEmpty()) {
+            mapper.insertCopyAssets(saved.id(), assetIds);
         }
+        var snapshot = PersonalQuestionSnapshot.withIdentity(PersonalQuestionSnapshot.from(source),
+                saved.id(), saved.rowVersion());
+        sharedContent.savePersonal(saved.id(), saved.rowVersion(), snapshot,
+                PersonalQuestionSnapshot.stemHash(source.getStemHtml()), assetIds, SecurityUtils.getUsername());
         return copy(owner, saved);
     }
 
@@ -104,7 +120,8 @@ public class PersonalQuestionService {
         if (title.isEmpty()) {
             throw new ServiceException("题目名称不能为空", 400);
         }
-        Set<String> assetIds = Set.copyOf(copy(owner, current).assetIds());
+        List<Long> assets = mapper.copyAssets(owner, List.of(id)).stream().map(AssetRef::assetId).toList();
+        Set<String> assetIds = assets.stream().map(String::valueOf).collect(Collectors.toUnmodifiableSet());
         String stem = part(edit.stemHtml(), current.stemHtml(), "stem", assetIds);
         if (stem == null) {
             throw new ServiceException("副本题干不能为空", 400);
@@ -115,11 +132,22 @@ public class PersonalQuestionService {
         if (stemBody.text().isBlank() && stemBody.selectFirst("img,svg,[data-latex]") == null) {
             throw new ServiceException("副本题干不能为空", 400);
         }
-        if (mapper.updateCopy(owner, id, current.rowVersion(),
-                new Content(title, stem, stemBody.text(), answer, analysis)) != 1) {
+        var content = new Content(title, stem, stemBody.text(), answer, analysis);
+        var stored = mapper.copySnapshot(owner, id);
+        var snapshot = stored == null ? null : PersonalQuestionSnapshot.parse(stored.snapshot());
+        if (snapshot != null) {
+            PersonalQuestionSnapshot.update(snapshot, current, content);
+        }
+        if (mapper.updateCopy(owner, id, current.rowVersion(), content) != 1) {
             throw conflict();
         }
-        return copy(owner, requireCopy(mapper.copy(owner, id)));
+        CopyRow saved = requireCopy(mapper.copy(owner, id));
+        if (snapshot != null) {
+            sharedContent.savePersonal(id, saved.rowVersion(),
+                    PersonalQuestionSnapshot.withIdentity(snapshot, id, saved.rowVersion()),
+                    PersonalQuestionSnapshot.stemHash(stem), assets, SecurityUtils.getUsername());
+        }
+        return copy(owner, saved);
     }
 
     @Transactional
@@ -220,10 +248,9 @@ public class PersonalQuestionService {
         return questions.list(query);
     }
 
-    private void requirePublic(long id) {
-        if (publicQuestions(List.of(id)).isEmpty()) {
-            throw new ServiceException("公共题不存在或当前不可用", 404);
-        }
+    private KbQuestion requirePublic(long id) {
+        return publicQuestions(List.of(id)).stream().filter(question -> Objects.equals(question.getId(), id))
+                .findFirst().orElseThrow(() -> new ServiceException("公共题不存在或当前不可用", 404));
     }
 
     private Favorite favorite(FavoriteRow row, KbQuestion question) {
@@ -235,7 +262,22 @@ public class PersonalQuestionService {
     }
 
     private Copy copy(long owner, CopyRow row) {
-        return copies(owner, List.of(row)).get(0);
+        List<String> assets = mapper.copyAssets(owner, List.of(row.id())).stream()
+                .map(asset -> Long.toString(asset.assetId())).toList();
+        var stored = mapper.copySnapshot(owner, row.id());
+        if (stored == null) {
+            return new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()), Long.toString(row.rowVersion()),
+                    row.title(), row.subject(), row.questionType(), row.stemHtml(), row.answerHtml(), row.analysisHtml(),
+                    assets, row.createTime(), row.updateTime(), null, null, null, List.of());
+        }
+        var record = PersonalQuestionSnapshot.withIdentity(PersonalQuestionSnapshot.parse(stored.snapshot()),
+                row.id(), row.rowVersion());
+        var names = record.path("metadata").path("chapterRefs").isArray() && SecurityUtils.hasPermi("knowledge:outline:query")
+                ? mapper.copyChapterNames(owner, row.id()) : List.<PersonalQuestionModels.ChapterName>of();
+        return new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()), Long.toString(row.rowVersion()),
+                row.title(), row.subject(), row.questionType(), row.stemHtml(), row.answerHtml(), row.analysisHtml(),
+                assets, row.createTime(), row.updateTime(), Long.toString(stored.revisionId()),
+                record, record.get("metadata"), names);
     }
 
     private List<Copy> copies(long owner, List<CopyRow> rows) {
@@ -248,7 +290,7 @@ public class PersonalQuestionService {
         return rows.stream().map(row -> new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()),
                 Long.toString(row.rowVersion()), row.title(), row.subject(), row.questionType(), row.stemHtml(),
                 row.answerHtml(), row.analysisHtml(), assets.getOrDefault(row.id(), List.of()),
-                row.createTime(), row.updateTime())).toList();
+                row.createTime(), row.updateTime(), null, null, null, List.of())).toList();
     }
 
     private static <T> PersonalQuestionModels.Page<T> readPage(int number, int size, Supplier<List<T>> load) {

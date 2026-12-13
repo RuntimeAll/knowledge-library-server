@@ -30,6 +30,23 @@
         SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy
         WHERE owner_id=#{owner} AND source_question_id=#{source} FOR UPDATE
     </select>
+    <select id="lockPublicVersion" resultType="long">
+        SELECT row_version FROM kb_question WHERE id=#{source} FOR SHARE
+    </select>
+    <select id="copySnapshot" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$SnapshotRow">
+        SELECT r.id AS revision_id, r.snapshot_json AS snapshot FROM kb_personal_question_copy c
+        JOIN kb_question_content h ON h.personal_question_id=c.id
+        JOIN kb_question_content_revision r ON r.id=h.current_revision_id AND r.content_id=h.id
+        WHERE c.owner_id=#{owner} AND c.id=#{id}
+    </select>
+    <select id="copyChapterNames" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$ChapterName">
+        SELECT CAST(n.id AS CHAR) AS id, n.title AS name FROM kb_personal_question_copy c
+        JOIN kb_question_content h ON h.personal_question_id=c.id
+        JOIN kb_question_content_chapter r ON r.content_id=h.id
+        JOIN kb_outline_node n ON n.id=r.outline_node_id
+        WHERE c.owner_id=#{owner} AND c.id=#{id}
+        ORDER BY r.seq
+    </select>
     <insert id="insertCopy">
         INSERT INTO kb_personal_question_copy(owner_id, source_question_id, source_row_version, title,
           subject, question_type, stem_html, stem_text, answer_html, analysis_html)
