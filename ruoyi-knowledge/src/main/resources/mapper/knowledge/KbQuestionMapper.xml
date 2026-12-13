@@ -42,6 +42,29 @@
         FROM kb_question q WHERE q.id=#{id}
     </select>
     <select id="lockById" resultMap="result">SELECT * FROM kb_question WHERE id=#{id} FOR UPDATE</select>
+    <select id="selectChapterNames" resultType="com.ruoyi.knowledge.domain.KbQuestion$ChapterName">
+        SELECT CAST(node.id AS CHAR) AS id, node.title AS name
+        FROM kb_question q
+        <choose>
+            <when test="revisionId != null">
+                JOIN kb_question_content content
+                    ON content.public_question_id=q.id AND content.current_revision_id=#{revisionId}
+                JOIN kb_question_content_chapter refs ON refs.content_id=content.id
+                JOIN kb_outline_node node ON node.id=refs.outline_node_id
+            </when>
+            <otherwise>
+                JOIN JSON_TABLE(COALESCE(q.v2_record_json, JSON_OBJECT()),
+                    '$.metadata.chapterRefs[*]' COLUMNS (
+                        seq FOR ORDINALITY, node_id BIGINT PATH '$.nodeId' NULL ON EMPTY NULL ON ERROR
+                    )) refs
+                JOIN kb_outline_node node ON node.id=refs.node_id
+            </otherwise>
+        </choose>
+        JOIN kb_outline outline ON outline.id=node.outline_id
+            AND outline.catalog_kind='TEXTBOOK' AND outline.status='CONFIRMED' AND outline.subject=q.subject
+        WHERE q.id=#{id} AND q.row_version=#{version}
+        ORDER BY refs.seq
+    </select>
     <resultMap id="listResult" type="com.ruoyi.knowledge.domain.KbQuestion" extends="result">
         <result property="isRealExam" column="is_real_exam"/>
     </resultMap>

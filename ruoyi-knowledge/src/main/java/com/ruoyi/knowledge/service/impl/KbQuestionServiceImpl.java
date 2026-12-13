@@ -199,6 +199,16 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         return data;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public void includeChapterNames(KbQuestion question) {
+        if (com.ruoyi.common.utils.SecurityUtils.hasPermi("knowledge:outline:query")
+                && question.getV2RecordJson() != null) {
+            question.setChapterNames(mapper.selectChapterNames(question.getId(), question.getRowVersion(),
+                    question.getContentRevisionId()));
+        }
+    }
+
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "QUESTION")
     @Transactional
     public KbQuestion updateDifficultyMetadata(KbQuestion input, boolean hasRemark) {

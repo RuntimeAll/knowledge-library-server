@@ -14,6 +14,9 @@ public interface KbQuestionMapper {
 
     KbQuestion lockById(Long id);
 
+    List<KbQuestion.ChapterName> selectChapterNames(@Param("id") Long id, @Param("version") Long version,
+                                                   @Param("revisionId") Long revisionId);
+
     List<KbQuestion> selectList(KbQuestionQuery query);
 
     List<Long> selectTeacherPageIds(KbQuestionQuery query);

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInterceptor;
+import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.dto.KbQuestionQuery;
@@ -31,6 +32,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mybatis.spring.SqlSessionFactoryBean;
@@ -43,6 +45,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -77,7 +81,7 @@ class QuestionSharedContentMysqlTest {
              "metadata":{"subject":"MATH","questionType":"SOLVING","contentKind":"EXERCISE","unitKind":"GROUP",
                "kpIds":["11","12"],"primaryKpId":"11","contextType":"SCHOOL","difficultyLevel":3,
                "difficultySource":"AUTHOR_ESTIMATE","difficultyCoefficient":0.81234567890123456789,"goalTypes":["QUANTITY","数量关系"],
-               "chapterRefs":[{"nodeId":"21","role":"PRIMARY"}],
+               "chapterRefs":[{"nodeId":"21","role":"PRIMARY"},{"nodeId":"22","role":"SECONDARY"}],
                "methods":[{"name":"方程","methodCode":"EQUATION","role":"MAIN"},
                           {"name":"算术","methodCode":"ARITHMETIC","role":"AUX"}]},
              "items":[{"key":"P1","questionType":"CHOICE","stem":"选出数量","stemHtml":"<p>选出数量</p>",
@@ -97,7 +101,10 @@ class QuestionSharedContentMysqlTest {
         assertEquals("SCHOOL", head.contextType());
         assertEquals(List.of("PRIMARY", "SECONDARY"), content.kps(head.id()).stream().map(QuestionSharedContentMapper.Kp::role).toList());
         assertEquals(List.of(11L, 12L), content.kps(head.id()).stream().map(QuestionSharedContentMapper.Kp::kpId).toList());
-        assertEquals(List.of(new QuestionSharedContentMapper.Chapter(21, 0, "PRIMARY")), content.chapters(head.id()));
+        assertEquals(List.of(new QuestionSharedContentMapper.Chapter(21, 0, "PRIMARY"),
+                new QuestionSharedContentMapper.Chapter(22, 1, "SECONDARY")), content.chapters(head.id()));
+        checkChapterProjection(created, List.of(new KbQuestion.ChapterName("21", "单价和总价"),
+                new KbQuestion.ChapterName("22", "整数减法")));
         assertEquals(List.of("QUANTITY", "数量关系"), content.goals(head.id()).stream().map(QuestionSharedContentMapper.Goal::value).toList());
         assertEquals(List.of("P1", "P2"), content.parts(head.id()).stream().map(QuestionSharedContentMapper.Part::key).toList());
         assertEquals(List.of("P1", "P1"), content.options(head.id()).stream().map(QuestionSharedContentMapper.Option::part).toList());
@@ -120,7 +127,7 @@ class QuestionSharedContentMysqlTest {
         assertEquals(List.of(id), pagedIds(search));
         search.setMethodRole("AUX");
         assertEquals(List.of(otherId), pagedIds(search));
-        search.setOutlineNodeId(22L);
+        search.setOutlineNodeId(23L);
         assertTrue(pagedIds(search).isEmpty());
 
         var renamed = patch(id, created.getRowVersion(), """
@@ -194,6 +201,7 @@ class QuestionSharedContentMysqlTest {
         assertEquals("READY", legacy.getStatus());
         assertEquals(8L, legacy.getRowVersion());
         assertEquals(2, legacy.getQuestionV2().getJSONObject("metadata").getIntValue("difficultyLevel"));
+        checkChapterProjection(legacy, List.of(new KbQuestion.ChapterName("21", "单价和总价")));
         var oldQuery = query();
         oldQuery.setDifficultyLevels(List.of(2));
         oldQuery.setMethodCode("LEGACY_METHOD");
@@ -204,6 +212,24 @@ class QuestionSharedContentMysqlTest {
                 () -> write(7, patch(901, 8, "{\"metadata\":{\"title\":\"历史题只读回退\"}}"))).getCode());
         assertNull(content.publicHead(902));
         assertNull(content.publicHead(901));
+    }
+
+    private void checkChapterProjection(KbQuestion question, List<KbQuestion.ChapterName> expected) {
+        try {
+            var login = new LoginUser(77L, null, null, Set.of("knowledge:question:query"));
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null));
+            service.includeChapterNames(question);
+            assertTrue(question.getChapterNames().isEmpty());
+
+            login = new LoginUser(77L, null, null, Set.of("knowledge:question:query", "knowledge:outline:query"));
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null));
+            service.includeChapterNames(question);
+            assertEquals(expected, question.getChapterNames());
+            assertTrue(questions.selectChapterNames(question.getId(), question.getRowVersion() + 1,
+                    question.getContentRevisionId()).isEmpty());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     private List<Long> pagedIds(KbQuestionQuery query) {
@@ -254,8 +280,10 @@ class QuestionSharedContentMysqlTest {
                 "knowledge-prd108-v2-contracts.sql", "knowledge-question-v2-extensions-20261204.sql",
                 "knowledge-personal-question-20261205.sql")) script(sql);
         jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES (11,'数量关系','MATH'),(12,'运算','MATH')");
-        jdbc.update("INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status) VALUES(20,'数学','TEXTBOOK','MATH','G7','CONFIRMED')");
-        jdbc.update("INSERT INTO kb_outline_node(id,outline_id,title) VALUES(21,20,'方程'),(22,20,'几何')");
+        jdbc.update("INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status) VALUES"
+                + "(20,'数学','TEXTBOOK','MATH','G7','CONFIRMED'),(24,'草稿目录','TEXTBOOK','MATH','G7','DRAFT')");
+        jdbc.update("INSERT INTO kb_outline_node(id,outline_id,title) VALUES"
+                + "(21,20,'单价和总价'),(22,20,'整数减法'),(23,24,'草稿章名')");
         jdbc.update("INSERT INTO kb_asset(asset_id,purpose,storage_provider,bucket_name,object_key,original_name,content_type,file_size,sha256,status)"
                 + " VALUES(31,'QUESTION_IMAGE','LOCAL_FS','fixture','fixture.png','fixture.png','image/png',1,REPEAT('a',64),'READY')");
         jdbc.update("INSERT INTO kb_question(id,row_version,status,subject,title,stem_html,stem_hash) VALUES"
@@ -263,7 +291,7 @@ class QuestionSharedContentMysqlTest {
         jdbc.update("UPDATE kb_question SET v2_record_json=? WHERE id=902", """
                 {"stem":"旧题","stemHtml":"<p>旧题</p>","metadata":{"kpIds":["11"],"difficultyLevel":2,
                  "difficultySource":"MANUAL","methods":[{"name":"旧解法","role":"MAIN","methodCode":"LEGACY_METHOD"}],
-                 "chapterRefs":[{"nodeId":"21","role":"PRIMARY"}]}}
+                 "chapterRefs":[{"nodeId":"21","role":"PRIMARY"},{"nodeId":"23","role":"SECONDARY"}]}}
                 """);
         jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES(901,11),(902,11)");
         jdbc.update("INSERT INTO kb_import_batch(batch_id,idempotency_key,request_fingerprint,status,create_by,claim_token,lease_until)"

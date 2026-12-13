@@ -115,6 +115,21 @@ class QuestionRecordDetailTest {
         assertTrue(record.at("/options/1/html").asText().contains("data-latex"));
     }
 
+    @Test void chapterNamesAreOnlyIncludedInTheReadRecordProjection() throws Exception {
+        when(service.get(Long.MAX_VALUE)).thenAnswer(call -> question("FILL", "<p>读章名</p>"));
+        doAnswer(call -> {
+            KbQuestion question = call.getArgument(0);
+            question.setChapterNames(List.of(new KbQuestion.ChapterName(Long.toString(Long.MAX_VALUE), "单价和总价")));
+            return null;
+        }).when(service).includeChapterNames(any());
+
+        assertFalse(detail(false).path("data").has("chapterNames"));
+        verify(service, never()).includeChapterNames(any());
+        var name = detail(true).path("data").path("chapterNames").get(0);
+        assertEquals(Long.toString(Long.MAX_VALUE), name.path("id").textValue());
+        assertEquals("单价和总价", name.path("name").textValue());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "<p>选择：A. 1　B. 2</p>",

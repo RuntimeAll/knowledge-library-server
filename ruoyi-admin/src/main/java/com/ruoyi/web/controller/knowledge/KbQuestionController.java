@@ -62,7 +62,10 @@ public class KbQuestionController extends BaseController {
     public AjaxResult get(@PathVariable Long id,
                           @RequestParam(name = "includeRecord", defaultValue = "false") boolean includeRecord) {
         KbQuestion question = service.get(id);
-        if (includeRecord) question.includeReadRecord();
+        if (includeRecord) {
+            question.includeReadRecord();
+            service.includeChapterNames(question);
+        }
         return success(question);
     }
 

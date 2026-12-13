@@ -22,6 +22,15 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     public Long getContentRevisionId() { return contentRevisionId; }
     public void setContentRevisionId(Long value) { contentRevisionId = value; }
 
+    public record ChapterName(String id, String name) {}
+
+    private List<ChapterName> chapterNames = List.of();
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public List<ChapterName> getChapterNames() { return chapterNames; }
+    public void setChapterNames(List<ChapterName> value) { chapterNames = List.copyOf(value); }
+
     private QuestionReadRecord readRecord;
     private String v2RecordJson;
     private boolean intakeV2;

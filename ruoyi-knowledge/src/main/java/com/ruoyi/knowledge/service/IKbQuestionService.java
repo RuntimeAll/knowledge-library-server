@@ -13,6 +13,8 @@ public interface IKbQuestionService {
 
     KbQuestion get(Long id);
 
+    void includeChapterNames(KbQuestion question);
+
     List<KbQuestion> getMany(List<Long> ids);
 
     KbQuestion updateMetadata(KbQuestion data);

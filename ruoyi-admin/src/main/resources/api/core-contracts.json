@@ -3236,7 +3236,7 @@
       "group": "question",
       "action": "READ",
       "summary": "读取当前题目及版本",
-      "responsibility": "返回完整题干、答案、解析、考点、资产、现行可用性原因及有效出处。读取最新rowVersion后才能构造更新；正文修改仍走导出/本地修改/重新导入。 返回只读contentHash作为完整内容与依赖摘要，列表不逐题计算；读取历史对象不表示可正式使用，请查询readiness。 PRD-012：题目详情保留来源/考点/大纲与真实答案字段；有效 PRD012 批准可复用，详情读取本身不完成批准。 includeRecord=true 时附当前题目的只读题元投影。 有共享修订的题附带只读 contentRevisionId 字符串，questionV2 与当前题面在同一事务保存。",
+      "responsibility": "返回完整题干、答案、解析、考点、资产、现行可用性原因及有效出处。读取最新rowVersion后才能构造更新；正文修改仍走导出/本地修改/重新导入。 返回只读contentHash作为完整内容与依赖摘要，列表不逐题计算；读取历史对象不表示可正式使用，请查询readiness。 PRD-012：题目详情保留来源/考点/大纲与真实答案字段；有效 PRD012 批准可复用，详情读取本身不完成批准。 includeRecord=true 时附当前题目的只读题元投影。 有共享修订的题附带只读 contentRevisionId 字符串，questionV2 与当前题面在同一事务保存。includeRecord=true 且有 knowledge:outline:query 时，只读 chapterNames 返回当前题元引用的同学科已确认教材章名。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
