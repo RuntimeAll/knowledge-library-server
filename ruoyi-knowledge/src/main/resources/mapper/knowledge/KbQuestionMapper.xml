@@ -6,6 +6,8 @@
     <resultMap id="result" type="com.ruoyi.knowledge.domain.KbQuestion">
         <result property="id" column="id"/>
         <result property="contentRevisionId" column="content_revision_id"/>
+        <result property="hasRelationshipPrimary" column="has_relationship_primary"/>
+        <result property="missingKnowledgePointReason" column="missing_kp_reason"/>
         <result property="v2RecordJson" column="v2_record_json"/>
         <result property="title" column="title"/>
         <result property="stemHtml" column="stem_html"/>
@@ -37,13 +39,12 @@
         <result property="remark" column="remark"/>
     </resultMap>
     <select id="selectById" resultMap="result">
-        SELECT q.*, (SELECT content.current_revision_id FROM kb_question_content content
-                    WHERE content.public_question_id=q.id) AS content_revision_id
-        FROM kb_question q WHERE q.id=#{id}
+        SELECT kb_question.*, <include refid="relationshipColumns"/>
+        FROM kb_question WHERE kb_question.id=#{id}
     </select>
     <select id="lockById" resultMap="result">SELECT * FROM kb_question WHERE id=#{id} FOR UPDATE</select>
     <select id="selectChapterNames" resultType="com.ruoyi.knowledge.domain.KbQuestion$ChapterName">
-        SELECT CAST(n.id AS CHAR) AS id, n.title AS name
+        SELECT CAST(n.id AS CHAR) AS id, n.title AS name, CAST(o.id AS CHAR) AS outlineId
         FROM kb_question
         LEFT JOIN kb_question_content current_content ON current_content.public_question_id=kb_question.id
         JOIN LATERAL (<include refid="effectiveChapterRows"/>) refs
@@ -75,6 +76,28 @@
             </otherwise>
         </choose>
     </sql>
+    <sql id="currentContentRevision">
+        (SELECT h.current_revision_id FROM kb_question_content h
+         JOIN kb_question_content_revision r ON r.id=h.current_revision_id AND r.content_id=h.id
+         WHERE h.public_question_id=kb_question.id)
+    </sql>
+    <sql id="hasRelationshipPrimary">
+        EXISTS(SELECT 1 FROM kb_question_content h
+          JOIN kb_question_content_revision r ON r.id=h.current_revision_id AND r.content_id=h.id
+          JOIN kb_question_content_kp p ON p.content_id=h.id AND p.role='PRIMARY'
+          JOIN kb_question_kp linked ON linked.question_id=h.public_question_id AND linked.kp_id=p.kp_id
+          WHERE h.public_question_id=kb_question.id)
+    </sql>
+    <sql id="hasRelationshipPoint">
+        EXISTS(SELECT 1 FROM kb_question_kp p WHERE p.question_id=kb_question.id)
+    </sql>
+    <sql id="relationshipColumns">
+        <include refid="currentContentRevision"/> AS content_revision_id,
+        <include refid="hasRelationshipPrimary"/> AS has_relationship_primary,
+        CASE WHEN JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json,'$.sourceSnapshot.missingKnowledgePointReason'))='STRING'
+             THEN JSON_UNQUOTE(JSON_EXTRACT(kb_question.v2_record_json,'$.sourceSnapshot.missingKnowledgePointReason'))
+        END AS missing_kp_reason
+    </sql>
     <sql id="listWhere">
         <where>
             <choose>
@@ -90,6 +113,18 @@
                 </choose>
             </if>
             <if test="status != null and status != ''">AND status=#{status}</if>
+            <choose>
+                <when test="relationshipIssue == 'MISSING_KP'">AND NOT <include refid="hasRelationshipPoint"/></when>
+                <when test="relationshipIssue == 'MISSING_PRIMARY'">
+                    AND <include refid="hasRelationshipPoint"/> AND NOT <include refid="hasRelationshipPrimary"/>
+                </when>
+                <when test="relationshipIssue == 'MISSING_CONTENT_REVISION'">
+                    AND <include refid="currentContentRevision"/> IS NULL
+                </when>
+                <when test="relationshipIssue == 'NEEDS_REVIEW'">
+                    AND (NOT <include refid="hasRelationshipPrimary"/> OR NOT <include refid="hasRelationshipPoint"/>)
+                </when>
+            </choose>
             <if test="excludeDeleted == true">AND kb_question.status &lt;&gt; 'DELETED'</if>
             <if test="subject != null and subject != ''">AND subject=#{subject}</if>
             <if test="contentKind != null and contentKind != ''">AND content_kind=#{contentKind}</if>
@@ -391,7 +426,7 @@
           )
     </sql>
     <sql id="questionBodyColumns">
-        kb_question.*, EXISTS(
+        kb_question.*, <include refid="relationshipColumns"/>, EXISTS(
             SELECT 1 FROM kb_question_source exam_qs JOIN kb_source exam_s ON exam_s.id=exam_qs.source_id
             JOIN kb_verified_exam_source exam_e ON exam_e.source_id=exam_qs.source_id
             WHERE exam_qs.question_id=kb_question.id AND kb_question.content_kind='EXERCISE'

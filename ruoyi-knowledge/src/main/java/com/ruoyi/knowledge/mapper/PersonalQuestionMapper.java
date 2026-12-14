@@ -12,7 +12,8 @@ import org.apache.ibatis.annotations.Param;
 
 public interface PersonalQuestionMapper {
     List<CopyRow> copies(@Param("owner") long owner, @Param("q") String keyword,
-            @Param("subject") String subject, @Param("type") String questionType);
+            @Param("subject") String subject, @Param("type") String questionType,
+            @Param("relationshipIssue") String relationshipIssue);
 
     List<CopyRow> copiesByIds(@Param("owner") long owner, @Param("ids") List<Long> ids);
 
@@ -34,6 +35,8 @@ public interface PersonalQuestionMapper {
 
     int updateCopy(@Param("owner") long owner, @Param("id") long id, @Param("version") long rowVersion,
             @Param("content") Content content);
+
+    int touchCopy(@Param("owner") long owner, @Param("id") long id, @Param("version") long rowVersion);
 
     int deleteCopy(@Param("owner") long owner, @Param("id") long id, @Param("version") long rowVersion);
 

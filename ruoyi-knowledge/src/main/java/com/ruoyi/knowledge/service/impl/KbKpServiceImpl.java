@@ -43,6 +43,8 @@ public class KbKpServiceImpl implements IKbKpService {
     }
 
     public List<KbKp> list(KbKp query) {
+        if (query.getChapterIssue() != null && !Set.of("MISSING", "CONFLICT", "NEEDS_REVIEW").contains(query.getChapterIssue()))
+            throw new ServiceException("chapterIssue 无效", 400);
         if (Boolean.TRUE.equals(query.getMissingChapter()) && (query.getOutlineId() == null || query.getOutlineId() <= 0))
             throw new ServiceException("待挂章节查询须指定教材分册", 400);
         List<KbKp> page = mapper.selectList(query);
@@ -56,7 +58,7 @@ public class KbKpServiceImpl implements IKbKpService {
             point.setOutlineBindings(rows.stream().map(KbKpOutlineRow::getBinding)
                     .filter(java.util.Objects::nonNull).toList());
         }
-        attachHierarchy(page, mapper.selectEdges());
+        attachHierarchy(page);
         return page;
     }
 
@@ -70,7 +72,7 @@ public class KbKpServiceImpl implements IKbKpService {
             point.setOutlineIds(links.stream().map(KbKpOutlineRow::getOutlineId).distinct().toList());
             point.setOutlineBindings(links.stream().map(KbKpOutlineRow::getBinding).filter(java.util.Objects::nonNull).toList());
         }
-        attachHierarchy(rows, mapper.selectEdges());
+        attachHierarchy(rows);
         return rows;
     }
 
@@ -88,9 +90,9 @@ public class KbKpServiceImpl implements IKbKpService {
     public KbKp get(Long id) {
         KbKp item = found(mapper.selectById(id));
         attachOutlines(item);
-        List<KbKpEdge> allEdges = mapper.selectEdges();
-        attachHierarchy(List.of(item), allEdges);
-        List<KbKpEdge> edges = allEdges.stream().filter(e -> id.equals(e.getFromKpId())).toList();
+        attachHierarchy(List.of(item));
+        item.setChapterIssues(mapper.selectChapterIssues(id));
+        List<KbKpEdge> edges = mapper.outgoingEdges(id);
         item.setNestedIds(
                 edges.stream()
                         .filter(e -> "NEST".equals(e.getKind()))
@@ -110,6 +112,9 @@ public class KbKpServiceImpl implements IKbKpService {
         data.setId(null);
         mapper.lockGraph();
         validate(data);
+        List<Long> matches = mapper.lockSameName(data.getSubject(), data.getName());
+        if (!matches.isEmpty())
+            throw new ServiceException("同学科已有同名考点 " + matches + "，请核对并复用或使用能区分概念的名称", 409);
         mapper.insert(data);
         saveOutlines(data);
         relations(data);
@@ -175,19 +180,16 @@ public class KbKpServiceImpl implements IKbKpService {
         data.setOutlineBindings(mapper.selectOutlineBindings(data.getId()));
     }
 
-    private void attachHierarchy(List<KbKp> items, List<KbKpEdge> edges) {
-        List<KbKp> points = new ArrayList<>(mapper.selectHierarchyPoints());
-        // Include the requested records even in an isolated mapper test.
-        Set<Long> known = new HashSet<>();
-        points.forEach(p -> known.add(p.getId()));
-        items.stream().filter(p -> known.add(p.getId())).forEach(points::add);
-        Map<Long, KbKpHierarchy.Position> positions = KbKpHierarchy.positions(points, edges);
+    private void attachHierarchy(List<KbKp> items) {
+        if (items.isEmpty()) return;
+        Map<Long, KbKpMapper.Position> positions = mapper.hierarchyForPage(items.stream().map(KbKp::getId).toList())
+                .stream().collect(Collectors.toMap(KbKpMapper.Position::id, position -> position));
         for (KbKp item : items) {
-            KbKpHierarchy.Position position = positions.get(item.getId());
-            item.setParentId(position.parentId());
-            item.setRootId(position.rootId());
-            item.setRootName(position.rootName());
-            item.setDepth(position.depth());
+            var position = positions.get(item.getId());
+            item.setParentId(position == null ? 0L : position.parentId());
+            item.setRootId(position == null ? item.getId() : position.rootId());
+            item.setRootName(position == null ? item.getName() : position.rootName());
+            item.setDepth(position == null ? 1 : position.depth());
         }
     }
 

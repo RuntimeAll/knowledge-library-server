@@ -4,6 +4,8 @@ import com.ruoyi.common.core.domain.BaseEntity;
 
 import java.util.List;
 import com.ruoyi.knowledge.dto.KbKpOutlineBinding;
+import com.ruoyi.knowledge.dto.KbKpChapterReview;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /** 可复用考点及嵌套、组合关系。 */
 public class KbKp extends BaseEntity implements com.ruoyi.knowledge.review.KbQualityImpact {
@@ -26,6 +28,23 @@ public class KbKp extends BaseEntity implements com.ruoyi.knowledge.review.KbQua
     private Long outlineId;
     private Long outlineNodeId;
     private Boolean missingChapter;
+    private String chapterIssue;
+    private boolean lacksConfirmedChapter;
+    private boolean chapterConflict;
+    private List<KbKpChapterReview.Issue> chapterIssues = List.of();
+
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    public String getChapterIssue() { return chapterIssue; }
+    public void setChapterIssue(String value) { chapterIssue = value; }
+    public void setLacksConfirmedChapter(boolean value) { lacksConfirmedChapter = value; }
+    public void setChapterConflict(boolean value) { chapterConflict = value; }
+    public void setChapterIssues(List<KbKpChapterReview.Issue> value) { chapterIssues = value; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public KbKpChapterReview getChapterReview() {
+        return new KbKpChapterReview(lacksConfirmedChapter, chapterConflict, chapterIssues);
+    }
+
     private List<Long> nestedIds;
     private List<Long> componentIds;
 

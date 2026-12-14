@@ -3015,7 +3015,7 @@
       "group": "question",
       "action": "READ",
       "summary": "分页检索题目与知识内容",
-      "responsibility": "按正文、考点、教材、资料出处和当前真题/错题条件查内容；真题和错题范围可独立取交集，同一题只返回一行。 默认purpose=NORMAL，只返回批准版本、完整内容和当前依赖均有效的题目；MAINTENANCE按题目查看权限显式查看草稿/删除/停用。 PRD-012：可用题筛选读取两类已确认批准的有效投影；未知政策、内容/关联变化或未决账册不能进入可用范围。 五档难度、解法编码及主辅角色与考点、教材章节条件在同一道题上取交集。",
+      "responsibility": "按正文、考点、教材、资料出处和当前真题/错题条件查内容；真题和错题范围可独立取交集，同一题只返回一行。 默认purpose=NORMAL，只返回批准版本、完整内容和当前依赖均有效的题目；MAINTENANCE按题目查看权限显式查看草稿/删除/停用。 PRD-012：可用题筛选读取两类已确认批准的有效投影；未知政策、内容/关联变化或未决账册不能进入可用范围。 五档难度、解法编码及主辅角色与考点、教材章节条件在同一道题上取交集。 按当前关系和内容修订缺口筛选，筛选先于数据库分页及总数统计。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
@@ -3229,14 +3229,33 @@
         "rows.itemCount": "组内子项数量，只读；一组仍是一条题目记录。",
         "rows.matchedExamOccurrences": "匹配的有效考试出处集合；详情没有筛选上下文时返回全部有效匹配。",
         "rows.matchedWrongOccurrences": "匹配的错题用途出处集合，与考试出处独立。",
-        "data.policyVersion": "实际批准/检查策略；兼容有效 PRD010-QUALITY-1 与受控 PRD012-QUALITY-1。未知策略拒绝，不改写旧证明。"
+        "data.policyVersion": "实际批准/检查策略；兼容有效 PRD010-QUALITY-1 与受控 PRD012-QUALITY-1。未知策略拒绝，不改写旧证明。",
+        "relationshipIssue": "关系待核筛选。MISSING_KP 无考点，MISSING_PRIMARY 有考点但主考点待核，MISSING_CONTENT_REVISION 缺修订号，NEEDS_REVIEW 为三种缺口的并集。",
+        "contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "relationshipReview": "当前考点及内容修订缺口。",
+        "relationshipReview.missingKp": "题目没有已关联考点。",
+        "relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "rows[].contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "rows[].relationshipReview": "当前考点及内容修订缺口。",
+        "rows[].relationshipReview.missingKp": "题目没有已关联考点。",
+        "rows[].relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "rows[].relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "rows[].relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "rows[].relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "rows[].relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "rows[].chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。"
       }
     },
     "question.get": {
       "group": "question",
       "action": "READ",
       "summary": "读取当前题目及版本",
-      "responsibility": "返回完整题干、答案、解析、考点、资产、现行可用性原因及有效出处。读取最新rowVersion后才能构造更新；正文修改仍走导出/本地修改/重新导入。 返回只读contentHash作为完整内容与依赖摘要，列表不逐题计算；读取历史对象不表示可正式使用，请查询readiness。 PRD-012：题目详情保留来源/考点/大纲与真实答案字段；有效 PRD012 批准可复用，详情读取本身不完成批准。 includeRecord=true 时附当前题目的只读题元投影。 有共享修订的题附带只读 contentRevisionId 字符串，questionV2 与当前题面在同一事务保存。includeRecord=true 且有 knowledge:outline:query 时，只读 chapterNames 返回当前题元引用的同学科已确认教材章名。",
+      "responsibility": "返回完整题干、答案、解析、考点、资产、现行可用性原因及有效出处。读取最新rowVersion后才能构造更新；正文修改仍走导出/本地修改/重新导入。 返回只读contentHash作为完整内容与依赖摘要，列表不逐题计算；读取历史对象不表示可正式使用，请查询readiness。 PRD-012：题目详情保留来源/考点/大纲与真实答案字段；有效 PRD012 批准可复用，详情读取本身不完成批准。 includeRecord=true 时附当前题目的只读题元投影。 有共享修订的题附带只读 contentRevisionId 字符串，questionV2 与当前题面在同一事务保存。includeRecord=true 且有 knowledge:outline:query 时，只读 chapterNames 返回当前题元引用的同学科已确认教材章名。 返回当前考点和内容修订缺口。显式章由 questionV2.metadata.chapterRefs 读取。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
@@ -3386,7 +3405,26 @@
         "includeRecord": "可选布尔值，默认 false。为 true 时在 data 内增加只读题元投影。",
         "data.recordProjectionVersion": "当前只读投影版本 question-detail/v1。",
         "data.recordOptionStatus": "STRUCTURED 为规范独立选项，UNRESOLVED 为选择题边界待核，NOT_APPLICABLE 为其他题型。",
-        "data.record": "当前记录的结构化读视图。questionId、当前 rowVersion、metadata.kpIds 使用十进制字符串。规范选择题的 stemHtml 与有序 options 分开，未知结构保留原题干。题图引用对应同次详情的 assetIds，业务审核状态见 data.status。"
+        "data.record": "当前记录的结构化读视图。questionId、当前 rowVersion、metadata.kpIds 使用十进制字符串。规范选择题的 stemHtml 与有序 options 分开，未知结构保留原题干。题图引用对应同次详情的 assetIds，业务审核状态见 data.status。",
+        "relationshipIssue": "关系待核筛选。MISSING_KP 无考点，MISSING_PRIMARY 有考点但主考点待核，MISSING_CONTENT_REVISION 缺修订号，NEEDS_REVIEW 为三种缺口的并集。",
+        "contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "relationshipReview": "当前考点及内容修订缺口。",
+        "relationshipReview.missingKp": "题目没有已关联考点。",
+        "relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "data.contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "data.relationshipReview": "当前考点及内容修订缺口。",
+        "data.relationshipReview.missingKp": "题目没有已关联考点。",
+        "data.relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "data.relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "data.relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "data.relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "data.relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "data.chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。"
       }
     },
     "question.export": {
@@ -3974,9 +4012,10 @@
       "group": "reference",
       "action": "READ",
       "summary": "分页检索考点",
-      "responsibility": "查询同学科教材下的考点与章节归属；年级/学期来自教材，不作为考点独立分类。",
+      "responsibility": "查询同学科教材下的考点与章节归属；年级/学期来自教材，不作为考点独立分类。 支持跨教材缺章和双向关系冲突筛选。",
       "prdRefs": [
-        "PRD-009"
+        "PRD-009",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md"
@@ -4083,17 +4122,27 @@
         "rows.outlineBindings": "教材及章节归属明细。",
         "rows.nestedIds": "直接嵌套子考点集合。",
         "rows.componentIds": "组合所含考点集合，与嵌套关系分开。",
-        "missingChapter": "传 true 只查已归属 outlineId 且未挂该册章节的考点。传 true 时 outlineId 必填。"
+        "missingChapter": "传 true 只查已归属 outlineId 且未挂该册章节的考点。传 true 时 outlineId 必填。",
+        "chapterIssue": "全库章节待办，MISSING 缺章，CONFLICT 关系冲突，NEEDS_REVIEW 任一。可与学科和分册条件组合。",
+        "chapterReview": "确认教材缺章及双向关联冲突。",
+        "chapterReview.missingChapter": "缺少已确认同科章节对应关系。",
+        "chapterReview.chapterConflict": "发现失配教材或缺失反向绑定。",
+        "chapterReview.issues": "考点详情中提供可定位缺口。",
+        "rows[].chapterReview": "确认教材缺章及双向关联冲突。",
+        "rows[].chapterReview.missingChapter": "缺少已确认同科章节对应关系。",
+        "rows[].chapterReview.chapterConflict": "发现失配教材或缺失反向绑定。",
+        "rows[].chapterReview.issues": "考点详情中提供可定位缺口。"
       }
     },
     "reference.kpGet": {
       "group": "reference",
       "action": "READ",
       "summary": "读取考点归属与关系",
-      "responsibility": "核对考点名称、学科、教材章节、单父嵌套与组合关系，避免只凭名称或搜索首项关联。",
+      "responsibility": "核对考点名称、学科、教材章节、单父嵌套与组合关系，避免只凭名称或搜索首项关联。 返回缺章和关系冲突及可定位的教材、节点 ID。",
       "prdRefs": [
         "PRD-009",
-        "PRD-010"
+        "PRD-010",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -4179,7 +4228,16 @@
         "data.outlineBindings": "教材及章节归属明细。",
         "data.nestedIds": "直接嵌套子考点集合。",
         "data.componentIds": "组合所含考点集合，与嵌套关系分开。",
-        "data.affectedQuestionIds": "写操作依赖保护回执中的受影响题目ID；纯读取通常为空，不代表历史未受影响。"
+        "data.affectedQuestionIds": "写操作依赖保护回执中的受影响题目ID；纯读取通常为空，不代表历史未受影响。",
+        "chapterIssue": "全库章节待办，MISSING 缺章，CONFLICT 关系冲突，NEEDS_REVIEW 任一。可与学科和分册条件组合。",
+        "chapterReview": "确认教材缺章及双向关联冲突。",
+        "chapterReview.missingChapter": "缺少已确认同科章节对应关系。",
+        "chapterReview.chapterConflict": "发现失配教材或缺失反向绑定。",
+        "chapterReview.issues": "考点详情中提供可定位缺口。",
+        "data.chapterReview": "确认教材缺章及双向关联冲突。",
+        "data.chapterReview.missingChapter": "缺少已确认同科章节对应关系。",
+        "data.chapterReview.chapterConflict": "发现失配教材或缺失反向绑定。",
+        "data.chapterReview.issues": "考点详情中提供可定位缺口。"
       }
     },
     "reference.regionList": {
@@ -10181,9 +10239,10 @@
       "group": "reference",
       "action": "WRITE",
       "summary": "创建有教材归属的考点",
-      "responsibility": "考点必须挂同学科教材，单父嵌套和组合分别维护且防环。更新语义依赖会使相关正常题退草稿；考点本身没有年级字段。 新建关系若改变已有题目的考点依据，同事务退回相关正常题并返回affectedQuestionIds。",
+      "responsibility": "考点必须挂同学科教材，单父嵌套和组合分别维护且防环。更新语义依赖会使相关正常题退草稿；考点本身没有年级字段。 新建关系若改变已有题目的考点依据，同事务退回相关正常题并返回affectedQuestionIds。 新建时在图谱事务内二次查同科同名，重复候选返回 409 并提供核对 ID。",
       "prdRefs": [
-        "PRD-010"
+        "PRD-010",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -46102,9 +46161,10 @@
       "group": "question",
       "action": "READ",
       "summary": "分页查询本人副本",
-      "responsibility": "按标题、题干、学科和题型筛选当前账号的副本，按更新时间和 ID 倒序。",
+      "responsibility": "按标题、题干、学科和题型筛选当前账号的副本，按更新时间和 ID 倒序。 按关系待办筛选当前账号的副本，返回匹配总数。",
       "prdRefs": [
-        "PRD-112"
+        "PRD-112",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46197,7 +46257,26 @@
         "rows[].createTime": "创建时间。",
         "rows[].updateTime": "最近更新时间。",
         "rows": "本页记录。",
-        "total": "所有符合条件的本账号记录总数。"
+        "total": "所有符合条件的本账号记录总数。",
+        "relationshipIssue": "关系待核筛选。MISSING_KP 无考点，MISSING_PRIMARY 有考点但主考点待核，MISSING_CONTENT_REVISION 缺修订号，NEEDS_REVIEW 为三种缺口的并集。",
+        "contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "relationshipReview": "当前考点及内容修订缺口。",
+        "relationshipReview.missingKp": "题目没有已关联考点。",
+        "relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "rows[].contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "rows[].relationshipReview": "当前考点及内容修订缺口。",
+        "rows[].relationshipReview.missingKp": "题目没有已关联考点。",
+        "rows[].relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "rows[].relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "rows[].relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "rows[].relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "rows[].relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "rows[].chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。"
       }
     },
     "personalQuestion.byIds": {
@@ -46297,9 +46376,10 @@
       "group": "question",
       "action": "READ",
       "summary": "读取本人副本",
-      "responsibility": "读取本人副本题干、答案和解析，来源更新后副本内容保持独立。",
+      "responsibility": "读取本人副本题干、答案和解析，来源更新后副本内容保持独立。 返回本人副本当前修订与考点缺口。",
       "prdRefs": [
-        "PRD-112"
+        "PRD-112",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46381,7 +46461,26 @@
         "data.assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
         "data.createTime": "创建时间。",
         "data.updateTime": "最近更新时间。",
-        "data": "本次查询或写入读回结果。"
+        "data": "本次查询或写入读回结果。",
+        "relationshipIssue": "关系待核筛选。MISSING_KP 无考点，MISSING_PRIMARY 有考点但主考点待核，MISSING_CONTENT_REVISION 缺修订号，NEEDS_REVIEW 为三种缺口的并集。",
+        "contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "relationshipReview": "当前考点及内容修订缺口。",
+        "relationshipReview.missingKp": "题目没有已关联考点。",
+        "relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "data.contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "data.relationshipReview": "当前考点及内容修订缺口。",
+        "data.relationshipReview.missingKp": "题目没有已关联考点。",
+        "data.relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "data.relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "data.relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "data.relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "data.relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "data.chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。"
       }
     },
     "personalQuestion.copy": {
@@ -46481,7 +46580,8 @@
       "summary": "编辑本人副本",
       "responsibility": "校验本人归属与当前版本，更新后返回新的个人对象。",
       "prdRefs": [
-        "PRD-112"
+        "PRD-112",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46589,6 +46689,156 @@
         "data.createTime": "创建时间。",
         "data.updateTime": "最近更新时间。",
         "data": "本次查询或写入读回结果。"
+      }
+    },
+    "personalQuestion.reviseRelationships": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "修订本人副本的考点与显式章节",
+      "responsibility": "校验本人副本、双版本、同科考点和已确认教材后，原子替换考点集合、主考点与显式章节。保留题干、方法和个人副本的其余字段。",
+      "prdRefs": [
+        "PRD-112",
+        "PRD-109-02"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "考点至多 200 个，不重复。主考点为空或属于集合。显式章节至多 100 条，非空时须有唯一 PRIMARY。无考点时需填写缺因。",
+        "idempotency": "无变化时保留版本。提交结果未知时在本人的详情按双版本和字段值对账。",
+        "concurrency": "提交当前 rowVersion 和 expectedContentRevisionId。版本不符或没有可核修订号返回业务 409。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "重新读回本人的记录并参照业务码处理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "客户端版本落后于服务端",
+          "message": "副本已变化，请刷新后重试",
+          "retryable": false,
+          "recovery": "读回本人的最新版本后重新操作。"
+        }
+      ],
+      "requestExample": {
+        "copyId": "31",
+        "rowVersion": "0",
+        "expectedContentRevisionId": "201",
+        "metadata": {
+          "kpIds": [
+            "301"
+          ],
+          "primaryKpId": "301",
+          "chapterRefs": [
+            {
+              "nodeId": "401",
+              "role": "PRIMARY"
+            }
+          ]
+        }
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "31",
+          "sourceQuestionId": "71079",
+          "rowVersion": "1",
+          "title": "行程问题（个人副本）",
+          "subject": "MATH",
+          "questionType": "APPLICATION",
+          "stemHtml": "<p>按给定的路程和时间求速度。</p>",
+          "answerHtml": null,
+          "analysisHtml": null,
+          "assetIds": [],
+          "createTime": "2026-12-05T12:00:00",
+          "updateTime": "2026-12-05T12:00:00",
+          "relationshipReview": {
+            "missingKp": false,
+            "missingPrimary": false,
+            "needsReview": false,
+            "missingContentRevision": false,
+            "reasons": []
+          }
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "副本已变化，请刷新后重试"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "copyId": "当前登录账号的副本 ID。",
+        "rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "data.sourceQuestionId": "创建副本或收藏时引用的公共题 ID。",
+        "data.rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "data.title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "data.subject": "学科代码。",
+        "data.questionType": "题型代码。",
+        "data.stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "data.answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "data.analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最近更新时间。",
+        "data": "本次查询或写入读回结果。",
+        "relationshipIssue": "关系待核筛选。MISSING_KP 无考点，MISSING_PRIMARY 有考点但主考点待核，MISSING_CONTENT_REVISION 缺修订号，NEEDS_REVIEW 为三种缺口的并集。",
+        "contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "relationshipReview": "当前考点及内容修订缺口。",
+        "relationshipReview.missingKp": "题目没有已关联考点。",
+        "relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "expectedContentRevisionId": "本次编辑基线的当前内容修订号字符串。",
+        "metadata": "显式包含 kpIds、primaryKpId 和 chapterRefs。空集合清空对应关系。",
+        "metadata.kpIds": "完整考点 ID 集合，允许空数组。",
+        "metadata.primaryKpId": "集合内的主考点 ID 或 null。",
+        "metadata.chapterRefs": "显式章节数组，允许清空。非空时恰有一个 PRIMARY。",
+        "missingKnowledgePointReason": "考点集合为空时须填写实际原因。"
       }
     },
     "personalQuestion.delete": {

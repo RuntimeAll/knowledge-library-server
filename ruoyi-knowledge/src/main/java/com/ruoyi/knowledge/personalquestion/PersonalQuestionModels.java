@@ -1,6 +1,7 @@
 package com.ruoyi.knowledge.personalquestion;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.ruoyi.knowledge.dto.QuestionRelationshipReview;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -21,6 +22,12 @@ public final class PersonalQuestionModels {
             @Size(max = 65536) String analysisHtml) {
     }
 
+    public record RelationshipEdit(
+            @NotNull @Pattern(regexp = "(0|[1-9][0-9]{0,18})") String rowVersion,
+            @NotNull @Pattern(regexp = "[1-9][0-9]{0,18}") String expectedContentRevisionId,
+            @NotNull JsonNode metadata,
+            @Size(max = 2000) String missingKnowledgePointReason) {}
+
     public record Page<T>(List<T> rows, long total, int code, String msg) {
         public Page(List<T> rows, long total) {
             this(rows, total, 200, "查询成功");
@@ -34,7 +41,8 @@ public final class PersonalQuestionModels {
             @JsonInclude(JsonInclude.Include.NON_NULL) String contentRevisionId,
             @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode questionV2,
             @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode metadata,
-            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ChapterName> chapterNames) {
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ChapterName> chapterNames,
+            QuestionRelationshipReview relationshipReview) {
     }
 
     public record Favorite(
@@ -45,13 +53,14 @@ public final class PersonalQuestionModels {
     public record CopyRow(
             long id, long sourceQuestionId, long rowVersion, String title, String subject,
             String questionType, String stemHtml, String answerHtml, String analysisHtml,
-            LocalDateTime createTime, LocalDateTime updateTime) {
+            LocalDateTime createTime, LocalDateTime updateTime,
+            Long contentRevisionId, boolean hasPoint, boolean hasPrimary) {
     }
 
     public record SnapshotRow(long revisionId, String snapshot) {
     }
 
-    public record ChapterName(String id, String name) {
+    public record ChapterName(String id, String name, String outlineId) {
     }
 
     public record FavoriteRow(long sourceQuestionId, LocalDateTime createTime) {

@@ -4,7 +4,6 @@ import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.page.PageParams;
 import com.ruoyi.knowledge.domain.KbKp;
-import com.ruoyi.knowledge.domain.KbKpEdge;
 import com.ruoyi.knowledge.domain.KbOccurrence;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.domain.KbQuestionKp;
@@ -158,11 +157,9 @@ class KbListBatchingTest {
             rows.add(binding(100L, 17L, null));
             KbKpOutlineRow orphan = new KbKpOutlineRow(); orphan.setKpId(99L); orphan.setOutlineId(18L);
             rows.add(orphan);
-            KbKpEdge edge = new KbKpEdge(); edge.setFromKpId(100L); edge.setToKpId(99L); edge.setKind("NEST");
             when(mapper.selectList(query)).thenReturn(page);
             when(mapper.selectOutlineRowsForKps(ids)).thenReturn(rows);
-            when(mapper.selectEdges()).thenReturn(List.of(edge));
-            when(mapper.selectHierarchyPoints()).thenReturn(new ArrayList<>(page));
+            when(mapper.hierarchyForPage(ids)).thenReturn(List.of(new KbKpMapper.Position(99L, 100L, 100L, "point 100", 2)));
 
             assertSame(page, service.list(query));
             assertEquals(45, page.getTotal());
@@ -181,8 +178,7 @@ class KbListBatchingTest {
             assertEquals(8L, page.get(0).getRowVersion());
             verify(mapper).selectList(query);
             verify(mapper).selectOutlineRowsForKps(ids);
-            verify(mapper).selectEdges();
-            verify(mapper).selectHierarchyPoints();
+            verify(mapper).hierarchyForPage(ids);
             verifyNoMoreInteractions(mapper);
         }
     }

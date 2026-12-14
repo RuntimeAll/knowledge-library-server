@@ -78,6 +78,8 @@ public class QuestionV2Writer {
         if (previous != null) return previous;
         String key = record.path("clientKey").asString();
         String intent = record.path("intent").asString();
+        if (QuestionRelationshipRevision.INTENT.equals(intent))
+            return reviseRelationships(batch, index, record, evidence, key);
         boolean update = "update".equals(intent);
         KbQuestion old = update ? questions.get(QuestionV2Validator.id(record.path("questionId"), false, key + ".questionId")) : null;
         if (update) {
@@ -199,6 +201,37 @@ public class QuestionV2Writer {
         questions.bindReviewImport(saved, input, batch.getCreateBy(),
                 identity == null ? provenance : identity.getRequestFingerprint());
         return saveItem(batch, index, record, "SUCCESS", saved.getId(), "导入成功");
+    }
+
+    private KbImportItem reviseRelationships(KbImportBatch batch, int index, JsonNode record, JsonNode evidence, String key) {
+        long questionId = QuestionV2Validator.id(record.path("questionId"), false, key + ".questionId");
+        long rowVersion = QuestionV2Validator.id(record.path("rowVersion"), true, key + ".rowVersion");
+        long revision = QuestionV2Validator.id(record.path("expectedContentRevisionId"), false, key + ".expectedContentRevisionId");
+        var current = persistence.lockPublicDraft(questionId);
+        if (current == null) throw new ServiceException(key + " 公共题不存在", 404);
+        if (!"DRAFT".equals(current.status())) throw new ServiceException(key + " 仅公共草稿允许直接修订关系", 409);
+        if (current.rowVersion() != rowVersion) throw new ServiceException(key + " 行版本已变化，请重新读取", 409);
+        QuestionRelationshipRevision.requireRevision(current.revisionId(), revision);
+        if (!(QuestionV2Validator.JSON.readTree(current.recordJson() == null ? "null" : current.recordJson())
+                instanceof ObjectNode canonical))
+            throw new ServiceException(key + " 缺少 V2 题元，须待核", 409);
+        JsonNode links = record.path("metadata");
+        QuestionRelationshipRevision.validateReferences(persistence, links, current.subject());
+        if (QuestionRelationshipRevision.replace(canonical, links, evidence.path("missingKnowledgePointReason"))) {
+            if (current.difficultyCoefficient() != null)
+                ((ObjectNode) canonical.path("metadata")).put("difficultyCoefficient",
+                        new java.math.BigDecimal(current.difficultyCoefficient()));
+            canonical.put("rowVersion", Long.toString(rowVersion + 1));
+            canonical.put("status", current.status());
+            if (persistence.writePublicLinks(questionId, rowVersion, canonical.toString(), batch.getCreateBy()) != 1)
+                throw new ServiceException(key + " 公共题版本已变化", 409);
+            persistence.clearPublicPoints(questionId);
+            List<Long> points = QuestionRelationshipRevision.points(links);
+            if (!points.isEmpty()) persistence.insertPublicPoints(questionId, points);
+            shared.savePublic(questionId, rowVersion + 1, canonical, current.stemHash(),
+                    persistence.publicAssets(questionId), batch.getCreateBy());
+        }
+        return saveItem(batch, index, record, "SUCCESS", questionId, "公共草稿关系已核对保存");
     }
 
     private void validateChapterSubjects(JsonNode metadata, String key) {
@@ -374,7 +407,15 @@ public class QuestionV2Writer {
                     if ("methods".equals(value.getKey())) {
                         preserveMethodCodes(metadata.path("methods"), value.getValue());
                     }
-                    metadata.set(value.getKey(), value.getValue());
+                    if ("kpIds".equals(value.getKey())) {
+                        var ids = new LinkedHashSet<>(QuestionRelationshipRevision.points(metadata));
+                        value.getValue().valueStream().map(id -> QuestionRelationshipRevision.positiveId(id, "kpIds"))
+                                .forEach(ids::add);
+                        var merged = metadata.putArray("kpIds");
+                        ids.forEach(id -> merged.add(id.toString()));
+                    } else {
+                        metadata.set(value.getKey(), value.getValue());
+                    }
                 });
             } else if (!Set.of("questionId", "rowVersion", "creationKind", "clearFields").contains(field.getKey())) {
                 canonical.set(field.getKey(), field.getValue());

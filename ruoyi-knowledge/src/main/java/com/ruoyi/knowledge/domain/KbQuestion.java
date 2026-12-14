@@ -2,6 +2,7 @@ package com.ruoyi.knowledge.domain;
 
 import com.ruoyi.common.core.domain.BaseEntity;
 import com.ruoyi.knowledge.dto.QuestionReadRecord;
+import com.ruoyi.knowledge.dto.QuestionRelationshipReview;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -22,7 +23,19 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     public Long getContentRevisionId() { return contentRevisionId; }
     public void setContentRevisionId(Long value) { contentRevisionId = value; }
 
-    public record ChapterName(String id, String name) {}
+    private boolean hasRelationshipPrimary;
+    private String missingKnowledgePointReason;
+
+    public void setHasRelationshipPrimary(boolean value) { hasRelationshipPrimary = value; }
+    public void setMissingKnowledgePointReason(String value) { missingKnowledgePointReason = value; }
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public QuestionRelationshipReview getRelationshipReview() {
+        return QuestionRelationshipReview.from(kpIds == null || kpIds.isEmpty(),
+                hasRelationshipPrimary, contentRevisionId, missingKnowledgePointReason);
+    }
+
+    public record ChapterName(String id, String name, String outlineId) {}
 
     private List<ChapterName> chapterNames = List.of();
 

@@ -63,7 +63,7 @@ final class QuestionV2Extensions {
         return 1 + (int) THRESHOLDS.stream().filter(bound -> coefficient.compareTo(bound) <= 0).count();
     }
 
-    private static void validateChapters(JsonNode chapters, String key) {
+    static void validateChapters(JsonNode chapters, String key) {
         if (!chapters.isArray() || chapters.isEmpty() || chapters.size() > 100)
             invalid(key + ".chapterRefs 须为 1 至 100 条章节");
         int primary = 0;

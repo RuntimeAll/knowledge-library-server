@@ -78,8 +78,14 @@ public class QuestionIntakeService {
         String version = root.path("schemaVersion").asString();
         if (QuestionV2Validator.SCHEMA.equals(version)) {
             var input = v2.validate(root);
-            if (input.request().path("records").valueStream()
-                    .anyMatch(record -> "update".equals(record.path("intent").asString()))
+            var records = input.request().path("records");
+            if (records.valueStream().anyMatch(record ->
+                    QuestionRelationshipRevision.INTENT.equals(record.path("intent").asString()))
+                    && !SecurityUtils.isAdmin()) {
+                throw new ServiceException("公共草稿关系修订需要系统管理员权限", 403);
+            }
+            if (records.valueStream().anyMatch(record -> Set.of("update", QuestionRelationshipRevision.INTENT)
+                    .contains(record.path("intent").asString()))
                     && !SecurityUtils.hasPermi("knowledge:question:edit")) {
                 throw new ServiceException("修订公共题需要题目修改权限", 403);
             }

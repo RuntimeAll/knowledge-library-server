@@ -6,6 +6,8 @@
     <resultMap id="result" type="com.ruoyi.knowledge.domain.KbKp">
         <result property="id" column="id"/>
         <result property="name" column="name"/>
+        <result property="lacksConfirmedChapter" column="lacks_confirmed_chapter"/>
+        <result property="chapterConflict" column="chapter_conflict"/>
         <result property="description" column="description"/>
         <result property="subject" column="subject"/>
         <result property="rowVersion" column="row_version"/>
@@ -15,15 +17,51 @@
         <result property="updateTime" column="update_time"/>
         <result property="remark" column="remark"/>
     </resultMap>
-    <select id="selectById" resultMap="result">SELECT * FROM kb_kp WHERE id=#{id}</select>
+    <select id="selectById" resultMap="result">
+        SELECT k.*, <include refid="chapterDiagnostics"/>
+        FROM kb_kp k WHERE k.id=#{id}
+    </select>
     <select id="selectByIds" resultMap="result">SELECT * FROM kb_kp WHERE id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach> ORDER BY id</select>
     <select id="selectNames" resultType="com.ruoyi.knowledge.dto.KbKpName">
         SELECT id,name FROM kb_kp WHERE id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </select>
     <select id="lockById" resultMap="result">SELECT * FROM kb_kp WHERE id=#{id} FOR UPDATE</select>
+    <sql id="confirmedKpTextbook">
+        o.subject=k.subject AND o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED'
+    </sql>
+    <sql id="pointHasChapterInBook">
+        EXISTS(SELECT 1 FROM kb_outline_node_kp nk
+          JOIN kb_outline_node n ON n.id=nk.node_id AND n.outline_id=o.id
+          WHERE nk.kp_id=k.id)
+    </sql>
+    <sql id="lacksConfirmedChapter">
+        (NOT EXISTS(SELECT 1 FROM kb_kp_outline ko JOIN kb_outline o ON o.id=ko.outline_id
+                     WHERE ko.kp_id=k.id AND <include refid="confirmedKpTextbook"/>)
+         OR EXISTS(SELECT 1 FROM kb_kp_outline ko JOIN kb_outline o ON o.id=ko.outline_id
+                     WHERE ko.kp_id=k.id AND <include refid="confirmedKpTextbook"/>
+                     AND NOT <include refid="pointHasChapterInBook"/>))
+    </sql>
+    <sql id="invalidAssociationBook">
+        (o.subject &lt;&gt; k.subject OR k.subject IS NULL OR o.catalog_kind &lt;&gt; 'TEXTBOOK')
+    </sql>
+    <sql id="unmatchedPointChapter">
+        (ko.kp_id IS NULL OR <include refid="invalidAssociationBook"/>)
+    </sql>
+    <sql id="chapterConflict">
+        (EXISTS(SELECT 1 FROM kb_kp_outline ko JOIN kb_outline o ON o.id=ko.outline_id
+                WHERE ko.kp_id=k.id AND <include refid="invalidAssociationBook"/>)
+         OR EXISTS(SELECT 1 FROM kb_outline_node_kp nk JOIN kb_outline_node n ON n.id=nk.node_id
+                    JOIN kb_outline o ON o.id=n.outline_id
+                    LEFT JOIN kb_kp_outline ko ON ko.kp_id=nk.kp_id AND ko.outline_id=o.id
+                    WHERE nk.kp_id=k.id AND <include refid="unmatchedPointChapter"/>))
+    </sql>
+    <sql id="chapterDiagnostics">
+        <include refid="lacksConfirmedChapter"/> AS lacks_confirmed_chapter,
+        <include refid="chapterConflict"/> AS chapter_conflict
+    </sql>
     <select id="selectList" resultMap="result">
-        SELECT k.* FROM kb_kp k
+        SELECT k.*, <include refid="chapterDiagnostics"/> FROM kb_kp k
         <where>
             <if test="name != null and name != ''">AND name LIKE CONCAT('%', #{name}, '%')</if>
             <if test="subject != null and subject != ''">AND subject=#{subject}</if>
@@ -37,6 +75,13 @@
                     WHERE m.kp_id=k.id AND n.outline_id=#{outlineId}
                 )
             </if>
+            <choose>
+                <when test="chapterIssue == 'MISSING'">AND <include refid="lacksConfirmedChapter"/></when>
+                <when test="chapterIssue == 'CONFLICT'">AND <include refid="chapterConflict"/></when>
+                <when test="chapterIssue == 'NEEDS_REVIEW'">
+                    AND (<include refid="lacksConfirmedChapter"/> OR <include refid="chapterConflict"/>)
+                </when>
+            </choose>
             <if test="outlineNodeId != null">AND EXISTS(SELECT 1 FROM kb_outline_node_kp b WHERE b.kp_id=k.id AND b.node_id=#{outlineNodeId})</if>
         </where>
          ORDER BY id DESC
@@ -46,7 +91,46 @@
     <delete id="deleteById">DELETE FROM kb_kp WHERE id=#{id}</delete>
     <select id="lockGraph" resultMap="result">SELECT * FROM kb_kp ORDER BY id FOR UPDATE</select>
     <select id="selectEdges" resultType="com.ruoyi.knowledge.domain.KbKpEdge">SELECT from_kp_id AS fromKpId,to_kp_id AS toKpId,kind FROM kb_kp_edge</select>
-    <select id="selectHierarchyPoints" resultMap="result">SELECT id,name FROM kb_kp</select>
+    <select id="hierarchyForPage" resultType="com.ruoyi.knowledge.mapper.KbKpMapper$Position">
+        WITH RECURSIVE ancestors AS (
+            SELECT k.id AS id,k.id AS ancestor,CAST(0 AS SIGNED) AS parent_id,1 AS depth,
+                   JSON_ARRAY(k.id) AS visited
+            FROM kb_kp k WHERE k.id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            UNION ALL
+            SELECT a.id,e.from_kp_id,IF(a.parent_id=0,e.from_kp_id,a.parent_id),a.depth+1,
+                   JSON_ARRAY_APPEND(a.visited,'$',e.from_kp_id)
+            FROM ancestors a JOIN kb_kp_edge e ON e.nest_child_id=a.ancestor
+            WHERE NOT JSON_CONTAINS(a.visited,CAST(e.from_kp_id AS JSON))
+        ), positions AS (
+            SELECT a.*, ROW_NUMBER() OVER (PARTITION BY a.id ORDER BY a.depth DESC) AS position FROM ancestors a
+        )
+        SELECT a.id,a.parent_id,k.id AS root_id,k.name AS root_name,a.depth
+        FROM positions a JOIN kb_kp k ON k.id=a.ancestor WHERE a.position=1
+    </select>
+    <select id="outgoingEdges" resultType="com.ruoyi.knowledge.domain.KbKpEdge">
+        SELECT from_kp_id AS fromKpId,to_kp_id AS toKpId,kind
+        FROM kb_kp_edge WHERE from_kp_id=#{id} ORDER BY to_kp_id,kind
+    </select>
+    <select id="lockSameName" resultType="long">
+        SELECT id FROM kb_kp WHERE subject=#{subject} AND name=#{name} ORDER BY id FOR UPDATE
+    </select>
+    <select id="selectChapterIssues" resultType="com.ruoyi.knowledge.dto.KbKpChapterReview$Issue">
+        SELECT 'MISSING_CHAPTER' AS code, CAST(o.id AS CHAR) AS outline_id, NULL AS node_id
+        FROM kb_kp k JOIN kb_kp_outline ko ON ko.kp_id=k.id JOIN kb_outline o ON o.id=ko.outline_id
+        WHERE k.id=#{id} AND <include refid="confirmedKpTextbook"/> AND NOT <include refid="pointHasChapterInBook"/>
+        UNION ALL
+        SELECT 'INVALID_TEXTBOOK',CAST(o.id AS CHAR),NULL
+        FROM kb_kp k JOIN kb_kp_outline ko ON ko.kp_id=k.id JOIN kb_outline o ON o.id=ko.outline_id
+        WHERE k.id=#{id} AND <include refid="invalidAssociationBook"/>
+        UNION ALL
+        SELECT CASE WHEN <include refid="invalidAssociationBook"/> THEN 'INVALID_CHAPTER_TEXTBOOK'
+                    ELSE 'MISSING_TEXTBOOK_BACKLINK' END, CAST(o.id AS CHAR),CAST(n.id AS CHAR)
+        FROM kb_kp k JOIN kb_outline_node_kp nk ON nk.kp_id=k.id
+          JOIN kb_outline_node n ON n.id=nk.node_id JOIN kb_outline o ON o.id=n.outline_id
+          LEFT JOIN kb_kp_outline ko ON ko.kp_id=k.id AND ko.outline_id=o.id
+        WHERE k.id=#{id} AND <include refid="unmatchedPointChapter"/>
+    </select>
     <delete id="deleteEdge">DELETE FROM kb_kp_edge WHERE from_kp_id=#{fromKpId} AND to_kp_id=#{toKpId} AND kind=#{kind}</delete>
     <update id="touchRelations">
         UPDATE kb_kp SET row_version=row_version+1,update_by=#{updateBy},update_time=NOW() WHERE id IN
@@ -55,7 +139,7 @@
     <select id="selectQuestionPoints" resultType="com.ruoyi.knowledge.domain.KbQuestionKp">SELECT question_id AS questionId,kp_id AS kpId FROM kb_question_kp</select>
     <delete id="deleteEdges">DELETE FROM kb_kp_edge WHERE from_kp_id=#{id}</delete>
     <insert id="insertEdge">INSERT INTO kb_kp_edge(from_kp_id,to_kp_id,kind) VALUES(#{fromKpId},#{toKpId},#{kind})</insert>
-    <select id="countReferences" resultType="long">SELECT (SELECT COUNT(*) FROM kb_kp_edge WHERE to_kp_id=#{id} OR from_kp_id=#{id})+(SELECT COUNT(*) FROM kb_question_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_outline_node_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_material WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_source_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_product_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_render_job j, JSON_TABLE(j.config_snapshot_json, '$.productCatalog.declaredKpIds[*]' COLUMNS(kp_id BIGINT PATH '$')) r WHERE r.kp_id=#{id})</select>
+    <select id="countReferences" resultType="long">SELECT (SELECT COUNT(*) FROM kb_kp_edge WHERE to_kp_id=#{id} OR from_kp_id=#{id})+(SELECT COUNT(*) FROM kb_question_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_question_content_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_outline_node_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_material WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_source_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_product_kp WHERE kp_id=#{id})+(SELECT COUNT(*) FROM kb_render_job j, JSON_TABLE(j.config_snapshot_json, '$.productCatalog.declaredKpIds[*]' COLUMNS(kp_id BIGINT PATH '$')) r WHERE r.kp_id=#{id})</select>
     <select id="selectOutlineIds" resultType="long">SELECT outline_id FROM kb_kp_outline WHERE kp_id=#{id} ORDER BY outline_id</select>
     <select id="selectOutlineBindings" resultType="com.ruoyi.knowledge.dto.KbKpOutlineBinding">
         SELECT o.id AS outlineId,o.title AS outlineTitle,o.subject,o.textbook_version AS textbookVersion,
@@ -95,5 +179,10 @@
     <delete id="deleteOutlines">DELETE FROM kb_kp_outline WHERE kp_id=#{id}</delete>
     <select id="countChapterLinks" resultType="long">SELECT COUNT(*) FROM kb_outline_node_kp nk JOIN kb_outline_node n ON n.id=nk.node_id WHERE nk.kp_id=#{kpId} AND n.outline_id=#{outlineId}</select>
     <select id="countOutlinePoints" resultType="long">SELECT COUNT(*) FROM kb_kp_outline WHERE outline_id=#{outlineId}</select>
-    <select id="countMismatchedQuestions" resultType="long">SELECT (SELECT COUNT(*) FROM kb_question_kp qk JOIN kb_question q ON q.id=qk.question_id WHERE qk.kp_id=#{kpId} AND q.subject IS NOT NULL AND q.subject!='' AND q.subject!=#{subject}) + (SELECT COUNT(*) FROM kb_source_kp k JOIN kb_source_profile p ON p.source_id=k.source_id WHERE k.kp_id=#{kpId} AND p.subject != #{subject}) + (SELECT COUNT(*) FROM kb_product_kp k JOIN kb_product_profile p ON p.product_id=k.product_id WHERE k.kp_id=#{kpId} AND p.subject != #{subject})</select>
+    <select id="countMismatchedQuestions" resultType="long">
+        SELECT (SELECT COUNT(*) FROM kb_question_content_kp points
+          JOIN kb_question_content h ON h.id=points.content_id
+          JOIN kb_personal_question_copy c ON c.id=h.personal_question_id
+          WHERE points.kp_id=#{kpId} AND c.subject IS NOT NULL AND c.subject!='' AND c.subject!=#{subject})
+        + (SELECT COUNT(*) FROM kb_question_kp qk JOIN kb_question q ON q.id=qk.question_id WHERE qk.kp_id=#{kpId} AND q.subject IS NOT NULL AND q.subject!='' AND q.subject!=#{subject}) + (SELECT COUNT(*) FROM kb_source_kp k JOIN kb_source_profile p ON p.source_id=k.source_id WHERE k.kp_id=#{kpId} AND p.subject != #{subject}) + (SELECT COUNT(*) FROM kb_product_kp k JOIN kb_product_profile p ON p.product_id=k.product_id WHERE k.kp_id=#{kpId} AND p.subject != #{subject})</select>
 </mapper>

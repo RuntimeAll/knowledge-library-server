@@ -2,7 +2,21 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ruoyi.knowledge.mapper.PersonalQuestionMapper">
     <sql id="copyColumns">id, source_question_id, row_version, title, subject, question_type, stem_html,
-        answer_html, analysis_html, create_time, update_time</sql>
+        answer_html, analysis_html, create_time, update_time,
+        <include refid="contentRevision"/> AS content_revision_id,
+        <include refid="hasPoint"><property name="primaryOnly" value="0"/></include> AS has_point,
+        <include refid="hasPoint"><property name="primaryOnly" value="1"/></include> AS has_primary</sql>
+    <sql id="contentRevision">
+        (SELECT r.id FROM kb_question_content h
+         JOIN kb_question_content_revision r ON r.content_id=h.id AND r.id=h.current_revision_id
+         WHERE h.personal_question_id=kb_personal_question_copy.id)
+    </sql>
+    <sql id="hasPoint">
+        EXISTS(SELECT 1 FROM kb_question_content h
+          JOIN kb_question_content_revision r ON r.content_id=h.id AND r.id=h.current_revision_id
+          JOIN kb_question_content_kp p ON p.content_id=h.id AND (${primaryOnly}=0 OR p.role='PRIMARY')
+          WHERE h.personal_question_id=kb_personal_question_copy.id)
+    </sql>
     <select id="copies" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
         SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy WHERE owner_id=#{owner}
         <if test="q != null">
@@ -10,6 +24,21 @@
         </if>
         <if test="subject != null">AND subject=#{subject}</if>
         <if test="type != null">AND question_type=#{type}</if>
+        <choose>
+            <when test="relationshipIssue == 'MISSING_KP'">
+                AND NOT <include refid="hasPoint"><property name="primaryOnly" value="0"/></include>
+            </when>
+            <when test="relationshipIssue == 'MISSING_PRIMARY'">
+                AND <include refid="hasPoint"><property name="primaryOnly" value="0"/></include>
+                AND NOT <include refid="hasPoint"><property name="primaryOnly" value="1"/></include>
+            </when>
+            <when test="relationshipIssue == 'MISSING_CONTENT_REVISION'">
+                AND <include refid="contentRevision"/> IS NULL
+            </when>
+            <when test="relationshipIssue == 'NEEDS_REVIEW'">
+                AND NOT <include refid="hasPoint"><property name="primaryOnly" value="1"/></include>
+            </when>
+        </choose>
         ORDER BY update_time DESC, id DESC
     </select>
     <select id="copiesByIds" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
@@ -40,7 +69,7 @@
         WHERE c.owner_id=#{owner} AND c.id=#{id}
     </select>
     <select id="copyChapterNames" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$ChapterName">
-        SELECT CAST(n.id AS CHAR) AS id, n.title AS name FROM kb_personal_question_copy c
+        SELECT CAST(n.id AS CHAR) AS id, n.title AS name, CAST(n.outline_id AS CHAR) AS outlineId FROM kb_personal_question_copy c
         JOIN kb_question_content h ON h.personal_question_id=c.id
         JOIN kb_question_content_chapter r ON r.content_id=h.id
         JOIN kb_outline_node n ON n.id=r.outline_node_id
@@ -59,6 +88,10 @@
         SET title=#{content.title}, stem_html=#{content.stemHtml}, stem_text=#{content.stemText},
           answer_html=#{content.answerHtml}, analysis_html=#{content.analysisHtml},
           update_time=CURRENT_TIMESTAMP(3), row_version=row_version+1
+        WHERE id=#{id} AND owner_id=#{owner} AND row_version=#{version}
+    </update>
+    <update id="touchCopy">
+        UPDATE kb_personal_question_copy SET update_time=CURRENT_TIMESTAMP(3),row_version=row_version+1
         WHERE id=#{id} AND owner_id=#{owner} AND row_version=#{version}
     </update>
     <delete id="deleteCopy">

@@ -5,6 +5,10 @@ import java.util.List;
 /** 题目筛选条件与内部考点、参考范围约束。 */
 public class KbQuestionQuery {
     private String purpose;
+    private String relationshipIssue;
+    public String getRelationshipIssue() { return relationshipIssue; }
+    public void setRelationshipIssue(String value) { relationshipIssue = value; }
+
     private Boolean excludeDeleted;
     public Boolean getExcludeDeleted() { return excludeDeleted; }
     public void setExcludeDeleted(Boolean value) { excludeDeleted = value; }

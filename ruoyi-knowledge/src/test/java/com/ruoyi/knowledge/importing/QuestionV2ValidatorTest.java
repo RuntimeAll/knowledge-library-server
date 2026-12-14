@@ -40,6 +40,52 @@ class QuestionV2ValidatorTest {
     }
 
     @Test
+    void relationshipRevisionRequiresAdminBeforePersistingEvenWithOrdinaryEditPermission() {
+        var root = relationshipFixture();
+        var batches = mock(KbImportMapper.class);
+        var intake = new QuestionIntakeService(null, validator, null, null, mock(IKbAssetService.class),
+                batches, null, null, null, null);
+        var login = new LoginUser(77L, null, null, Set.of("knowledge:import:execute", "knowledge:question:edit"));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null));
+        try {
+            var error = assertThrows(ServiceException.class,
+                    () -> intake.submit(QuestionV2Validator.JSON.writeValueAsBytes(root), null));
+            assertEquals(403, error.getCode());
+            verifyNoInteractions(batches);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void relationshipRevisionRequiresExplicitShapeAndPreservesExistingUpdateBoundary() {
+        var root = relationshipFixture();
+        assertDoesNotThrow(() -> validator.validate(root));
+        var record = (ObjectNode) root.path("request").path("records").get(0);
+        var metadata = (ObjectNode) record.path("metadata");
+        metadata.put("primaryKpId", "9");
+        assertEquals(400, assertThrows(ServiceException.class, () -> validator.validate(root)).getCode());
+        metadata.putNull("primaryKpId");
+        metadata.putArray("chapterRefs").addObject().put("nodeId", "8").put("role", "SECONDARY");
+        assertEquals(400, assertThrows(ServiceException.class, () -> validator.validate(root)).getCode());
+        metadata.putArray("chapterRefs");
+        assertDoesNotThrow(() -> validator.validate(root));
+        record.put("intent", "update").remove("expectedContentRevisionId");
+        assertEquals(400, assertThrows(ServiceException.class, () -> validator.validate(root)).getCode());
+    }
+
+    private static ObjectNode relationshipFixture() {
+        return (ObjectNode) QuestionV2Validator.JSON.readTree("""
+                {"schemaVersion":"question-intake/v2","request":{"schemaVersion":"kb-question-records/v2",
+                  "origin":"local-fixture","idempotencyKey":"test-key","records":[
+                  {"intent":"reviseLinks","clientKey":"test-row","questionId":"8","rowVersion":"0",
+                   "expectedContentRevisionId":"9007199254740993",
+                   "metadata":{"kpIds":["3"],"primaryKpId":"3","chapterRefs":[{"nodeId":"8","role":"PRIMARY"}]}}]},
+                 "intake":[{"clientKey":"test-row"}]}
+                """);
+    }
+
+    @Test
     void acceptsFiveBandMetadataOnlyOnNewQuestionsAndChecksSource() throws IOException {
         var root = fixture();
         var record = (ObjectNode) root.path("request").path("records").get(0);

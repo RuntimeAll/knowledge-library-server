@@ -184,6 +184,7 @@ class CoreApiExportTest {
                 "GET /knowledge/personal-question/list",
                 "GET /knowledge/personal-question/{copyId}",
                 "GET /knowledge/personal-question/{copyId}/assets/{assetId}",
+                "PATCH /knowledge/personal-question/{copyId}",
                 "POST /knowledge/personal-question/copy/{publicId}",
                 "PUT /knowledge/personal-question/favorites/{publicId}",
                 "PUT /knowledge/personal-question/{copyId}");

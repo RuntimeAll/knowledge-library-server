@@ -119,7 +119,7 @@ class QuestionRecordDetailTest {
         when(service.get(Long.MAX_VALUE)).thenAnswer(call -> question("FILL", "<p>读章名</p>"));
         doAnswer(call -> {
             KbQuestion question = call.getArgument(0);
-            question.setChapterNames(List.of(new KbQuestion.ChapterName(Long.toString(Long.MAX_VALUE), "单价和总价")));
+            question.setChapterNames(List.of(new KbQuestion.ChapterName(Long.toString(Long.MAX_VALUE), "单价和总价", "20")));
             return null;
         }).when(service).includeChapterNames(any());
 

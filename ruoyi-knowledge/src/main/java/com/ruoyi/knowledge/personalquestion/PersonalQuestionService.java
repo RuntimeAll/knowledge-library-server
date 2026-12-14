@@ -6,6 +6,11 @@ import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.dto.KbQuestionQuery;
+import com.ruoyi.knowledge.dto.QuestionRelationshipReview;
+import com.ruoyi.knowledge.importing.QuestionRelationshipRevision;
+import com.ruoyi.knowledge.importing.mapper.QuestionV2Mapper;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.RelationshipEdit;
+import tools.jackson.databind.node.JsonNodeFactory;
 import com.ruoyi.knowledge.html.KbHtmlCodec;
 import com.ruoyi.knowledge.importing.QuestionSharedContentService;
 import com.ruoyi.knowledge.mapper.PersonalQuestionMapper;
@@ -42,21 +47,25 @@ public class PersonalQuestionService {
     private final KbReviewService reviews;
     private final KbHtmlCodec html;
     private final QuestionSharedContentService sharedContent;
+    private final QuestionV2Mapper relationshipMapper;
 
     public PersonalQuestionService(PersonalQuestionMapper mapper, IKbQuestionService questions, KbReviewService reviews,
-            KbHtmlCodec html, QuestionSharedContentService sharedContent) {
+            KbHtmlCodec html, QuestionSharedContentService sharedContent, QuestionV2Mapper relationshipMapper) {
         this.mapper = mapper;
         this.questions = questions;
         this.reviews = reviews;
         this.html = html;
         this.sharedContent = sharedContent;
+        this.relationshipMapper = relationshipMapper;
     }
 
     @Transactional(readOnly = true)
-    public PersonalQuestionModels.Page<Copy> list(int pageNum, int pageSize, String q, String subject, String questionType) {
+    public PersonalQuestionModels.Page<Copy> list(int pageNum, int pageSize, String q, String subject,
+            String questionType, String relationshipIssue) {
+        QuestionRelationshipReview.validateFilter(relationshipIssue);
         long owner = currentOwner();
         String keyword = searchTerm(q);
-        var page = readPage(pageNum, pageSize, () -> mapper.copies(owner, keyword, optionalCode(subject), optionalCode(questionType)));
+        var page = readPage(pageNum, pageSize, () -> mapper.copies(owner, keyword, optionalCode(subject), optionalCode(questionType), relationshipIssue));
         return new PersonalQuestionModels.Page<>(copies(owner, page.rows()), page.total());
     }
 
@@ -148,6 +157,30 @@ public class PersonalQuestionService {
                     PersonalQuestionSnapshot.stemHash(stem), assets, SecurityUtils.getUsername());
         }
         return copy(owner, saved);
+    }
+
+    @KbQualityRead
+    @Transactional
+    public Copy reviseRelationships(long id, RelationshipEdit edit) {
+        var reason = edit.missingKnowledgePointReason() == null
+                ? JsonNodeFactory.instance.missingNode() : JsonNodeFactory.instance.stringNode(edit.missingKnowledgePointReason());
+        QuestionRelationshipRevision.validate(edit.metadata(), reason, "metadata");
+        long owner = currentOwner();
+        CopyRow current = requireCopy(mapper.lockCopy(owner, positive(id)));
+        requireVersion(current, version(edit.rowVersion()));
+        var stored = mapper.copySnapshot(owner, id);
+        long desired = version(edit.expectedContentRevisionId());
+        if (desired == 0) throw new ServiceException("expectedContentRevisionId 须为正整数", 400);
+        QuestionRelationshipRevision.requireRevision(stored == null ? null : stored.revisionId(), desired);
+        var snapshot = PersonalQuestionSnapshot.parse(stored.snapshot());
+        QuestionRelationshipRevision.validateReferences(relationshipMapper, edit.metadata(), current.subject());
+        if (!QuestionRelationshipRevision.replace(snapshot, edit.metadata(), reason)) return copy(owner, current);
+        if (mapper.touchCopy(owner, id, current.rowVersion()) != 1) throw conflict();
+        long savedVersion = current.rowVersion() + 1;
+        List<Long> assets = mapper.copyAssets(owner, List.of(id)).stream().map(AssetRef::assetId).toList();
+        sharedContent.savePersonal(id, savedVersion, PersonalQuestionSnapshot.withIdentity(snapshot, id, savedVersion),
+                PersonalQuestionSnapshot.stemHash(current.stemHtml()), assets, SecurityUtils.getUsername());
+        return copy(owner, requireCopy(mapper.copy(owner, id)));
     }
 
     @Transactional
@@ -268,7 +301,8 @@ public class PersonalQuestionService {
         if (stored == null) {
             return new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()), Long.toString(row.rowVersion()),
                     row.title(), row.subject(), row.questionType(), row.stemHtml(), row.answerHtml(), row.analysisHtml(),
-                    assets, row.createTime(), row.updateTime(), null, null, null, List.of());
+                    assets, row.createTime(), row.updateTime(), null, null, null, List.of(),
+                    QuestionRelationshipReview.from(true, false, null, null));
         }
         var record = PersonalQuestionSnapshot.withIdentity(PersonalQuestionSnapshot.parse(stored.snapshot()),
                 row.id(), row.rowVersion());
@@ -277,7 +311,9 @@ public class PersonalQuestionService {
         return new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()), Long.toString(row.rowVersion()),
                 row.title(), row.subject(), row.questionType(), row.stemHtml(), row.answerHtml(), row.analysisHtml(),
                 assets, row.createTime(), row.updateTime(), Long.toString(stored.revisionId()),
-                record, record.get("metadata"), names);
+                record, record.get("metadata"), names,
+                QuestionRelationshipReview.from(!row.hasPoint(), row.hasPrimary(), stored.revisionId(),
+                        record.path("sourceSnapshot").path("missingKnowledgePointReason").asString(null)));
     }
 
     private List<Copy> copies(long owner, List<CopyRow> rows) {
@@ -290,7 +326,9 @@ public class PersonalQuestionService {
         return rows.stream().map(row -> new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()),
                 Long.toString(row.rowVersion()), row.title(), row.subject(), row.questionType(), row.stemHtml(),
                 row.answerHtml(), row.analysisHtml(), assets.getOrDefault(row.id(), List.of()),
-                row.createTime(), row.updateTime(), null, null, null, List.of())).toList();
+                row.createTime(), row.updateTime(),
+                row.contentRevisionId() == null ? null : row.contentRevisionId().toString(), null, null, List.of(),
+                QuestionRelationshipReview.from(!row.hasPoint(), row.hasPrimary(), row.contentRevisionId(), null))).toList();
     }
 
     private static <T> PersonalQuestionModels.Page<T> readPage(int number, int size, Supplier<List<T>> load) {

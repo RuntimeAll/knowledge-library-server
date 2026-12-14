@@ -67,6 +67,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
     }
 
     public void prepareQuery(KbQuestionQuery query) {
+        com.ruoyi.knowledge.dto.QuestionRelationshipReview.validateFilter(query.getRelationshipIssue());
         query.setStage(org.apache.commons.lang3.StringUtils.trimToNull(query.getStage()));
         query.setGrade(org.apache.commons.lang3.StringUtils.trimToNull(query.getGrade()));
         query.setTerm(org.apache.commons.lang3.StringUtils.trimToNull(query.getTerm()));

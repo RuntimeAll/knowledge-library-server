@@ -29,7 +29,12 @@ public interface KbKpMapper {
     List<KbKp> lockGraph();
 
     List<KbKpEdge> selectEdges();
-    List<KbKp> selectHierarchyPoints();
+    record Position(long id, Long parentId, long rootId, String rootName, int depth) {}
+
+    List<Position> hierarchyForPage(@Param("ids") List<Long> ids);
+    List<KbKpEdge> outgoingEdges(Long id);
+    List<com.ruoyi.knowledge.dto.KbKpChapterReview.Issue> selectChapterIssues(Long id);
+    List<Long> lockSameName(@Param("subject") String subject, @Param("name") String name);
     int deleteEdge(KbKpEdge edge);
     int touchRelations(@Param("ids") List<Long> ids, @Param("updateBy") String updateBy);
 

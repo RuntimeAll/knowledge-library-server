@@ -108,6 +108,10 @@ public class QuestionV2Validator {
 
     private static void validateRecord(JsonNode record, JsonNode evidence, JsonNode request, Map<String, Long> resources,
                                        Set<String> used, String key) {
+        if (QuestionRelationshipRevision.INTENT.equals(record.path("intent").asString())) {
+            validateRelationshipRevision(record, evidence, request, key);
+            return;
+        }
         fields(record, key, "clientKey intent creationKind questionId rowVersion parentId expectedParentRowVersion expectedParentContentHash derivation authorshipNote shortCalculationReason stem stemHtml answerHtml analysisHtml options items metadata clearFields");
         String intent = text(record.path("intent"), 16, key + ".intent");
         require(Set.of("create", "update", "derive").contains(intent), key + ".intent");
@@ -173,6 +177,17 @@ public class QuestionV2Validator {
         }
         if (record.path("metadata").path("kpIds").isArray() && record.path("metadata").path("kpIds").isEmpty())
             text(evidence.path("missingKnowledgePointReason"), 2_000, key + ".missingKnowledgePointReason");
+    }
+
+    private static void validateRelationshipRevision(JsonNode record, JsonNode evidence, JsonNode request, String key) {
+        fields(record, key, "clientKey intent questionId rowVersion expectedContentRevisionId metadata");
+        fields(evidence, key + ".intake", "clientKey missingKnowledgePointReason");
+        require(request.has("origin") && !request.has("sourceId"), key + " 关系修订须指定 origin 且沿用原出处");
+        id(record.path("questionId"), false, key + ".questionId");
+        id(record.path("rowVersion"), true, key + ".rowVersion");
+        id(record.path("expectedContentRevisionId"), false, key + ".expectedContentRevisionId");
+        QuestionRelationshipRevision.validate(record.path("metadata"), evidence.path("missingKnowledgePointReason"),
+                key + ".metadata");
     }
 
     static Derivation derivation(JsonNode record, long parentId, String key) {
@@ -489,7 +504,7 @@ public class QuestionV2Validator {
         for (JsonNode value : node) require(seen.add(text(value, 2_000, path)), path + " 有重复值");
     }
 
-    private static String text(JsonNode node, int max, String path) {
+    static String text(JsonNode node, int max, String path) {
         require(node.isString() && !node.asString().isBlank() && node.asString().length() <= max, path + " 缺失或超长");
         return node.asString();
     }

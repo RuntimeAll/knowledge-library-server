@@ -45,7 +45,7 @@ class PersonalQuestionServiceTest {
     private final KbReviewService reviews = mock(KbReviewService.class);
     private final QuestionSharedContentService shared = mock(QuestionSharedContentService.class);
     private final PersonalQuestionService service = new PersonalQuestionService(mapper, questions, reviews,
-            new KbHtmlCodec(), shared);
+            new KbHtmlCodec(), shared, mock(com.ruoyi.knowledge.importing.mapper.QuestionV2Mapper.class));
 
     @AfterEach
     void clearLogin() {
@@ -184,13 +184,13 @@ class PersonalQuestionServiceTest {
         when(reviews.approvalJson()).thenReturn("[]");
         service.favorites(1, 20, "50%", "MATH", "CHOICE");
         verify(mapper).favorites(7, "50!%", "MATH", "CHOICE", "[]", false);
-        service.list(1, 20, "_题", "SCIENCE", "FILL");
-        verify(mapper).copies(7, "!_题", "SCIENCE", "FILL");
+        service.list(1, 20, "_题", "SCIENCE", "FILL", null);
+        verify(mapper).copies(7, "!_题", "SCIENCE", "FILL", null);
     }
 
     private static CopyRow row(long id, long source, long version, String stem) {
         return new CopyRow(id, source, version, "标题", "MATH", "CHOICE", stem, null, null,
-                LocalDateTime.now(), LocalDateTime.now());
+                LocalDateTime.now(), LocalDateTime.now(), null, false, false);
     }
 
     private static void login(long id) {

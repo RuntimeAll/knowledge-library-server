@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.RelationshipEdit;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -54,11 +56,12 @@ public class PersonalQuestionController extends BaseController {
 
     @GetMapping("/list")
     @CoreApi(value = "personalQuestion.list", response = Copy.class, published = false, shape = CoreApi.Shape.PAGE,
-            queryFields = {"pageNum", "pageSize", "q", "subject", "questionType"})
+            queryFields = {"pageNum", "pageSize", "q", "subject", "questionType", "relationshipIssue"})
     public Page<Copy> list(@RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize, @RequestParam(required = false) String q,
-            @RequestParam(required = false) String subject, @RequestParam(required = false) String questionType) {
-        return service.list(pageNum, pageSize, q, subject, questionType);
+            @RequestParam(required = false) String subject, @RequestParam(required = false) String questionType,
+            @RequestParam(required = false) String relationshipIssue) {
+        return service.list(pageNum, pageSize, q, subject, questionType, relationshipIssue);
     }
 
     @GetMapping("/by-ids")
@@ -87,6 +90,14 @@ public class PersonalQuestionController extends BaseController {
     @CoreApi(value = "personalQuestion.update", response = Copy.class, published = false)
     public AjaxResult update(@PathVariable long copyId, @Valid @RequestBody Edit edit) {
         return success(service.updateCopy(copyId, edit));
+    }
+
+    @PatchMapping("/{copyId}")
+    @Log(title = "修订个人题目考点与章节", businessType = BusinessType.UPDATE, isSaveRequestData = false,
+            isSaveResponseData = false)
+    @CoreApi(value = "personalQuestion.reviseRelationships", response = Copy.class, published = false)
+    public AjaxResult reviseRelationships(@PathVariable long copyId, @Valid @RequestBody RelationshipEdit edit) {
+        return success(service.reviseRelationships(copyId, edit));
     }
 
     @DeleteMapping("/{copyId}")

@@ -62,6 +62,9 @@ class QuestionSharedContentMysqlTest {
     private Configuration mapperConfiguration;
     private TransactionTemplate tx;
     private KbQuestionMapper questions;
+    private com.ruoyi.knowledge.mapper.PersonalQuestionMapper personal;
+    private KbKpMapper points;
+    private QuestionV2Mapper revisions;
     private QuestionSharedContentMapper content;
     private QuestionV2Writer writer;
     private KbQuestionServiceImpl service;
@@ -107,8 +110,8 @@ class QuestionSharedContentMysqlTest {
         assertEquals(List.of(11L, 12L), content.kps(head.id()).stream().map(QuestionSharedContentMapper.Kp::kpId).toList());
         assertEquals(List.of(new QuestionSharedContentMapper.Chapter(21, 0, "PRIMARY"),
                 new QuestionSharedContentMapper.Chapter(22, 1, "SECONDARY")), content.chapters(head.id()));
-        checkChapterProjection(created, List.of(new KbQuestion.ChapterName("21", "单价和总价"),
-                new KbQuestion.ChapterName("22", "整数减法")));
+        checkChapterProjection(created, List.of(new KbQuestion.ChapterName("21", "单价和总价", "20"),
+                new KbQuestion.ChapterName("22", "整数减法", "20")));
         assertEquals(List.of("QUANTITY", "数量关系"), content.goals(head.id()).stream().map(QuestionSharedContentMapper.Goal::value).toList());
         assertEquals(List.of("P1", "P2"), content.parts(head.id()).stream().map(QuestionSharedContentMapper.Part::key).toList());
         assertEquals(List.of("P1", "P1"), content.options(head.id()).stream().map(QuestionSharedContentMapper.Option::part).toList());
@@ -176,6 +179,171 @@ class QuestionSharedContentMysqlTest {
         assertEquals(3, adjusted.getDifficultyLevel());
         assertLegacyReads();
         assertAutomaticChapters(otherId);
+        long draftId = write(76, original.deepCopy().put("clientKey", "relationship-test")).getQuestionId();
+        try {
+            loginOwner(1L);
+            assertRelationshipRevisions(draftId);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        assertPersonalRelationshipIsolation(draftId);
+        assertKpDiagnosticsAndConcurrentCreate();
+    }
+
+    private void assertRelationshipRevisions(long id) {
+        var previous = service.get(id);
+        Long revision = previous.getContentRevisionId();
+        var frozenMethods = content.methods(content.publicHead(id).id());
+        var priorRecord = json(previous.getV2RecordJson());
+        var relation = relationshipPatch(id, previous.getRowVersion(), revision,
+                """
+                {"kpIds":["12"],"primaryKpId":"12","chapterRefs":[{"nodeId":"22","role":"PRIMARY"}]}
+                """);
+        write(77, relation);
+        var saved = service.get(id);
+        assertEquals(previous.getRowVersion() + 1, saved.getRowVersion());
+        assertNotEquals(revision, saved.getContentRevisionId());
+        assertEquals(List.of(12L), saved.getKpIds());
+        assertEquals("DRAFT", saved.getStatus());
+        assertFalse(saved.getRelationshipReview().needsReview());
+        var head = content.publicHead(id);
+        assertEquals(frozenMethods, content.methods(head.id()));
+        var afterRecord = json(saved.getV2RecordJson());
+        assertEquals(priorRecord.path("stemHtml"), afterRecord.path("stemHtml"));
+        assertEquals(priorRecord.path("sourceFingerprint"), afterRecord.path("sourceFingerprint"));
+        assertEquals(priorRecord.path("metadata").path("difficultyCoefficient"),
+                afterRecord.path("metadata").path("difficultyCoefficient"));
+
+        assertEquals(id, write(77, relation).getQuestionId());
+        assertEquals(409, assertThrows(ServiceException.class, () -> write(78, relation)).getCode());
+        var current = relation.deepCopy().put("rowVersion", saved.getRowVersion().toString())
+                .put("expectedContentRevisionId", saved.getContentRevisionId().toString());
+        write(78, current);
+        assertEquals(saved.getContentRevisionId(), service.get(id).getContentRevisionId());
+        assertEquals(409, assertThrows(ServiceException.class, () -> write(79,
+                current.deepCopy().put("expectedContentRevisionId", revision.toString()))).getCode());
+        var crossSubject = current.deepCopy();
+        ((ObjectNode) crossSubject.path("metadata").path("chapterRefs").get(0)).put("nodeId", "27");
+        assertEquals(400, assertThrows(ServiceException.class, () -> write(79, crossSubject)).getCode());
+        var reviewed = service.get(902L);
+        assertEquals(409, assertThrows(ServiceException.class, () -> write(79,
+                relationshipPatch(902L, reviewed.getRowVersion(), 1L, current.path("metadata").toString()))).getCode());
+        var versionless = service.get(913L);
+        assertEquals(409, assertThrows(ServiceException.class, () -> write(79,
+                relationshipPatch(913L, versionless.getRowVersion(), 1L, current.path("metadata").toString()))).getCode());
+
+        write(79, patch(id, saved.getRowVersion(), "{\"metadata\":{\"kpIds\":[\"11\"]}}"));
+        var merged = service.get(id);
+        assertEquals(List.of(11L,12L), merged.getKpIds());
+        assertEquals("12", json(merged.getV2RecordJson()).path("metadata").path("primaryKpId").asString());
+        var clear = relationshipPatch(id, merged.getRowVersion(), merged.getContentRevisionId(),
+                "{\"kpIds\":[],\"primaryKpId\":null,\"chapterRefs\":[]}");
+        var evidence = json("{\"clientKey\":\"revise-links\",\"missingKnowledgePointReason\":\"待核教材依据\"}");
+        tx.execute(status -> writer.write(batch, 80, clear, evidence, Map.of()));
+        var cleared = service.get(id);
+        assertEquals(List.of(), cleared.getKpIds());
+        assertEquals("待核教材依据", cleared.getRelationshipReview().missingKnowledgePointReason());
+        assertTrue(cleared.getRelationshipReview().missingKp());
+        assertTrue(content.chapters(head.id()).isEmpty());
+        var finder = new KbQuestionQuery();
+        finder.setIds(List.of(id, 902L));
+        finder.setPurpose("MAINTENANCE");
+        finder.setRelationshipIssue("MISSING_KP");
+        assertEquals(List.of(id), service.list(finder).stream().map(KbQuestion::getId).toList());
+        finder.setRelationshipIssue("MISSING_CONTENT_REVISION");
+        assertEquals(List.of(902L), service.list(finder).stream().map(KbQuestion::getId).toList());
+    }
+
+    private static ObjectNode relationshipPatch(long id, long row, long revision, String metadata) {
+        return QuestionV2Validator.JSON.createObjectNode().put("intent", "reviseLinks").put("clientKey", "revise-links")
+                .put("questionId", Long.toString(id)).put("rowVersion", Long.toString(row))
+                .put("expectedContentRevisionId", Long.toString(revision)).set("metadata", json(metadata));
+    }
+
+    private void assertPersonalRelationshipIsolation(long sourceId) {
+        var source = service.get(sourceId);
+        var shared = new QuestionSharedContentService(content);
+        var privateQuestions = new com.ruoyi.knowledge.personalquestion.PersonalQuestionService(
+                personal, service, mock(KbReviewService.class), new KbHtmlCodec(), shared, revisions);
+        jdbc.update("""
+            INSERT INTO kb_personal_question_copy(id,owner_id,source_question_id,source_row_version,title,subject,
+                question_type,stem_html,stem_text)
+            VALUES(801,7,?,?,'Math practice','MATH','SOLVING','<p>Personal fixture</p>','Personal fixture')
+            """, sourceId, source.getRowVersion());
+        var snapshot = json(source.getV2RecordJson()).put("questionId", "801");
+        long original = tx.execute(status -> shared.savePersonal(801L, 0L, snapshot, source.getStemHash(), List.of(), ACTOR));
+        try {
+            loginOwner(8L);
+            var patch = new com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.RelationshipEdit(
+                    "0", Long.toString(original),
+                    json("{\"kpIds\":[\"11\"],\"primaryKpId\":\"11\",\"chapterRefs\":[]}"), null);
+            assertEquals(404, assertThrows(ServiceException.class, () -> privateQuestions.reviseRelationships(801, patch)).getCode());
+            loginOwner(7L);
+            assertEquals(1L, privateQuestions.list(1, 1, null, null, null, "MISSING_KP").total());
+            var updated = tx.execute(status -> privateQuestions.reviseRelationships(801, patch));
+            assertEquals("1", updated.rowVersion());
+            assertNotEquals(Long.toString(original), updated.contentRevisionId());
+            assertFalse(updated.relationshipReview().needsReview());
+            assertEquals(0L, privateQuestions.list(1, 1, null, null, null, "MISSING_KP").total());
+            assertEquals(source.getContentRevisionId(), service.get(sourceId).getContentRevisionId());
+            assertEquals(409, assertThrows(ServiceException.class, () -> privateQuestions.reviseRelationships(801, patch)).getCode());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private static void loginOwner(long id) {
+        var user = new com.ruoyi.common.core.domain.entity.SysUser(id);
+        user.setUserName(ACTOR);
+        var login = new LoginUser(id, null, user, Set.of("knowledge:question:list", "knowledge:question:query"));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null, List.of()));
+    }
+
+    private void assertKpDiagnosticsAndConcurrentCreate() throws Exception {
+        jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES (41,'候选缺章','MATH'),(42,'候选错册','MATH'),(43,'候选正常','MATH')");
+        jdbc.update("INSERT INTO kb_kp_outline(kp_id,outline_id) VALUES (41,20),(42,26),(43,20)");
+        jdbc.update("INSERT INTO kb_outline_node_kp(kp_id,node_id) VALUES (42,21),(43,22)");
+        jdbc.update("INSERT INTO kb_kp_edge(from_kp_id,to_kp_id,kind) VALUES (43,41,'NEST')");
+        var outlines = mock(com.ruoyi.knowledge.mapper.KbOutlineMapper.class);
+        var book = new com.ruoyi.knowledge.domain.KbOutline();
+        book.setSubject("MATH"); book.setCatalogKind("TEXTBOOK");
+        when(outlines.lockById(20L)).thenReturn(book);
+        var kpService = new com.ruoyi.knowledge.service.impl.KbKpServiceImpl(points, outlines, mock(KnowledgeDictionary.class));
+        var query = new com.ruoyi.knowledge.domain.KbKp();
+        query.setName("候选");
+        query.setChapterIssue("MISSING");
+        assertEquals(List.of(42L,41L), kpService.list(query).stream().map(point -> point.getId()).toList());
+        query.setChapterIssue("CONFLICT");
+        assertEquals(List.of(42L), kpService.list(query).stream().map(point -> point.getId()).toList());
+        assertEquals(2, kpService.get(42L).getChapterReview().issues().size());
+        assertEquals(43L, kpService.get(41L).getRootId());
+        assertEquals(2, kpService.get(41L).getDepth());
+
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        java.util.concurrent.Callable<Integer> create = () -> {
+            var value = new com.ruoyi.knowledge.domain.KbKp();
+            value.setName("并发查重样本");
+            value.setSubject("MATH");
+            value.setOutlineIds(List.of(20L));
+            value.setCreateBy(ACTOR);
+            barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            try {
+                tx.execute(status -> kpService.create(value));
+                return 200;
+            } catch (ServiceException conflict) {
+                return conflict.getCode();
+            }
+        };
+        try {
+            var first = pool.submit(create);
+            var second = pool.submit(create);
+            assertEquals(Set.of(200, 409), Set.of(first.get(15, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(15, java.util.concurrent.TimeUnit.SECONDS)));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM kb_kp WHERE name='并发查重样本'", Integer.class));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private void assertAutomaticChapters(long sharedManualId) throws Exception {
@@ -333,7 +501,7 @@ class QuestionSharedContentMysqlTest {
             login = new LoginUser(77L, null, null, Set.of("knowledge:question:list", "knowledge:question:query", "knowledge:outline:query", "knowledge:product:query"));
             SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null, List.of()));
             service.includeChapterNames(question);
-            assertEquals(List.of(new KbQuestion.ChapterName("25", "进阶计算")), question.getChapterNames());
+            assertEquals(List.of(new KbQuestion.ChapterName("25", "进阶计算", "20")), question.getChapterNames());
             assertEquals(List.of(910L), service.list(chapterQuery(List.of(910L), 25, false)).stream().map(KbQuestion::getId).toList());
         } finally {
             SecurityContextHolder.clearContext();
@@ -468,7 +636,7 @@ class QuestionSharedContentMysqlTest {
         assertEquals("READY", legacy.getStatus());
         assertEquals(8L, legacy.getRowVersion());
         assertEquals(2, legacy.getQuestionV2().getJSONObject("metadata").getIntValue("difficultyLevel"));
-        checkChapterProjection(legacy, List.of(new KbQuestion.ChapterName("21", "单价和总价")));
+        checkChapterProjection(legacy, List.of(new KbQuestion.ChapterName("21", "单价和总价", "20")));
         var oldQuery = query();
         oldQuery.setDifficultyLevels(List.of(2));
         oldQuery.setMethodCode("LEGACY_METHOD");
@@ -536,13 +704,14 @@ class QuestionSharedContentMysqlTest {
 
     private void installFixture() throws Exception {
         String url = System.getenv("KB_SHARED_TEST_JDBC_URL");
-        assertTrue(url.matches("jdbc:mysql://127\\.0\\.0\\.1:(44131|4416[1-9])/qcompat_server_[a-z0-9_]+"));
+        assertTrue(url.matches("jdbc:mysql://127\\.0\\.0\\.1:(44131|4416[1-9]|45211)/qcompat_server_[a-z0-9_]+"));
         var data = new DriverManagerDataSource(url, "root", "");
         jdbc = new JdbcTemplate(data);
         tx = new TransactionTemplate(new DataSourceTransactionManager(data));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()", Integer.class));
         for (String sql : List.of("ry_20260417.sql", "knowledge-assets.sql", "knowledge.sql", "knowledge-import-resume.sql",
                 "knowledge-content-classification.sql", "knowledge-question-layout.sql", "knowledge-layout-experience.sql",
+                "knowledge-kp-hierarchy.sql",
                 "knowledge-textbook-dictionaries.sql", "knowledge-kp-textbook-bindings.sql", "knowledge-catalog.sql",
                 "knowledge-prd108-v2-contracts.sql", "knowledge-question-v2-extensions-20261204.sql",
                 "knowledge-personal-question-20261205.sql", "knowledge-product-library-20261107.sql")) script(sql);
@@ -583,6 +752,7 @@ class QuestionSharedContentMysqlTest {
         factory.setDataSource(jdbc.getDataSource());
         factory.setMapperLocations(new ClassPathResource("mapper/knowledge/KbQuestionMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbKpMapper.xml"),
+                new ClassPathResource("mapper/knowledge/PersonalQuestionMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbReviewMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbImportMapper.xml"));
         var interceptor = new PageInterceptor();
@@ -596,6 +766,9 @@ class QuestionSharedContentMysqlTest {
         mapperConfiguration.addMapper(QuestionSharedContentMapper.class);
         var session = new SqlSessionTemplate(sessions);
         questions = session.getMapper(KbQuestionMapper.class);
+        personal = session.getMapper(com.ruoyi.knowledge.mapper.PersonalQuestionMapper.class);
+        points = session.getMapper(KbKpMapper.class);
+        revisions = session.getMapper(QuestionV2Mapper.class);
         content = session.getMapper(QuestionSharedContentMapper.class);
         var shared = new QuestionSharedContentService(content);
         var assets = mock(IKbAssetService.class);
