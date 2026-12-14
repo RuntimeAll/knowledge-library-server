@@ -408,16 +408,16 @@ class QuestionSharedContentMysqlTest {
         var chapterAnnotation = KbOutlineServiceImpl.class.getMethod("updateNode", KbOutlineNode.class)
                 .getAnnotation(KbQualityWrite.class);
         var ids = List.of(10461L, 10462L, 10463L, 10464L);
-        var original = review.facts(10461L);
+        var original = KbReviewMapper.currentFacts(review, 10461L);
         var approval = QuestionV2Validator.JSON.writeValueAsString(ids.stream()
-                .map(id -> Map.of("questionId", id, "rowVersion", 1, "facts", review.facts(id))).toList());
-        assertEquals(ids, review.usableIds(ids, approval));
+                .map(id -> Map.of("questionId", id, "rowVersion", 1, "facts", KbReviewMapper.currentFacts(review, id))).toList());
+        assertEquals(ids, KbReviewMapper.currentUsableIds(review, ids, approval));
 
         var appended = updateChapter(catalog, quality, chapterAnnotation, 5, "Measured chapter", List.of(7811L, 7812L, 7813L));
         assertEquals(List.of("10462"), appended.getAffectedQuestionIds());
         assertEquals(6L, appended.getRowVersion());
-        assertEquals(original, review.facts(10461L));
-        assertEquals(List.of(10461L, 10463L, 10464L), review.usableIds(ids, approval));
+        assertEquals(original, KbReviewMapper.currentFacts(review, 10461L));
+        assertEquals(List.of(10461L, 10463L, 10464L), KbReviewMapper.currentUsableIds(review, ids, approval));
         assertEquals(1L, questions.selectById(10461L).getRowVersion());
         assertEquals("READY", questions.selectById(10461L).getStatus());
         assertEquals("DRAFT", questions.selectById(10462L).getStatus());
@@ -430,20 +430,20 @@ class QuestionSharedContentMysqlTest {
         assertEquals(List.of(), second.getAffectedQuestionIds());
         assertEquals(7L, second.getRowVersion());
         assertEquals(List.of(7001L), points.selectOutlineIds(7814L));
-        assertEquals(original, review.facts(10461L));
-        assertEquals(List.of(10461L, 10463L, 10464L), review.teacherUsableIds(ids, approval, false));
-        assertEquals(List.of(10461L, 10463L, 10464L), review.teacherUsableIds(ids, approval, true));
+        assertEquals(original, KbReviewMapper.currentFacts(review, 10461L));
+        assertEquals(List.of(10461L, 10463L, 10464L), KbReviewMapper.currentTeacherUsableIds(review, ids, approval, false));
+        assertEquals(List.of(10461L, 10463L, 10464L), KbReviewMapper.currentTeacherUsableIds(review, ids, approval, true));
 
         var removed = updateChapter(catalog, quality, chapterAnnotation, 7, "Measured chapter", List.of(7812L, 7813L, 7814L));
         assertEquals(List.of("10461"), removed.getAffectedQuestionIds());
-        assertEquals(List.of(10463L, 10464L), review.usableIds(ids, approval));
+        assertEquals(List.of(10463L, 10464L), KbReviewMapper.currentUsableIds(review, ids, approval));
         assertEquals("DRAFT", questions.selectById(10461L).getStatus());
 
         var renamed = updateChapter(catalog, quality, chapterAnnotation, 8, "Changed chapter", List.of(7812L, 7813L, 7814L));
         assertTrue(renamed.getAffectedQuestionIds().contains("10464"));
         assertEquals("DRAFT", books.selectById(7001L).getStatus());
         assertEquals("DRAFT", questions.selectById(10464L).getStatus());
-        assertEquals(List.of(10463L), review.usableIds(ids, approval));
+        assertEquals(List.of(10463L), KbReviewMapper.currentUsableIds(review, ids, approval));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM kb_outline WHERE id=7001 AND review_stamp IS NOT NULL",
                 Integer.class));
     }
@@ -507,61 +507,115 @@ class QuestionSharedContentMysqlTest {
             """);
         jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES(11399,11200),(11399,11201),(11399,11202),(11399,11209),(11399,11212)");
         ids.add(11399L);
+        attachRepeatedSourceAndParents(11399L);
 
         var current = session.getMapper(KbReviewMapper.class);
-        var legacy = readHistoricalReviewMapper();
+        var legacySession = readHistoricalReviewMapper();
+        var legacy = legacySession == null ? null : legacySession.getMapper(KbReviewMapper.class);
+        if (legacySession != null) {
+            assertOriginalApprovalSql(legacySession.getConfiguration());
+        }
         for (String collation : List.of("utf8mb4_0900_ai_ci", "utf8mb4_general_ci", "utf8mb4_bin")) {
             tx.executeWithoutResult(status -> {
                 jdbc.execute("SET SESSION collation_connection=" + collation);
-                assertApprovalDigestsMatch(ids, legacy, current, collation);
+                assertApprovalDigestsMatch(ids, legacySession, legacy, current, collation);
             });
         }
 
         // First binding-only edit wraps the legacy object rather than consuming its user-defined keys.
         var outlines = session.getMapper(KbOutlineMapper.class);
         long question = 11312L;
-        List<Fact> prior = current.facts(question);
+        List<Fact> prior = KbReviewMapper.currentFacts(current, question);
         tx.executeWithoutResult(status -> {
             assertEquals(0, outlines.clearNodeReviewStamp(11012L, 11112L));
             assertEquals(1, outlines.preserveNodeReviewStamp(11012L, 11112L, 5L));
             jdbc.update("UPDATE kb_outline_node SET row_version=6 WHERE id=11112");
         });
-        assertArrayEquals(JSON.toJSONBytes(prior), JSON.toJSONBytes(current.facts(question)));
-        assertEquals(List.of(question), current.usableIds(List.of(question),
+        assertArrayEquals(JSON.toJSONBytes(prior), JSON.toJSONBytes(KbReviewMapper.currentFacts(current, question)));
+        assertEquals(List.of(question), KbReviewMapper.currentUsableIds(current, List.of(question),
                 JSON.toJSONString(List.of(Map.of("questionId", question, "rowVersion", 1, "facts", prior)))));
     }
 
-    private KbReviewMapper readHistoricalReviewMapper() throws Exception {
-        String path = System.getenv("KB_LEGACY_REVIEW_MAPPER_XML");
-        if (path == null) {
+    private void attachRepeatedSourceAndParents(long child) {
+        jdbc.update("INSERT INTO kb_source(id,title,source_kind) VALUES (11401,'Shared source','OTHER')");
+        jdbc.update("INSERT INTO kb_source_asset(source_id,asset_id,role) VALUES (11401,31,'ORIGINAL'),(11401,31,'EVIDENCE')");
+        jdbc.update("""
+            INSERT INTO kb_question_source(id,question_id,source_id,question_no,page_from,evidence_asset_id)
+            VALUES(11411,?,11401,'1',2,31),(11412,?,11401,'2',3,31)
+            """, child, child);
+        jdbc.update("INSERT INTO kb_question_asset(question_id,asset_id) VALUES(?,31)", child);
+        jdbc.update("""
+            UPDATE kb_question SET has_image=TRUE,difficulty_coefficient='0.81234567890123456789',
+                stem_html='<p>Original mix</p><img src="kb-asset:31">'
+            WHERE id=?
+            """, child);
+        jdbc.update("""
+            INSERT INTO kb_question_derivation(parent_question_id,child_question_id,is_primary,operation,change_note,preserved_note)
+            VALUES(11300,?,TRUE,'REPHRASE','Primary variant','Same core'),
+                  (11301,?,FALSE,'REPHRASE','Auxiliary variant','Same core')
+            """, child, child);
+    }
+
+    private SqlSessionTemplate readHistoricalReviewMapper() throws Exception {
+        String review = System.getenv("KB_LEGACY_REVIEW_MAPPER_XML");
+        String question = System.getenv("KB_LEGACY_QUESTION_MAPPER_XML");
+        if (review == null || question == null) {
             return null;
         }
         var factory = new SqlSessionFactoryBean();
         factory.setDataSource(jdbc.getDataSource());
-        factory.setMapperLocations(new FileSystemResource(path));
-        return new SqlSessionTemplate(factory.getObject()).getMapper(KbReviewMapper.class);
+        factory.setMapperLocations(new FileSystemResource(review), new FileSystemResource(question));
+        return new SqlSessionTemplate(factory.getObject());
     }
 
-    private void assertApprovalDigestsMatch(List<Long> ids, KbReviewMapper legacy, KbReviewMapper current, String collation) {
+    private void assertOriginalApprovalSql(Configuration historical) {
+        String prefix = KbReviewMapper.class.getName() + ".";
+        var query = Map.of("ids", List.of(11399L), "approvalJson", "[]", "misiaiPublicationEnabled", true);
+        for (String name : List.of("facts", "usableIds", "teacherUsableIds")) {
+            Object parameters = "facts".equals(name) ? 11399L : query;
+            assertEquals(boundSql(historical, prefix + name, parameters),
+                    boundSql(mapperConfiguration, prefix + name, parameters), name);
+        }
+    }
+
+    private static String boundSql(Configuration config, String id, Object parameters) {
+        return config.getMappedStatement(id).getBoundSql(parameters).getSql().replaceAll("\\s+", " ").replaceAll("\\s*([,=])\\s*", "$1").strip();
+    }
+
+    private void assertApprovalDigestsMatch(List<Long> ids, SqlSessionTemplate legacySession,
+            KbReviewMapper legacy, KbReviewMapper current, String collation) {
         var projections = new ArrayList<Map<String, Object>>();
         for (long id : ids) {
-            List<Fact> newFacts = current.facts(id);
+            assertFalse(current.hasVersionedStamps(List.of(id)), "unmarked legacy " + id);
+            List<Fact> newFacts = KbReviewMapper.currentFacts(current, id);
             List<Fact> oldFacts = legacy == null ? legacyFactsFromSql(newFacts) : legacy.facts(id);
             assertArrayEquals(JSON.toJSONBytes(oldFacts), JSON.toJSONBytes(newFacts), collation + "/" + id);
-            String content = KbQuestionFingerprint.content(service.get(id));
-            String before = KbReviewLedger.hash(JSON.toJSONBytes(List.of(content, oldFacts)));
-            String after = KbReviewLedger.hash(JSON.toJSONBytes(List.of(content, newFacts)));
+            KbQuestion currentQuestion = service.get(id);
+            String newContent = KbQuestionFingerprint.content(currentQuestion);
+            String oldContent = newContent;
+            if (legacySession != null) {
+                KbQuestionMapper previousQuestions = legacySession.getMapper(KbQuestionMapper.class);
+                KbQuestion previous = previousQuestions.selectById(id);
+                previous.setKpIds(previousQuestions.selectKpIds(id));
+                previous.setAssetIds(previousQuestions.selectAssetIds(id));
+                oldContent = KbQuestionFingerprint.content(previous);
+                assertEquals(previous.getStoredDifficultyCoefficient(), currentQuestion.getStoredDifficultyCoefficient());
+                assertEquals(previous.getStemHtml(), currentQuestion.getStemHtml());
+                assertEquals(previous.getAssetIds(), currentQuestion.getAssetIds());
+            }
+            String before = KbReviewLedger.hash(JSON.toJSONBytes(List.of(oldContent, oldFacts)));
+            String after = KbReviewLedger.hash(JSON.toJSONBytes(List.of(newContent, newFacts)));
             assertEquals(before, after, collation + "/" + id);
-            projections.add(Map.of("questionId", id, "rowVersion", 1, "contentHash", content, "facts", oldFacts));
+            projections.add(Map.of("questionId", id, "rowVersion", 1, "contentHash", oldContent, "facts", oldFacts));
         }
         String approvalJson = JSON.toJSONString(projections);
         if (legacy != null) {
             assertEquals(ids, legacy.usableIds(ids, approvalJson), collation);
             assertEquals(ids, legacy.teacherUsableIds(ids, approvalJson, true), collation);
         }
-        assertEquals(ids, current.usableIds(ids, approvalJson), collation);
-        assertEquals(ids, current.teacherUsableIds(ids, approvalJson, false), collation);
-        assertEquals(ids, current.teacherUsableIds(ids, approvalJson, true), collation);
+        assertEquals(ids, KbReviewMapper.currentUsableIds(current, ids, approvalJson), collation);
+        assertEquals(ids, KbReviewMapper.currentTeacherUsableIds(current, ids, approvalJson, false), collation);
+        assertEquals(ids, KbReviewMapper.currentTeacherUsableIds(current, ids, approvalJson, true), collation);
     }
 
     private List<Fact> legacyFactsFromSql(List<Fact> current) {

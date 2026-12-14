@@ -34,7 +34,7 @@ final class KbReviewLineage {
         for (ReviewModels.Fact fact : parentFacts(facts)) {
             if (primary.questionId().equals(fact.identity())) { result.add(primary); continue; }
             KbQuestion parent = full(Long.valueOf(fact.identity()));
-            List<ReviewModels.Fact> currentFacts = mapper.facts(parent.getId());
+            List<ReviewModels.Fact> currentFacts = KbReviewMapper.currentFacts(mapper, parent.getId());
             ReviewModels.Prepared approval = ledger.operations().stream().filter(p -> confirmedApproval(p)
                     && p.after().questionId().equals(fact.identity())
                     && p.after().rowVersion().equals(parent.getRowVersion().toString())
@@ -51,7 +51,7 @@ final class KbReviewLineage {
     }
 
     ReviewModels.ImportBinding validBinding(KbQuestion child) {
-        List<ReviewModels.Fact> currentParents = parentFacts(mapper.facts(child.getId()));
+        List<ReviewModels.Fact> currentParents = parentFacts(KbReviewMapper.currentFacts(mapper, child.getId()));
         for (ReviewModels.ImportBinding binding : ledger.bindings()) {
             if (!child.getId().toString().equals(binding.questionId()) || binding.parentFreeze() == null
                     || mapper.importIdentityMatches(binding) != 1
@@ -158,7 +158,7 @@ final class KbReviewLineage {
         if (!matchesApproval(frozen, approval) || invalidated(frozen, traversal.index.operations)) { return false; }
         if (traversal.live) {
             KbQuestion parent = full(Long.valueOf(frozen.questionId()));
-            List<ReviewModels.Fact> currentFacts = mapper.facts(parent.getId());
+            List<ReviewModels.Fact> currentFacts = KbReviewMapper.currentFacts(mapper, parent.getId());
             if (!frozen.facts().equals(currentFacts) || !frozen.contentHash().equals(basis(parent, currentFacts))) { return false; }
         }
         traversal.active.add(frozen.questionId());

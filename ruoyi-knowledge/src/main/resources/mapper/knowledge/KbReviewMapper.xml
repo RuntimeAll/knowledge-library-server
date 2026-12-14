@@ -48,20 +48,27 @@
          ELSE <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyNodeReviewStamp"/>=f.stamp
     END
   </sql>
-  <select id="facts" resultType="com.ruoyi.knowledge.review.ReviewModels$Fact">
+  <sql id="legacyNodeFact">
+      SELECT 'NODE',CONCAT(nk.kp_id,':',n.id),CAST(JSON_ARRAY(n.row_version,n.outline_id) AS CHAR)
+      FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id JOIN kb_outline_node n ON n.id=nk.node_id WHERE qk.question_id=#{questionId}
+  </sql>
+  <sql id="versionedNodeFact">
+      SELECT 'NODE',CONCAT(nk.kp_id,':',n.id),<include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.nodeReviewStamp"/>
+      FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
+      JOIN kb_outline_node n ON n.id=nk.node_id LEFT JOIN kb_outline o ON o.id=n.outline_id
+      WHERE qk.question_id=#{questionId}
+  </sql>
+  <sql id="factsBody">
     SELECT kind,identity,stamp FROM (
       SELECT 'CONTENT' kind,CAST(q.id AS CHAR) identity,SHA2(CONCAT(CAST(JSON_ARRAY(q.title,q.stem_html,q.answer_html,q.analysis_html,q.stem_hash,q.subject,q.question_type,q.content_kind,q.difficulty,q.creation_kind,q.source_note,q.layout_mode,q.unit_kind,q.pagination_mode,q.layout_note,q.item_count,q.has_image) AS CHAR),IFNULL(CONCAT('|difficultyCoefficient=',q.difficulty_coefficient),'')),256) stamp FROM kb_question q WHERE q.id=#{questionId}
       UNION
       SELECT 'KP' kind,CAST(k.id AS CHAR) identity,CAST(JSON_ARRAY(k.row_version,k.subject) AS CHAR) stamp
       FROM kb_question_kp qk JOIN kb_kp k ON k.id=qk.kp_id WHERE qk.question_id=#{questionId}
       UNION
-      SELECT 'OUTLINE',CAST(o.id AS CHAR),<include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.outlineReviewStamp"/>
+      SELECT 'OUTLINE',CAST(o.id AS CHAR),<include refid="${outlineStamp}"/>
       FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=#{questionId}
       UNION
-      SELECT 'NODE',CONCAT(nk.kp_id,':',n.id),<include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.nodeReviewStamp"/>
-      FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
-      JOIN kb_outline_node n ON n.id=nk.node_id LEFT JOIN kb_outline o ON o.id=n.outline_id
-      WHERE qk.question_id=#{questionId}
+      <include refid="${nodeFact}"/>
       UNION
       SELECT 'SOURCE',CAST(s.id AS CHAR),CAST(JSON_ARRAY(s.row_version,s.source_kind) AS CHAR)
       FROM kb_question_source qs JOIN kb_source s ON s.id=qs.source_id WHERE qs.question_id=#{questionId}
@@ -80,6 +87,18 @@
       SELECT 'PARENT',CAST(p.id AS CHAR),SHA2(CAST(JSON_ARRAY(p.title,p.stem_html,p.answer_html,p.analysis_html,p.subject,p.question_type,p.content_kind,p.creation_kind,p.source_note,p.layout_mode,p.unit_kind,p.pagination_mode,p.layout_note,d.is_primary,d.operation,d.change_note,d.preserved_note) AS CHAR),256)
       FROM kb_question_derivation d JOIN kb_question p ON p.id=d.parent_question_id WHERE d.child_question_id=#{questionId}
     ) f ORDER BY kind,identity,stamp
+  </sql>
+  <select id="facts" resultType="com.ruoyi.knowledge.review.ReviewModels$Fact">
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.factsBody">
+      <property name="outlineStamp" value="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyOutlineReviewStamp"/>
+      <property name="nodeFact" value="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyNodeFact"/>
+    </include>
+  </select>
+  <select id="versionedFacts" resultType="com.ruoyi.knowledge.review.ReviewModels$Fact">
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.factsBody">
+      <property name="outlineStamp" value="com.ruoyi.knowledge.mapper.KbReviewMapper.outlineReviewStamp"/>
+      <property name="nodeFact" value="com.ruoyi.knowledge.mapper.KbReviewMapper.versionedNodeFact"/>
+    </include>
   </select>
   <select id="impact" resultType="com.ruoyi.knowledge.review.ReviewModels$Impact">
     SELECT (SELECT COUNT(*) FROM kb_material_item WHERE question_id=#{questionId}) materialCount,
@@ -128,7 +147,37 @@
       facts JSON PATH '$.facts' ERROR ON EMPTY ERROR ON ERROR
     )) a
   </sql>
-  <sql id="approvalFactsMatch">
+  <sql id="outlineMatchLegacy">
+    (f.kind='OUTLINE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=kb_question.id AND CAST(o.id AS CHAR)=f.identity AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyOutlineReviewStamp"/>=f.stamp))
+  </sql>
+  <sql id="nodeMatchLegacy">
+    (f.kind='NODE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id JOIN kb_outline_node n ON n.id=nk.node_id WHERE qk.question_id=kb_question.id AND CONCAT(nk.kp_id,':',n.id)=f.identity AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyNodeReviewStamp"/>=f.stamp))
+  </sql>
+  <sql id="outlineMatchVersioned">
+    (f.kind='OUTLINE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=kb_question.id AND CAST(o.id AS CHAR)=f.identity AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.outlineReviewStampMatches"/>))
+  </sql>
+  <sql id="nodeMatchVersioned">
+    (f.kind='NODE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id JOIN kb_outline_node n ON n.id=nk.node_id LEFT JOIN kb_outline o ON o.id=n.outline_id WHERE qk.question_id=kb_question.id AND CONCAT(nk.kp_id,':',n.id)=f.identity AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.nodeReviewStampMatches"/>))
+  </sql>
+  <sql id="questionHasVersionedStamps">
+    (EXISTS(
+        SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id
+        JOIN kb_outline o ON o.id=ko.outline_id
+        WHERE qk.question_id=kb_question.id
+          AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.hasNodeReviewStamps"/>
+     ) OR EXISTS(
+        SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id
+        JOIN kb_outline_node n ON n.id=nk.node_id JOIN kb_outline o ON o.id=n.outline_id
+        WHERE qk.question_id=kb_question.id
+          AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.hasNodeReviewStamps"/>
+     ))
+  </sql>
+  <select id="hasVersionedStamps" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM kb_question WHERE id IN
+      <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+      AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.questionHasVersionedStamps"/>)
+  </select>
+  <sql id="approvalFactsMatchBody">
     JSON_LENGTH(a.facts)=(1 + (SELECT COUNT(*) FROM kb_question_kp c WHERE c.question_id=kb_question.id)
  + (SELECT COUNT(DISTINCT ko.outline_id) FROM kb_question_kp c JOIN kb_kp_outline ko ON ko.kp_id=c.kp_id WHERE c.question_id=kb_question.id)
  + (SELECT COUNT(DISTINCT nk.kp_id,nk.node_id) FROM kb_question_kp c JOIN kb_outline_node_kp nk ON nk.kp_id=c.kp_id WHERE c.question_id=kb_question.id)
@@ -143,33 +192,50 @@
       )) f WHERE NOT ((f.kind='CONTENT' AND f.identity=CAST(kb_question.id AS CHAR) AND f.stamp=SHA2(CONCAT(CAST(JSON_ARRAY(kb_question.title,kb_question.stem_html,kb_question.answer_html,kb_question.analysis_html,kb_question.stem_hash,kb_question.subject,kb_question.question_type,kb_question.content_kind,kb_question.difficulty,kb_question.creation_kind,kb_question.source_note,kb_question.layout_mode,kb_question.unit_kind,kb_question.pagination_mode,kb_question.layout_note,kb_question.item_count,kb_question.has_image) AS CHAR),IFNULL(CONCAT('|difficultyCoefficient=',kb_question.difficulty_coefficient),'')),256))
  OR (f.kind='EVIDENCE_ASSET' AND EXISTS(SELECT 1 FROM kb_question_source qs JOIN kb_asset a ON a.asset_id=qs.evidence_asset_id WHERE qs.question_id=kb_question.id AND CAST(a.asset_id AS CHAR)=f.identity AND CAST(JSON_ARRAY(a.status,a.sha256,a.file_size) AS CHAR)=f.stamp))
  OR (f.kind='KP' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp k ON k.id=qk.kp_id WHERE qk.question_id=kb_question.id AND CAST(k.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(k.row_version,k.subject) AS CHAR)=f.stamp))
- OR (f.kind='OUTLINE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id JOIN kb_outline o ON o.id=ko.outline_id WHERE qk.question_id=kb_question.id AND CAST(o.id AS CHAR)=f.identity AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.outlineReviewStampMatches"/>))
- OR (f.kind='NODE' AND EXISTS(SELECT 1 FROM kb_question_kp qk JOIN kb_outline_node_kp nk ON nk.kp_id=qk.kp_id JOIN kb_outline_node n ON n.id=nk.node_id LEFT JOIN kb_outline o ON o.id=n.outline_id WHERE qk.question_id=kb_question.id AND CONCAT(nk.kp_id,':',n.id)=f.identity AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.nodeReviewStampMatches"/>))
+ OR <include refid="${outlineMatch}"/>
+ OR <include refid="${nodeMatch}"/>
  OR (f.kind='SOURCE' AND EXISTS(SELECT 1 FROM kb_question_source qs JOIN kb_source s ON s.id=qs.source_id WHERE qs.question_id=kb_question.id AND CAST(s.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(s.row_version,s.source_kind) AS CHAR)=f.stamp))
  OR (f.kind='OCCURRENCE' AND EXISTS(SELECT 1 FROM kb_question_source qs WHERE qs.question_id=kb_question.id AND CAST(qs.id AS CHAR)=f.identity AND CAST(JSON_ARRAY(qs.row_version,qs.source_id,qs.match_status,qs.matched_stem_hash) AS CHAR)=f.stamp))
  OR (f.kind='ASSET' AND EXISTS(SELECT 1 FROM kb_question_asset qa JOIN kb_asset a ON a.asset_id=qa.asset_id WHERE qa.question_id=kb_question.id AND CAST(a.asset_id AS CHAR)=f.identity AND CAST(JSON_ARRAY(a.status,a.sha256,a.file_size) AS CHAR)=f.stamp))
  OR (f.kind='SOURCE_ASSET' AND EXISTS(SELECT 1 FROM kb_question_source qs JOIN kb_source_asset sa ON sa.source_id=qs.source_id JOIN kb_asset a ON a.asset_id=sa.asset_id WHERE qs.question_id=kb_question.id AND CONCAT(sa.source_id,':',a.asset_id)=f.identity AND CAST(JSON_ARRAY(a.status,a.sha256,a.file_size,sa.role) AS CHAR)=f.stamp))
  OR (f.kind='PARENT' AND EXISTS(SELECT 1 FROM kb_question_derivation d JOIN kb_question p ON p.id=d.parent_question_id WHERE d.child_question_id=kb_question.id AND CAST(p.id AS CHAR)=f.identity AND SHA2(CAST(JSON_ARRAY(p.title,p.stem_html,p.answer_html,p.analysis_html,p.subject,p.question_type,p.content_kind,p.creation_kind,p.source_note,p.layout_mode,p.unit_kind,p.pagination_mode,p.layout_note,d.is_primary,d.operation,d.change_note,d.preserved_note) AS CHAR),256)=f.stamp))))
   </sql>
-  <sql id="eligible">
+  <sql id="legacyApprovalFactsMatch">
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatchBody">
+      <property name="outlineMatch" value="com.ruoyi.knowledge.mapper.KbReviewMapper.outlineMatchLegacy"/>
+      <property name="nodeMatch" value="com.ruoyi.knowledge.mapper.KbReviewMapper.nodeMatchLegacy"/>
+    </include>
+  </sql>
+  <sql id="approvalFactsMatch">
+    CASE WHEN <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.questionHasVersionedStamps"/>
+    THEN (
+      <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatchBody">
+        <property name="outlineMatch" value="com.ruoyi.knowledge.mapper.KbReviewMapper.outlineMatchVersioned"/>
+        <property name="nodeMatch" value="com.ruoyi.knowledge.mapper.KbReviewMapper.nodeMatchVersioned"/>
+      </include>
+    )
+    ELSE (<include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyApprovalFactsMatch"/>)
+    END
+  </sql>
+  <sql id="eligibleBody">
     kb_question.status='READY' AND EXISTS(
       SELECT 1 FROM <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalRows"/>
       WHERE a.question_id=kb_question.id AND a.row_version=kb_question.row_version
-      AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/>
+      AND <include refid="${approvalFactsPredicate}"/>
     )
   </sql>
-  <sql id="teacherApprovalJoin">
+  <sql id="teacherApprovalJoinBody">
     <if test="misiaiPublicationEnabled">
       <!-- DISTINCT prevents derived-table merging, so approval facts are checked once per statement. -->
       LEFT JOIN (
         SELECT DISTINCT kb_question.id AS approved_id
         FROM <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalRows"/>
         STRAIGHT_JOIN kb_question ON kb_question.id=a.question_id AND kb_question.row_version=a.row_version
-        WHERE kb_question.status='READY' AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/>
+        WHERE kb_question.status='READY' AND <include refid="${approvalFactsPredicate}"/>
       ) local_review ON local_review.approved_id=kb_question.id
     </if>
   </sql>
-  <sql id="teacherEligible">
+  <sql id="teacherEligibleBody">
     <choose>
       <when test="misiaiPublicationEnabled">
         kb_question.status='READY' AND (
@@ -193,10 +259,41 @@
           )
         )
       </when>
-      <otherwise><include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/></otherwise>
+      <otherwise><include refid="${eligiblePredicate}"/></otherwise>
     </choose>
   </sql>
+  <sql id="eligible">
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligibleBody">
+      <property name="approvalFactsPredicate" value="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/>
+    </include>
+  </sql>
+  <sql id="legacyEligible">
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligibleBody">
+      <property name="approvalFactsPredicate" value="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyApprovalFactsMatch"/>
+    </include>
+  </sql>
+  <sql id="teacherApprovalJoin">
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherApprovalJoinBody">
+      <property name="approvalFactsPredicate" value="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/>
+    </include>
+  </sql>
+  <sql id="teacherEligible">
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherEligibleBody">
+      <property name="eligiblePredicate" value="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/>
+    </include>
+  </sql>
   <select id="teacherUsableIds" resultType="long">
+    SELECT kb_question.id FROM kb_question
+    <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherApprovalJoinBody">
+      <property name="approvalFactsPredicate" value="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyApprovalFactsMatch"/>
+    </include>
+    WHERE kb_question.id IN
+    <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherEligibleBody">
+      <property name="eligiblePredicate" value="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyEligible"/>
+    </include> ORDER BY kb_question.id
+  </select>
+  <select id="versionedTeacherUsableIds" resultType="long">
     SELECT kb_question.id FROM kb_question
     <include refid="teacherApprovalJoin"/>
     WHERE kb_question.id IN
@@ -206,7 +303,12 @@
   <select id="usableIds" resultType="long">
     SELECT kb_question.id FROM kb_question WHERE kb_question.id IN
     <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
-    AND <include refid="eligible"/> ORDER BY kb_question.id
+    AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.legacyEligible"/> ORDER BY kb_question.id
+  </select>
+  <select id="versionedUsableIds" resultType="long">
+    SELECT kb_question.id FROM kb_question WHERE kb_question.id IN
+    <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/> ORDER BY kb_question.id
   </select>
   <select id="frozenParentMatches" resultType="int">SELECT COUNT(*) FROM kb_question_derivation WHERE child_question_id=#{questionId} AND parent_question_id=#{parentId} AND is_primary=1 AND COALESCE(operation,'')!='' AND COALESCE(change_note,'')!='' AND COALESCE(preserved_note,'')!=''</select>
   <select id="importIdentityMatches" resultType="int">

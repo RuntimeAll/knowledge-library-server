@@ -167,7 +167,7 @@ public class KbReviewProofs {
                     || mapper.importIdentityMatches(binding) != 1) { continue; }
             ReviewModels.GranularityException proof = ledger.exception(binding.granularityExceptionId());
             if (proof != null && ReviewPolicies.supported(proof.policyVersion())
-                    && new KbReviewCandidateBinding(mapper).factsMatch(binding, proof, question, mapper.facts(question.getId()))) { return proof; }
+                    && new KbReviewCandidateBinding(mapper).factsMatch(binding, proof, question, KbReviewMapper.currentFacts(mapper, question.getId()))) { return proof; }
         }
         return null;
     }
@@ -178,8 +178,8 @@ public class KbReviewProofs {
         String bindingId = KbReviewLedger.hash(JSON.toJSONBytes(List.of(actor, input.getImportClientKey(), saved.getId())));
         ledger.saveBinding(new ReviewModels.ImportBinding(bindingId, input.getImportClientKey(), actor,
                 requestFingerprint, saved.getId().toString(), question.getRowVersion().toString(),
-                KbQuestionFingerprint.content(question), mapper.facts(saved.getId()), input.getGranularityExceptionId(),
-                saved.getReviewParentFreeze(), lineage.freezeParents(saved.getReviewParentFreeze(), mapper.facts(saved.getId()))));
+                KbQuestionFingerprint.content(question), KbReviewMapper.currentFacts(mapper, saved.getId()), input.getGranularityExceptionId(),
+                saved.getReviewParentFreeze(), lineage.freezeParents(saved.getReviewParentFreeze(), KbReviewMapper.currentFacts(mapper, saved.getId()))));
     }
 
     public boolean derivedEvidence(KbQuestion child) {
@@ -214,7 +214,7 @@ public class KbReviewProofs {
     }
 
     public String basis(KbQuestion question) {
-        return KbReviewLedger.hash(JSON.toJSONBytes(List.of(KbQuestionFingerprint.content(question), mapper.facts(question.getId()))));
+        return KbReviewLedger.hash(JSON.toJSONBytes(List.of(KbQuestionFingerprint.content(question), KbReviewMapper.currentFacts(mapper, question.getId()))));
     }
 
     public KbCandidateProxy.Candidate candidate(String runId, String key) {
