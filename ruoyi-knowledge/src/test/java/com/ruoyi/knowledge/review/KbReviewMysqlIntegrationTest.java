@@ -96,33 +96,44 @@ class KbReviewMysqlIntegrationTest {
 
     @AfterEach void close() throws Exception { PageHelper.clearPage(); SecurityContextHolder.clearContext(); if (ledger != null) ledger.close(); }
 
-    @Test void authoredProfileRecognizesVerifiedOriginalWithoutChangingLegacyApproval() {
-        long legacy = seed();
-        assertEquals(1, mapper.validOrigin(legacy, "AUTHORED"));
+    @Test void sourceFreeOrdinaryQuestionsCanBeApprovedAndFoundWithoutBecomingRealExams() {
+        List<Long> approvedIds = new ArrayList<>();
+        for (String kind : List.of("AUTHORED", "EXTRACTED", "UNKNOWN")) {
+            long id = seed();
+            jdbc.update("UPDATE kb_question SET creation_kind=? WHERE id=?", kind, id);
+            jdbc.update("DELETE FROM kb_question_source WHERE question_id=?", id);
+            jdbc.update("DELETE FROM kb_source WHERE id=?", id);
+            var draft = service.readiness(id);
+            assertTrue(draft.canApprove(), kind);
+            assertEquals(409, assertThrows(ServiceException.class,
+                    () -> service.freezeParent(id, 0L, null, draft.contentHash())).getCode());
+            var receipt = service.act(id, "APPROVE", command(id, "source-free-" + id, 0));
+            assertTrue(service.readiness(id).eligible(), kind);
+            assertFalse(questions.isRealExam(id), kind);
+            String contentHash = service.readiness(id).contentHash();
+            assertEquals(receipt.operationId(), service.freezeParent(id, 1L, null, contentHash).approvalOperationId());
+            assertEquals(409, assertThrows(ServiceException.class,
+                    () -> service.freezeParent(id, 0L, null, contentHash)).getCode());
+            approvedIds.add(id);
+        }
+        assertEquals(approvedIds, mapper.usableIds(approvedIds, service.approvalJson()));
+        assertEquals(approvedIds, mapper.teacherUsableIds(approvedIds, service.approvalJson(), true));
+        var query = new KbQuestionQuery();
+        query.setPurpose("NORMAL");
+        query.setIds(approvedIds);
+        query.setApprovalJson(service.approvalJson());
+        assertEquals(approvedIds.stream().sorted(java.util.Comparator.reverseOrder()).toList(), questions.selectList(query).stream().map(KbQuestion::getId).toList());
+    }
 
-        long original = seed();
-        jdbc.update("UPDATE kb_source SET source_kind='OTHER' WHERE id=?", original);
-        jdbc.update("INSERT INTO kb_source_profile(source_id,origin_kind) VALUES(?,'AUTHORED')", original);
-        jdbc.update("INSERT INTO kb_asset(asset_id,status) VALUES(?,'READY')", original);
-        jdbc.update("INSERT INTO kb_source_asset(source_id,asset_id,role) VALUES(?,?,'ORIGINAL')", original, original);
-        jdbc.update("UPDATE kb_question_source SET question_no=NULL,page_from=NULL,evidence_asset_id=? WHERE id=?", original, original);
-        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
-
-        jdbc.update("UPDATE kb_question_source SET match_status='VERIFIED',matched_stem_hash='stem' WHERE id=?", original);
-        assertEquals(1, mapper.validOrigin(original, "AUTHORED"));
-        assertEquals(0, mapper.validOrigin(original, "EXTRACTED"));
-
-        jdbc.update("UPDATE kb_question_source SET matched_stem_hash='outdated' WHERE id=?", original);
-        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
-        jdbc.update("UPDATE kb_question_source SET matched_stem_hash='stem' WHERE id=?", original);
-        jdbc.update("DELETE FROM kb_source_asset WHERE source_id=?", original);
-        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
-        jdbc.update("INSERT INTO kb_source_asset(source_id,asset_id,role) VALUES(?,?,'ORIGINAL')", original, original);
-        jdbc.update("UPDATE kb_asset SET status='FAILED' WHERE asset_id=?", original);
-        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
-        jdbc.update("UPDATE kb_asset SET status='READY' WHERE asset_id=?", original);
-        jdbc.update("UPDATE kb_source_profile SET origin_kind='COLLECTED' WHERE source_id=?", original);
-        assertEquals(0, mapper.validOrigin(original, "AUTHORED"));
+    @Test void realExamIdentityStillRequiresVerifiedSourceAndCurrentVerifiedOccurrence() {
+        long id = seed();
+        jdbc.update("UPDATE kb_source SET source_kind='EXAM' WHERE id=?", id);
+        jdbc.update("INSERT INTO kb_verified_exam_source(source_id,authenticity_status) VALUES(?,'VERIFIED')", id);
+        assertFalse(questions.isRealExam(id));
+        jdbc.update("UPDATE kb_question_source SET match_status='VERIFIED',matched_stem_hash='stem' WHERE id=?", id);
+        assertTrue(questions.isRealExam(id));
+        jdbc.update("UPDATE kb_question_source SET matched_stem_hash='outdated' WHERE id=?", id);
+        assertFalse(questions.isRealExam(id));
     }
 
     @Test void approvalProjectionFiltersBeforeCountAndLimitIncludingEmptyPages() {
@@ -387,6 +398,32 @@ class KbReviewMysqlIntegrationTest {
         assertFalse(proofs.derivedEvidence(full(child)));assertFalse(service.readiness(child).canApprove());
     }
 
+    @Test void associationCanFreezeSourceFreeAuxiliaryParentAfterIndependentApproval() {
+        long primary = seed(), auxiliary = seed(), child = seed();
+        jdbc.update("DELETE FROM kb_question_source WHERE question_id IN (?,?)", primary, auxiliary);
+        service.act(primary, "APPROVE", command(primary, "freeze-primary", 0));
+        var frozen = service.freezeParent(primary, 1L, null, service.readiness(primary).contentHash());
+        jdbc.update("UPDATE kb_question SET creation_kind='DERIVED' WHERE id=?", child);
+        jdbc.update("INSERT INTO kb_question_derivation(parent_question_id,child_question_id,is_primary,operation,change_note,preserved_note) VALUES(?,?,true,'CHANGE_VALUES','change','preserve')", primary, child);
+        jdbc.update("INSERT INTO kb_question_derivation(parent_question_id,child_question_id,is_primary,operation,change_note,preserved_note) VALUES(?,?,false,'CHANGE_VALUES','change','preserve')", auxiliary, child);
+
+        var saved = full(child);
+        saved.setReviewParentFreeze(frozen);
+        var input = new KbQuestion();
+        input.setImportClientKey("derived-with-auxiliary");
+        assertEquals(409, assertThrows(ServiceException.class,
+                () -> proofs.bindImport(saved, input, "teacher", "b".repeat(64))).getCode());
+        assertTrue(ledger.bindings().isEmpty());
+
+        service.act(auxiliary, "APPROVE", command(auxiliary, "approve-auxiliary", 0));
+        proofs.bindImport(saved, input, "teacher", "b".repeat(64));
+        jdbc.update("INSERT INTO kb_import_identity VALUES('derived-with-auxiliary','teacher',?,?)", child, "b".repeat(64));
+        assertTrue(proofs.derivedEvidence(full(child)));
+        assertEquals(List.of(), proofs.publicationLineage(child).sourceIds());
+        jdbc.update("UPDATE kb_question SET answer_html='<p>changed answer</p>' WHERE id=?", auxiliary);
+        assertFalse(proofs.derivedEvidence(full(child)));
+    }
+
     @Test void corruptedOrOrphanLedgerEvidenceCannotReuseCachedProjection() throws Exception {
         long id=seed();service.act(id, "APPROVE", command(id, "corrupt",0));service.approvalJson();
         Path path=directory.resolve(KbReviewLedger.hash("corrupt".getBytes(java.nio.charset.StandardCharsets.UTF_8))+".prepare.json");
@@ -594,7 +631,6 @@ class KbReviewMysqlIntegrationTest {
             "CREATE TABLE IF NOT EXISTS kb_kp_outline(kp_id BIGINT,outline_id BIGINT,PRIMARY KEY(kp_id,outline_id)) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_outline_node_kp(node_id BIGINT,kp_id BIGINT,PRIMARY KEY(node_id,kp_id)) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_source(id BIGINT PRIMARY KEY,source_kind VARCHAR(16),origin_note TEXT,row_version BIGINT) ENGINE=InnoDB",
-            "CREATE TABLE IF NOT EXISTS kb_source_profile(source_id BIGINT PRIMARY KEY,origin_kind VARCHAR(16)) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_question_source(id BIGINT PRIMARY KEY,question_id BIGINT,source_id BIGINT,question_no VARCHAR(64),page_from INT,match_status VARCHAR(16),matched_stem_hash VARCHAR(64),evidence_asset_id BIGINT,row_version BIGINT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_asset(asset_id BIGINT PRIMARY KEY,status VARCHAR(16),sha256 VARCHAR(64),file_size BIGINT) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS kb_question_asset(question_id BIGINT,asset_id BIGINT,PRIMARY KEY(question_id,asset_id)) ENGINE=InnoDB",

@@ -34,6 +34,47 @@ class PublicationSaleRecoveryTest {
         verifyNoInteractions(f.bridge, f.reviews);
         verify(f.shares).generate(1L, 30L);
     }
+    @Test void saleRecordsScopeLimitedReviewAndDoesNotPromoteQuestionWithMissingMetadata() {
+        Fixture f = new Fixture();
+        QuestionCheck draft = f.checked.items.get(0);
+        draft.publicationOnly = true;
+        when(f.reviews.publicationReadiness(draft.questionId)).thenReturn(metadataDraft(draft.contentHash, "0"));
+        SaleResult result = f.sales.sale(1L, f.command);
+        assertEquals("ON_SALE", result.status());
+        QuestionResult receipt = result.sale().result.questionResults.get(0);
+        assertEquals("PUBLICATION_ONLY", receipt.mode());
+        assertEquals(receipt.beforeRowVersion(), receipt.afterRowVersion());
+        assertNull(receipt.approvalOperationId());
+        assertNull(receipt.policyVersion());
+        verify(f.bridge, never()).approveOrReuse(any(), any(), eq(draft.questionId), any());
+        verify(f.bridge).approveOrReuse(any(), any(), eq(12L), any());
+    }
+
+    @Test void scopeLimitedReviewStillRequiresReviewPermissionAndCurrentVersion() {
+        Fixture f = new Fixture();
+        QuestionCheck draft = f.checked.items.get(0);
+        draft.publicationOnly = true;
+        login("owner", Set.of("knowledge:publication:sale", "knowledge:publication:all"));
+        assertEquals(403, assertThrows(PublicationException.class, () -> f.sales.sale(1L, f.command)).getCode());
+        verifyNoInteractions(f.bridge, f.shares);
+
+        login("owner", Set.of("knowledge:publication:sale", "knowledge:publication:all", "knowledge:question:approve"));
+        when(f.reviews.publicationReadiness(draft.questionId)).thenReturn(metadataDraft(draft.contentHash, "1"));
+        SaleResult stale = f.sales.sale(1L, f.command);
+        assertEquals("PREPARING", stale.status());
+        assertEquals("UNCERTAIN", stale.sale().status);
+        assertTrue(stale.sale().result.questionResults.isEmpty());
+        verifyNoInteractions(f.bridge, f.shares);
+    }
+
+    static ReviewModels.Readiness metadataDraft(String hash, String version) {
+        return new ReviewModels.Readiness("11", version, "DRAFT", false, false, "PRD012-QUALITY-1",
+                List.of(new ReviewModels.Check("KNOWLEDGE_POINT", "缺少考点", false),
+                        new ReviewModels.Check("CHAPTER", "缺少章节", false),
+                        new ReviewModels.Check("CONTENT", "题干完整", true)),
+                null, null, hash, null);
+    }
+
     @Test void partialApprovalRemainsPreparingAndResumesOnlyMissingChildrenWithSameKey() {
         Fixture f = new Fixture();
         when(f.bridge.approveOrReuse(any(), eq("sale-1"), eq(12L), any()))

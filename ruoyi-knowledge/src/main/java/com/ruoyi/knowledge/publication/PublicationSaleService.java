@@ -55,14 +55,18 @@ public class PublicationSaleService {
             throw fail(403, "FORBIDDEN", "只有原发起人可继续未完成批准；其他管理员可对账");
         }
         PublicationService.preparing(row); service.support.versions(row, command);
-        op.status = "PENDING"; op.attemptCount++; save(op);
         Snapshot snapshot = service.support.decode(op.snapshotJson, Snapshot.class);
+        if (snapshot.check().items.stream().anyMatch(q -> Boolean.TRUE.equals(q.publicationOnly))
+                && !com.ruoyi.common.utils.SecurityUtils.hasPermi("knowledge:question:approve")) {
+            throw fail(403, "FORBIDDEN", "本次包含发售专用草稿题，需要题目批准权限");
+        }
+        op.status = "PENDING"; op.attemptCount++; save(op);
         OperationResult result = service.support.decode(op.resultJson, OperationResult.class);
         if (result == null) { result = service.result(row); }
         try {
             advanceQuestions(row, op, snapshot, result, command.reason);
             CheckResult after = checks.evaluate(row, false);
-            if (!"PASSED".equals(after.status) || !Objects.equals(after.dependencyHash, snapshot.check().dependencyHash)) {
+            if (!PublicationReadGate.sameSaleDependencies(after, snapshot.check())) {
                 throw fail(409, "DEPENDENCY_CHANGED", "发售最终核对失败，请核对原操作后重检");
             }
             commit(row, op, result, command);
@@ -105,13 +109,21 @@ public class PublicationSaleService {
             OperationResult result, String reason) {
         for (QuestionCheck q : snapshot.check().items) {
             if (result.questionResults.stream().anyMatch(r -> Objects.equals(r.questionId(), id(q.questionId)))) { continue; }
-            ReviewModels.Command command = new ReviewModels.Command(PublicationReviewValidator.childKey(op, q.questionId),
-                    q.observedRowVersion, reason, true, null, q.contentHash);
-            ReviewModels.PublicationApprovalResult approved = bridge.approveOrReuse(
-                    new ReviewModels.PublicationContext(row.id, row.rowVersion), op.operationKey, q.questionId, command);
-            result.questionResults.add(new QuestionResult(id(q.questionId), approved.mode(), id(q.observedRowVersion),
-                    approved.readiness().rowVersion(), approved.readiness().contentHash(),
-                    approved.evidence().operationId(), approved.evidence().policyVersion()));
+            if (Boolean.TRUE.equals(q.publicationOnly)) {
+                ReviewModels.Readiness current = reviews.publicationReadiness(q.questionId);
+                if (!PublicationReadGate.matchesDraft(q, current)) {
+                    throw fail(409, "DEPENDENCY_CHANGED", "发售专用题目版本或核实依据已变化");
+                }
+                result.questionResults.add(PublicationReadGate.publicationOnlyResult(q));
+            } else {
+                ReviewModels.Command command = new ReviewModels.Command(PublicationReviewValidator.childKey(op, q.questionId),
+                        q.observedRowVersion, reason, true, null, q.contentHash);
+                ReviewModels.PublicationApprovalResult approved = bridge.approveOrReuse(
+                        new ReviewModels.PublicationContext(row.id, row.rowVersion), op.operationKey, q.questionId, command);
+                result.questionResults.add(new QuestionResult(id(q.questionId), approved.mode(), id(q.observedRowVersion),
+                        approved.readiness().rowVersion(), approved.readiness().contentHash(),
+                        approved.evidence().operationId(), approved.evidence().policyVersion()));
+            }
             op.resultJson = service.support.encode(result); save(op);
         }
     }
@@ -147,7 +159,15 @@ public class PublicationSaleService {
             }
             Snapshot snapshot = service.support.decode(op.snapshotJson, Snapshot.class);
             OperationResult result = service.result(row); boolean unresolved = false;
+            OperationResult prior = service.support.decode(op.resultJson, OperationResult.class);
             for (QuestionCheck q : snapshot.check().items) {
+                if (Boolean.TRUE.equals(q.publicationOnly)) {
+                    QuestionResult verified = PublicationReadGate.publicationOnlyResult(q);
+                    if (prior != null && prior.questionResults.contains(verified)) {
+                        result.questionResults.add(verified);
+                    }
+                    continue;
+                }
                 try {
                     ReviewModels.PublicationOperationEvidence evidence = bridge.lookup(PublicationReviewValidator.childKey(op, q.questionId));
                     if (evidence.prepared() != null && evidence.terminal() == null) { unresolved = true; }

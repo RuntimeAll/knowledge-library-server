@@ -4,6 +4,7 @@ import static com.ruoyi.knowledge.publication.PublicationSupport.id;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
 import com.ruoyi.knowledge.publication.PublicationModels.Command;
+import com.ruoyi.knowledge.publication.PublicationModels.FileInput;
 import com.ruoyi.knowledge.publication.PublicationModels.Input;
 import com.ruoyi.knowledge.publication.PublicationModels.ProductInput;
 import com.ruoyi.knowledge.publication.PublicationModels.QuestionInput;
@@ -24,12 +25,15 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 @Service
 public class PublicationCheckService {
     public static final String POLICY = "PRD012-QUALITY-2";
+    private static final Set<String> SEARCH_METADATA = Set.of("KNOWLEDGE_POINT", "CHAPTER");
     private final PublicationService service;
     private final KbPublicationReviewBridge bridge;
     private final KbQuestionMapper questions;
@@ -70,14 +74,16 @@ public class PublicationCheckService {
     public CheckResult evaluate(Publication row, boolean preparing) {
         Input input = service.graph.read(row); CheckResult result = new CheckResult();
         result.publicationId = row.id; result.contentVersion = row.contentVersion; result.policyVersion = POLICY;
-        result.status = "PASSED"; result.issues.addAll(materialIssues(input));
+        result.status = "PASSED"; result.issues.addAll(materialIssues(input, result.notices));
+        result.noticeCount = result.notices.size();
         List<QuestionInput> refs = input.products.stream().flatMap(p -> p.questions.stream()).toList();
         List<Long> ids = refs.stream().map(q -> q.questionId).distinct().sorted().toList(); result.questionCount = ids.size();
         for (Long qid : ids) {
             QuestionCheck item;
             try {
                 ReviewModels.Readiness readiness = preparing
-                        ? bridge.inspect(new ReviewModels.PublicationContext(row.id, row.rowVersion), qid) : reviews.readiness(qid);
+                        ? bridge.inspect(new ReviewModels.PublicationContext(row.id, row.rowVersion), qid)
+                        : reviews.publicationReadiness(qid);
                 List<QuestionInput> occurrences = refs.stream().filter(q -> q.questionId.equals(qid)).toList();
                 item = inspect(qid, occurrences, readiness, preparing);
             } catch (com.ruoyi.common.exception.ServiceException e) {
@@ -107,14 +113,24 @@ public class PublicationCheckService {
         if ("PROVIDED".equals(out.answerAvailability) && !out.answerPresent) {
             out.issues.add(issue("ANSWER_NOT_INGESTED", qid, "已有答案尚未录入题目"));
         }
-        if (preparing && !readiness.eligible()) {
+        boolean publicationOnly = publicationOnly(readiness);
+        if (!readiness.eligible()) {
             for (ReviewModels.Check check : readiness.checks()) {
+                if (!check.passed() && SEARCH_METADATA.contains(check.code())) {
+                    String message = "KNOWLEDGE_POINT".equals(check.code()) ? "题目缺少考点" : "题目缺少已确认的教材章节关联";
+                    out.checks.add(new CheckItem(check.code(), "NOTICE", message));
+                    continue;
+                }
                 out.checks.add(new CheckItem(check.code(), check.passed() ? "PASS" : "BLOCKED", check.message()));
                 if (!check.passed()) { out.issues.add(issue(check.code(), qid, check.message())); }
             }
-            if (!readiness.canApprove()) { out.issues.add(issue("NOT_APPROVABLE", qid, "题目不能在本次发售转正")); }
-        } else if (!preparing && !readiness.eligible()) { out.issues.add(issue("NOT_ELIGIBLE", qid, "正式题目资格已失效")); }
-        if (!out.answerPresent) { out.checks.add(new CheckItem("ANSWER", "NOTICE", "未提供答案，不阻断")); }
+            if (!publicationOnly && (!preparing || !readiness.canApprove())) {
+                out.issues.add(issue(preparing ? "NOT_APPROVABLE" : "NOT_ELIGIBLE", qid, "题目缺少可核实的发售资格"));
+            }
+        }
+        if (!out.answerPresent && !"PROVIDED".equals(out.answerAvailability)) {
+            out.checks.add(new CheckItem("ANSWER", "NOTICE", "题目未录入答案"));
+        }
         out.sourceEvidence = new ArrayList<>(service.mapper.sourceEvidence(qid));
         ReviewModels.PublicationLineageEvidence lineage;
         try { lineage = bridge.lineageEvidence(qid); }
@@ -123,36 +139,61 @@ public class PublicationCheckService {
             lineage = null; out.issues.add(issue("ORIGIN", qid, "派生题的冻结来源证据无效"));
         }
         if (lineage != null) {
+            out.lineageEvidenceId = lineage.bindingId();
             for (String sourceId : lineage.sourceIds()) {
                 SourceEvidence evidence = new SourceEvidence(); evidence.kind = "FROZEN_LINEAGE";
                 evidence.sourceId = Long.valueOf(sourceId); evidence.lineageEvidenceId = lineage.bindingId();
                 out.sourceEvidence.add(evidence);
             }
         }
+        if (out.sourceEvidence.isEmpty() && lineage == null && q != null && !"DERIVED".equals(q.getCreationKind())) {
+            out.checks.add(new CheckItem("SOURCE", "NOTICE", "题目未登记可展示的来源记录"));
+        }
         out.kpIds = service.mapper.questionKps(qid).stream().map(PublicationSupport::id).toList();
         out.outlineNodeIds = service.mapper.questionNodes(qid).stream().map(PublicationSupport::id).toList();
+        if (publicationOnly && out.issues.isEmpty()) { out.publicationOnly = true; }
         return out;
     }
+    static boolean publicationOnly(ReviewModels.Readiness readiness) {
+        return "DRAFT".equals(readiness.status()) && !readiness.eligible()
+                && readiness.checks().stream().anyMatch(c -> !c.passed() && SEARCH_METADATA.contains(c.code()))
+                && readiness.checks().stream().allMatch(c -> c.passed() || SEARCH_METADATA.contains(c.code()));
+    }
     List<Issue> materialIssues(Input input) {
+        return materialIssues(input, new ArrayList<>());
+    }
+    private List<Issue> materialIssues(Input input, List<Issue> notices) {
         List<Issue> issues = new ArrayList<>();
-        if (input.products.isEmpty()) { issues.add(issue("PRODUCT_REQUIRED", null, "必须关联实际成品及完整题单")); }
-        for (ProductInput p : input.products) {
-            if (!PublicationGraph.withoutQuestions(p) && (!"VERIFIED".equals(p.questionListStatus) || p.expectedQuestionCount == null
-                    || p.expectedQuestionCount < 1 || p.expectedQuestionCount != p.questions.size())) {
-                issues.add(new Issue("QUESTION_LIST_REQUIRED", "products", id(p.productId), null, "成品完整题单尚未核实"));
-            }
-            boolean mapped = input.baiduShares.stream().flatMap(s -> s.files.stream())
-                    .anyMatch(f -> f.productId.equals(p.productId) && "VERIFIED".equals(f.mappingStatus));
-            if (!mapped) { issues.add(new Issue("BAIDU_MAPPING_REQUIRED", "baiduShares", id(p.productId), null, "成品网盘文件尚未核实")); }
-        }
-        if (input.images.isEmpty() || input.postTitle == null || input.postTitle.isBlank() || input.postBody == null || input.postBody.isBlank()) {
-            issues.add(issue("MATERIAL_REQUIRED", null, "发布图片、标题及正文须备齐"));
-        }
-        // Revalidates all file and asset references, without changing the frozen records.
-        try { service.graph.validate(input); }
+        Map<Long, Long> reviewedPdfSizes = Map.of();
+        try { reviewedPdfSizes = service.graph.validate(input); }
         catch (PublicationException e) {
             if (e.getCode() != 400) { throw e; }
             issues.add(issue("INVALID_REFERENCE", null, e.getMessage()));
+        }
+        if (input.products.isEmpty()) { issues.add(issue("PRODUCT_REQUIRED", null, "必须关联实际成品")); }
+        for (ProductInput p : input.products) {
+            Long pdfSize = reviewedPdfSizes.get(p.productId);
+            if (pdfSize == null && !PublicationGraph.withoutQuestions(p) && (!"VERIFIED".equals(p.questionListStatus)
+                    || p.expectedQuestionCount == null || p.expectedQuestionCount < 1 || p.expectedQuestionCount != p.questions.size())) {
+                issues.add(new Issue("QUESTION_LIST_REQUIRED", "products", id(p.productId), null, "成品完整题单尚未核实"));
+            }
+            List<FileInput> mappedFiles = input.baiduShares.stream().flatMap(s -> s.files.stream())
+                    .filter(f -> f.productId.equals(p.productId)).toList();
+            boolean mapped = pdfSize == null
+                    ? mappedFiles.stream().anyMatch(f -> "VERIFIED".equals(f.mappingStatus))
+                    : !mappedFiles.isEmpty() && mappedFiles.stream()
+                            .allMatch(f -> "VERIFIED".equals(f.mappingStatus) && pdfSize.equals(f.remoteFileSize));
+            if (!mapped) {
+                issues.add(new Issue("BAIDU_MAPPING_REQUIRED", "baiduShares", id(p.productId), null,
+                        pdfSize == null ? "成品网盘文件尚未核实" : "须核实网盘文件与该版本 PDF 一致，并填写核对后的文件字节数"));
+            }
+            if (pdfSize != null) {
+                notices.add(new Issue("QUESTION_LIST_NOT_LINKED", "products.questions", id(p.productId), null,
+                        "已按成品 PDF 核实 " + p.expectedQuestionCount + " 个题位，尚未关联完整题库题单"));
+            }
+        }
+        if (input.images.isEmpty() || input.postTitle == null || input.postTitle.isBlank() || input.postBody == null || input.postBody.isBlank()) {
+            issues.add(issue("MATERIAL_REQUIRED", null, "发布图片、标题及正文须备齐"));
         }
         return issues;
     }

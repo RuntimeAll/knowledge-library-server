@@ -19,10 +19,13 @@ import com.ruoyi.knowledge.publication.PublicationRows.PublicationImage;
 import com.ruoyi.knowledge.publication.PublicationRows.PublicationBaiduShare;
 import com.ruoyi.knowledge.publication.PublicationRows.PublicationBaiduFile;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.domain.KbAsset;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -67,7 +70,8 @@ public class PublicationGraph {
         }
         return out;
     }
-    public void validate(Input input) {
+    /** Validates references and returns archive byte lengths for the explicitly reviewed PDFs. */
+    public Map<Long, Long> validate(Input input) {
         if (input == null || input.title == null || input.title.isBlank() || input.products == null
                 || input.images == null || input.referenceSources == null || input.baiduShares == null) {
             throw fail(400, "INVALID_REQUEST", "资料名称和全部关联数组必填");
@@ -97,10 +101,10 @@ public class PublicationGraph {
                     || (p.evidenceAssetId == null && (p.note == null || p.note.isBlank())))) {
                 invalid("课件无需题单须显式填写零题数、空题单及课件核实依据");
             }
-            if (p.evidenceAssetId != null) { ready(p.evidenceAssetId); }
+            if (p.evidenceAssetId != null && !pdfReviewDeclared(p)) { ready(p.evidenceAssetId); }
         }
         consecutive(order);
-        validateProducts(products, input.products);
+        Map<Long, Long> reviewedPdfSizes = validateProducts(products, input.products);
         Set<Integer> imageOrder = new HashSet<>(); Set<Long> imageIds = new HashSet<>();
         for (ImageInput image : input.images) {
             positive(image.assetId); sequence(image.sortOrder, imageOrder);
@@ -121,16 +125,18 @@ public class PublicationGraph {
             if (!shareUrls.add(share.shareUrl.trim())) { invalid("网盘分享链接重复"); }
         }
         consecutive(shareOrder);
+        return reviewedPdfSizes;
     }
-    private void validateProducts(Set<Long> ids, List<ProductInput> input) {
-        if (ids.isEmpty()) { return; }
+    private Map<Long, Long> validateProducts(Set<Long> ids, List<ProductInput> input) {
+        if (ids.isEmpty()) { return Map.of(); }
         List<ProductFact> facts = mapper.productFacts(new ArrayList<>(ids));
         if (facts.size() != ids.size()) { invalid("引用的成品不存在"); }
-        facts.forEach(p -> ready(p.assetId));
+        Map<Long, Long> reviewedPdfSizes = new HashMap<>();
         List<FrozenQuestion> frozen = mapper.frozenQuestions(new ArrayList<>(ids));
         for (ProductInput p : input) {
             List<FrozenQuestion> list = frozen.stream().filter(f -> f.productId.equals(p.productId)).toList();
             ProductFact fact = facts.stream().filter(f -> f.id.equals(p.productId)).findFirst().orElseThrow();
+            KbAsset asset = ready(fact.assetId);
             if ("NOT_APPLICABLE".equals(p.questionListStatus)
                     && (!"COURSEWARE".equals(fact.resourceType) || !list.isEmpty())) {
                 invalid("仅已确认为课件且没有冻结题单的成品可声明无需题单");
@@ -139,7 +145,16 @@ public class PublicationGraph {
                     p.questions.stream().noneMatch(q -> Objects.equals(q.seq, f.seq) && Objects.equals(q.questionId, f.questionId))))) {
                 invalid("发布题单与成品原始冻结题单不一致");
             }
+            if (pdfReviewDeclared(p)) {
+                if (!Objects.equals(p.evidenceAssetId, fact.assetId) || !"application/pdf".equals(asset.getContentType())
+                        || asset.getFileSize() == null || asset.getFileSize() <= 0
+                        || asset.getSha256() == null || !asset.getSha256().matches("[a-fA-F0-9]{64}")) {
+                    invalid("按成品核实须以该版本已归档且可用的完整 PDF 为依据");
+                }
+                reviewedPdfSizes.put(p.productId, asset.getFileSize());
+            }
         }
+        return reviewedPdfSizes;
     }
     private void validateShare(ShareInput share, Set<Long> products) {
         if (share.shareUrl == null || share.shareUrl.isBlank()) { invalid("网盘分享地址必填"); }
@@ -202,13 +217,18 @@ public class PublicationGraph {
             mapper.insertPublicationBaiduFile(file);
         }
     }
-    private com.ruoyi.knowledge.storage.domain.KbAsset ready(Long assetId) {
+    private KbAsset ready(Long assetId) {
         try { return assets.requireReady(assetId); }
         catch (com.ruoyi.common.exception.ServiceException e) { throw fail(400, "INVALID_REFERENCE", "引用文件不存在或不可用：" + assetId); }
     }
     static boolean withoutQuestions(ProductInput input) {
         return "NOT_APPLICABLE".equals(input.questionListStatus) && Integer.valueOf(0).equals(input.expectedQuestionCount)
                 && input.questions != null && input.questions.isEmpty();
+    }
+    private static boolean pdfReviewDeclared(ProductInput input) {
+        return "UNKNOWN".equals(input.questionListStatus) && input.questions.isEmpty()
+                && input.expectedQuestionCount != null && input.expectedQuestionCount > 0
+                && input.evidenceAssetId != null && input.note != null && !input.note.isBlank();
     }
     private static void positive(Long id) { if (id == null || id <= 0) { invalid("关联ID无效"); } }
     private static void sequence(Integer value, Set<Integer> seen) {

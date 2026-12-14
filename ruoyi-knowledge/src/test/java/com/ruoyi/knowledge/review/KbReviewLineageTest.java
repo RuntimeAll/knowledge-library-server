@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Corrupt/legacy immutable evidence is checked without any database read before paging. */
 class KbReviewLineageTest {
@@ -100,8 +102,10 @@ class KbReviewLineageTest {
         verifyNoInteractions(graph.mapper, graph.questions);
     }
 
-    @Test void publicationSourcesComeFromValidatedFrozenChainAndNeverFromChangedParentFacts() {
-        var graph = graph(3, false, false);
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void publicationSourcesComeFromValidatedFrozenChainAndNeverFromChangedParentFacts(boolean parentHasSource) {
+        var graph = graph(3, false, false, parentHasSource);
         for (var frozen : graph.frozen) {
             Long id = Long.valueOf(frozen.questionId());
             when(graph.questions.selectById(id)).thenReturn(frozen.question());
@@ -113,13 +117,17 @@ class KbReviewLineageTest {
         when(graph.mapper.frozenParentMatches(anyLong(), anyLong())).thenReturn(1);
         var evidence = graph.lineage.publicationEvidence(graph.frozen.get(0).question());
         assertEquals("binding-1", evidence.bindingId());
-        assertEquals(List.of("41"), evidence.sourceIds());
-        assertEquals(List.of("51"), evidence.occurrenceIds());
+        assertEquals(parentHasSource ? List.of("41") : List.of(), evidence.sourceIds());
+        assertEquals(parentHasSource ? List.of("51") : List.of(), evidence.occurrenceIds());
         when(graph.mapper.facts(3L)).thenReturn(List.of(new ReviewModels.Fact("SOURCE", "99", "changed")));
         assertNull(graph.lineage.publicationEvidence(graph.frozen.get(0).question()));
     }
 
     private static Graph graph(int count, boolean cycle, boolean legacy) {
+        return graph(count, cycle, legacy, true);
+    }
+
+    private static Graph graph(int count, boolean cycle, boolean legacy, boolean parentHasSource) {
         var ledger = mock(KbReviewLedger.class);
         var mapper = mock(KbReviewMapper.class);
         var questions = mock(KbQuestionMapper.class);
@@ -131,9 +139,13 @@ class KbReviewLineageTest {
             String id = Integer.toString(index+1);
             var question = new KbQuestion();question.setId((long)index+1);question.setRowVersion(1L);
             question.setCreationKind(hasParent?"DERIVED":"AUTHORED");
-            var facts = hasParent ? List.of(new ReviewModels.Fact("PARENT",Integer.toString((index+1)%count+1),"frozen-edge"))
-                    : List.of(new ReviewModels.Fact("SOURCE", "41", "source-snapshot"),
-                            new ReviewModels.Fact("OCCURRENCE", "51", "occurrence-snapshot"));
+            List<ReviewModels.Fact> facts = List.of();
+            if (hasParent) {
+                facts = List.of(new ReviewModels.Fact("PARENT", Integer.toString((index + 1) % count + 1), "frozen-edge"));
+            } else if (parentHasSource) {
+                facts = List.of(new ReviewModels.Fact("SOURCE", "41", "source-snapshot"),
+                        new ReviewModels.Fact("OCCURRENCE", "51", "occurrence-snapshot"));
+            }
             String content = KbQuestionFingerprint.content(question);
             frozen.add(new ReviewModels.ParentFreeze(id,"1",KbReviewLedger.hash(JSON.toJSONBytes(List.of(content,facts))),
                     "approve-"+id,question,facts));

@@ -69,7 +69,7 @@ public class PublicationShareService {
                 Publication observed = service.require(id); assertCurrent(observed, saleId, op.contentVersion);
                 var fresh = checks.evaluate(observed, false);
                 Snapshot snapshot = service.support.decode(op.snapshotJson, Snapshot.class);
-                if (!"PASSED".equals(fresh.status) || !Objects.equals(fresh.dependencyHash, snapshot.check().dependencyHash)) {
+                if (!PublicationReadGate.sameSaleDependencies(fresh, snapshot.check())) {
                     throw fail(409, "DEPENDENCY_CHANGED", "生成期间关联依据已变化");
                 }
                 return service.support.transaction(() -> {
@@ -143,7 +143,7 @@ public class PublicationShareService {
         }
         Snapshot snapshot = service.support.decode(sale.snapshotJson, Snapshot.class);
         var checked = checks.evaluate(row, false);
-        if (!"PASSED".equals(checked.status) || !Objects.equals(checked.dependencyHash, snapshot.check().dependencyHash)) {
+        if (!PublicationReadGate.sameSaleDependencies(checked, snapshot.check())) {
             throw fail(409, "DEPENDENCY_CHANGED", "已发售内容依据发生变化，停止生成");
         }
         return service.support.transaction(() -> {

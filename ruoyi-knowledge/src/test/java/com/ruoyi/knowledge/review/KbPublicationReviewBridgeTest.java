@@ -23,6 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -69,7 +71,6 @@ class KbPublicationReviewBridgeTest {
         when(questions.lockById(7L)).thenReturn(question);
         when(questions.selectKpIds(7L)).thenReturn(List.of(3L));
         when(questions.selectAssetIds(7L)).thenReturn(List.of());
-        when(mapper.validOrigin(7L, "AUTHORED")).thenReturn(1);
         when(mapper.facts(7L)).thenReturn(List.of(new ReviewModels.Fact("SOURCE", "10", "real-source")));
         when(mapper.changeState(eq(7L), anyLong(), anyString(), anyString())).thenAnswer(call -> {
             Long version = call.getArgument(1);
@@ -107,6 +108,47 @@ class KbPublicationReviewBridgeTest {
         try { assertEquals("child", reviews.freezeParent(7L, 1L, null, proofs.basis(question)).approvalOperationId()); }
         finally { gate.leave(); }
         verify(mapper, times(1)).changeState(eq(7L), anyLong(), anyString(), anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"AUTHORED", "EXTRACTED", "UNKNOWN"})
+    void ordinaryApprovalDoesNotRequireSourceAndStillNeedsContentReview(String creationKind) {
+        question.setCreationKind(creationKind);
+        question.setAnswerHtml("<p>5</p>");
+        when(mapper.facts(7L)).thenReturn(List.of(new ReviewModels.Fact("CONTENT", "7", "question-content")));
+
+        var ready = reviews.readiness(7L);
+        assertTrue(ready.canApprove());
+        assertFalse(ready.checks().stream().anyMatch(check -> "ORIGIN".equals(check.code())));
+        assertEquals(400, assertThrows(ServiceException.class, () -> reviews.act(7L, "APPROVE",
+                new ReviewModels.Command("missing-review", 0L, "查看材料", false, null, ready.contentHash()))).getCode());
+
+        var receipt = reviews.act(7L, "APPROVE", command("approved-without-source", 0L));
+        var approved = reviews.readiness(7L);
+        assertEquals(receipt.operationId(), approved.approvalReceipt().operationId());
+        assertTrue(approved.eligible());
+        assertEquals(approved.contentHash(), approved.approvalBasisHash());
+        gate.enter();
+        try {
+            var frozen = reviews.freezeParent(7L, 1L, null, approved.contentHash());
+            assertEquals(receipt.operationId(), frozen.approvalOperationId());
+            assertEquals(approved.contentHash(), frozen.contentHash());
+            assertEquals(409, assertThrows(ServiceException.class,
+                    () -> reviews.freezeParent(7L, 0L, null, approved.contentHash())).getCode());
+        } finally { gate.leave(); }
+    }
+
+    @Test void publicationReadinessReportsMissingCatalogMetadataAndStillNeedsFrozenAncestryForDerivedQuestions() {
+        question.setCreationKind("DERIVED");
+        when(questions.selectKpIds(7L)).thenReturn(List.of());
+        SecurityContextHolder.clearContext();
+
+        var readiness = reviews.publicationReadiness(7L);
+        assertFalse(readiness.canApprove());
+        assertEquals(List.of("KNOWLEDGE_POINT", "CHAPTER", "ORIGIN"), readiness.checks().stream()
+                .filter(check -> !check.passed()).map(ReviewModels.Check::code).toList());
+        assertEquals(409, assertThrows(ServiceException.class, () -> bridge.lineageEvidence(7L)).getCode());
+        verify(mapper, never()).changeState(anyLong(), anyLong(), anyString(), anyString());
     }
 
     @Test void replayPreservesOriginalVersionAndLedgerBytesAndDifferentActorCannotContinue() throws Exception {

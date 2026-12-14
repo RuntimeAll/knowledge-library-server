@@ -2239,7 +2239,7 @@
       "group": "question",
       "action": "WRITE",
       "summary": "统一JSON录入或按版本回传",
-      "responsibility": "接收完整题目/知识内容及稳定资产引用，复用现行导入的逐题事务、身份和回执。新建与派生结果为草稿；当前能力不等于PRD-010独立审批、统一正常用途或父版本门禁。 新录入仅DRAFT；实质更新原子退草稿。计算练习需一个GROUP至少3个完整小题或已绑定的有效数量例外；JSON与HTML统一检查。 PRD-012：已知答案须随题目内容录入；缺答案仍可录入草稿，普通批准答案要求保持不变。发售上下文可按 PRD012 策略处理确实不存在答案的题目。",
+      "responsibility": "接收完整题目/知识内容及稳定资产引用，复用现行导入的逐题事务、身份和回执。新建与派生结果为 DRAFT，实质更新原子退草稿。派生前冻结母题证据，新题进入题库须独立审核。计算练习需一个GROUP至少3个完整小题或已绑定的有效数量例外；JSON与HTML统一检查。 PRD-012：已知答案须随题目内容录入；缺答案仍可录入草稿，普通批准答案要求保持不变。发售上下文可按 PRD012 策略处理确实不存在答案的题目。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
@@ -2256,7 +2256,7 @@
         "pagination": "不适用：本操作返回单个对象或文件，不是分页列表。",
         "limits": "records 1至200条；clientKey 1至160字符且唯一；转换后的HTML正文最多2MiB；items当前2至200项，选项2至26项；JSON字段严格按协议。",
         "idempotency": "按当前账号及批次idempotencyKey认领，同键相同完整输入复用批次；同键改输入当前会业务500。修改已提交输入需新批次键，已有成功题目保留原ID。",
-        "concurrency": "逐项事务、租约和题目写屏障；derive必填expectedParentRowVersion与expectedParentContentHash，冻结正常母题完整依据；同键成功项查回原结果。",
+        "concurrency": "逐项事务、租约和题目写屏障。derive 校验真实库内母题及其当前独立批准，按 expectedParentRowVersion 和 expectedParentContentHash 核对实际版本、完整内容与资源，并冻结血缘。有效 READY 的库内母题可省略外部出处；已明确绑定的真题、原件或外部出处应有对应证据。同键成功项查回原结果。",
         "partialSuccess": "外层code200仍须检查status/successCount/failureCount/items；SUCCESS全批成功，PARTIAL/FAILED保留已成功项。无法解析或批次身份结构错误整体拒绝，可定位单项错误形成FAILED回执。",
         "recovery": "响应未知以原账号原完整请求同键重发或查询已知batchId；inputReady后中断用resume。终态失败项修正后新批次提交，不删除已成功项。"
       },
@@ -2388,7 +2388,7 @@
         "records[].intent": "create默认新建；update更新既有题；derive建立独立派生记录。",
         "records[].questionId": "update时目标题目ID。",
         "records[].rowVersion": "update必填当前题目版本；不能省略绕过冲突。",
-        "records[].parentId": "derive必填实际主母题ID；现行入口尚无PRD-010拟议期望父版本字段。",
+        "records[].parentId": "derive 必填实际库内主母题 ID，并核对其当前版本和完整摘要。",
         "records[].metadata": "只填写声明的分类、考点、血缘和排版元数据；不能填写status或itemCount。",
         "records[].stem": "完整纯文本题干，与stemHtml二选一；GROUP也需要公共题干。",
         "records[].stemHtml": "完整受控HTML题干，与stem二选一；不得只传局部修改片段。",
@@ -2463,7 +2463,7 @@
         "records.intent": "create默认新建；update更新既有题；derive建立独立派生记录。",
         "records.questionId": "update时目标题目ID。",
         "records.rowVersion": "update必填当前题目版本；不能省略绕过冲突。",
-        "records.parentId": "derive必填实际主母题ID；现行入口尚无PRD-010拟议期望父版本字段。",
+        "records.parentId": "derive 必填实际库内主母题 ID，并核对其当前版本和完整摘要。",
         "records.metadata": "只填写声明的分类、考点、血缘和排版元数据；不能填写status或itemCount。",
         "records.stem": "完整纯文本题干，与stemHtml二选一；GROUP也需要公共题干。",
         "records.stemHtml": "完整受控HTML题干，与stem二选一；不得只传局部修改片段。",
@@ -4872,7 +4872,7 @@
       "group": "review",
       "action": "READ",
       "summary": "读取题目当前可用性与批准前置条件",
-      "responsibility": "只读汇总当前版本、完整内容摘要、硬性检查和历史引用影响；不修改状态、不代替实际内容审查。 approvalBasisHash仅从已确认批准快照的正文摘要与关联事实计算，可能与当前contentHash不同；不重算或覆盖历史批准。 PRD-012：DRAFT 普通 readiness 仍采用 PRD010 严格答案规则；已有 READY 按真实批准策略核验。受控 PRD012 的无答案有效批准在可用投影、冻结母题与后续复用中一致认可；旧有效 PRD010 批准保持可用。",
+      "responsibility": "只读汇总当前版本、完整内容摘要、硬性检查和历史引用影响；不修改状态、不代替实际内容审查。 approvalBasisHash仅从已确认批准快照的正文摘要与关联事实计算，可能与当前contentHash不同；不重算或覆盖历史批准。 PRD-012：DRAFT 普通 readiness 仍采用 PRD010 严格答案规则；已有 READY 按真实批准策略核验。受控 PRD012 的无答案有效批准在可用投影、冻结母题与后续复用中一致认可；旧有效 PRD010 批准保持可用。 普通题的来源记录为选填，缺失时仍可按内容与其他条件审核。派生题须核验正式冻结的母题证据。独立批准且当前有效的库内 READY 题可用作母题，外部出处可省略。真题身份仍须独立核实考试来源及对应题目出处。",
       "prdRefs": [
         "PRD-010",
         "PRD-012"
@@ -4958,17 +4958,17 @@
             },
             {
               "code": "CLASSIFICATION",
-              "message": "须填写学科、内容类型、题型和考点",
+              "message": "须填写学科、内容类型和题型",
+              "passed": true
+            },
+            {
+              "code": "KNOWLEDGE_POINT",
+              "message": "须填写考点",
               "passed": true
             },
             {
               "code": "CHAPTER",
               "message": "每个考点须挂同学科已确认教材的具体章节",
-              "passed": true
-            },
-            {
-              "code": "ORIGIN",
-              "message": "须有当前真实出处或已验证的冻结母题证据",
               "passed": true
             },
             {
@@ -5011,7 +5011,7 @@
         "operationId": "必填稳定审核操作键，1至128字符；同键只能重放原账号的同一完整请求。",
         "expectedRowVersion": "必填当前版本字符串；读取后修改会冲突，不能自动改成最新版本重试。",
         "reason": "必填1至2000字符的真实审核或治理原因。",
-        "contentReviewed": "批准必须为true，表示已查看本版本完整题面、答案、解析和来源；不是模型自报。",
+        "contentReviewed": "批准必须为true，表示审核人已查看本版本完整题面、答案、解析及已登记来源。",
         "reasonCategory": "退回/软删除必填STOP_USE、CONTENT_ERROR或SOURCE_ERROR；错误类原子退回相关正常派生题。",
         "questionId": "目标题目稳定ID字符串。",
         "runId": "固定流水线实例中的业务运行ID，不是n8n executionId。",
@@ -5035,7 +5035,7 @@
         "data.affectedQuestionIds": "同一受控事务受到影响的派生题ID列表。",
         "data.eligible": "当前是否满足完整正常使用资格；不只判断READY字符串。",
         "data.canApprove": "当前草稿是否满足可计算批准前置条件，仍需权限和人工完整审查。",
-        "data.checks": "各项检查code/message/passed；任一未通过不能批准。",
+        "data.checks": "各项必需检查的 code、message 和 passed。KNOWLEDGE_POINT 与 CHAPTER 分别核对考点和教材章节；ORIGIN 适用于派生题。",
         "data.impact": "历史引用数量；不会因软删除丢失历史记录。",
         "data.approvalReceipt": "可找到的既往批准回执；可能已不匹配当前对象。当前是否可用必须看eligible，缺失为null。",
         "data.exceptionId": "数量例外稳定标识，绑定具体内容和来源。",
@@ -5062,7 +5062,7 @@
       "group": "review",
       "action": "REVIEW",
       "summary": "批准当前草稿版本",
-      "responsibility": "对已查看的当前完整内容执行最终检查，冻结批准依据并将DRAFT改为READY。普通写接口和制作Agent不能代替该动作。",
+      "responsibility": "对已查看的当前完整内容执行最终检查，冻结批准依据并将DRAFT改为READY。普通写接口和制作Agent不能代替该动作。 普通题的来源记录为选填，缺失时仍可按内容与其他条件审核。派生题须核验正式冻结的母题证据。真题身份仍须独立核实考试来源及对应题目出处。",
       "prdRefs": [
         "PRD-010"
       ],
@@ -5167,7 +5167,7 @@
         "operationId": "必填稳定审核操作键，1至128字符；同键只能重放原账号的同一完整请求。",
         "expectedRowVersion": "必填当前版本字符串；读取后修改会冲突，不能自动改成最新版本重试。",
         "reason": "必填1至2000字符的真实审核或治理原因。",
-        "contentReviewed": "批准必须为true，表示已查看本版本完整题面、答案、解析和来源；不是模型自报。",
+        "contentReviewed": "批准必须为true，表示审核人已查看本版本完整题面、答案、解析及已登记来源。",
         "reasonCategory": "退回/软删除必填STOP_USE、CONTENT_ERROR或SOURCE_ERROR；错误类原子退回相关正常派生题。",
         "questionId": "目标题目稳定ID字符串。",
         "runId": "固定流水线实例中的业务运行ID，不是n8n executionId。",
@@ -6005,7 +6005,7 @@
       "group": "review",
       "action": "REVIEW",
       "summary": "逐项批准已查看的草稿版本",
-      "responsibility": "1至50题逐项审核，各自独立操作键、版本、事务和结果；部分成功保留，不以外层成功推断全批可用。",
+      "responsibility": "1至50题逐项审核，各自独立操作键、版本、事务和结果；部分成功保留，不以外层成功推断全批可用。 普通题的来源记录为选填，缺失时仍可按内容与其他条件审核。派生题须核验正式冻结的母题证据。真题身份仍须独立核实考试来源及对应题目出处。",
       "prdRefs": [
         "PRD-010"
       ],
@@ -6128,7 +6128,7 @@
         "operationId": "必填稳定审核操作键，1至128字符；同键只能重放原账号的同一完整请求。",
         "expectedRowVersion": "必填当前版本字符串；读取后修改会冲突，不能自动改成最新版本重试。",
         "reason": "必填1至2000字符的真实审核或治理原因。",
-        "contentReviewed": "批准必须为true，表示已查看本版本完整题面、答案、解析和来源；不是模型自报。",
+        "contentReviewed": "批准必须为true，表示审核人已查看本版本完整题面、答案、解析及已登记来源。",
         "reasonCategory": "退回/软删除必填STOP_USE、CONTENT_ERROR或SOURCE_ERROR；错误类原子退回相关正常派生题。",
         "questionId": "目标题目稳定ID字符串。",
         "runId": "固定流水线实例中的业务运行ID，不是n8n executionId。",
@@ -6172,7 +6172,7 @@
         "items.operationId": "必填稳定审核操作键，1至128字符；同键只能重放原账号的同一完整请求。",
         "items.expectedRowVersion": "必填当前版本字符串；读取后修改会冲突，不能自动改成最新版本重试。",
         "items.reason": "必填1至2000字符的真实审核或治理原因。",
-        "items.contentReviewed": "批准必须为true，表示已查看本版本完整题面、答案、解析和来源；不是模型自报。",
+        "items.contentReviewed": "批准必须为true，表示审核人已查看本版本完整题面、答案、解析及已登记来源。",
         "items.questionId": "目标题目稳定ID字符串。",
         "data.items": "逐项回执列表。",
         "data.items.outcome": "SUCCESS/PENDING/CONFLICT/FAILED；结合receipt、errorCode、retryable和nextAction。",
@@ -6815,7 +6815,7 @@
       "group": "question",
       "action": "READ",
       "summary": "读取直接血缘与祖先出处",
-      "responsibility": "保留主母题、辅助母题、子题及祖先出处；追溯关系不把派生题变成母题所在考试的真题。",
+      "responsibility": "保留主母题、辅助母题、子题及已登记的祖先出处。使用库内当前独立批准的 READY 题作母题时，以题目及冻结证据核对血缘，外部出处可省略。真题身份仍由独立核实结果判定。",
       "prdRefs": [
         "PRD-010"
       ],
@@ -13020,7 +13020,7 @@
       "group": "question",
       "action": "WRITE",
       "summary": "兼容HTML统一导入入口",
-      "responsibility": "multipart上传完整HTML和必要配图，转换后仍走统一颗粒度、数量例外、当前父版本/完整哈希和修改退草稿门禁；已成功项同键查回原题，不重新绑定母题。 PRD-012：把已有答案写入知识库题目答案字段；导入仍产生草稿，不因来自发布资料跳过批准或来源核验。",
+      "responsibility": "multipart上传完整HTML和必要配图，转换后仍走统一颗粒度、数量例外、当前父版本/完整哈希和修改退草稿门禁；已成功项同键查回原题，不重新绑定母题。 PRD-012：把已有答案写入知识库题目答案字段；导入产生草稿，须独立批准。明确引用真题、原件或外部出处时仍须核对对应证据。",
       "prdRefs": [
         "PRD-010",
         "PRD-012"
@@ -13035,7 +13035,7 @@
         "pagination": "不适用：本操作返回单个对象或文件，不是分页列表。",
         "limits": "HTML及资源大小遵循服务实际上传配置；每题需稳定clientKey，create/update/derive含义见QUESTION-INTAKE。multipart file为真实文件，resources为真实配图。",
         "idempotency": "按当前账号及批次idempotencyKey认领，同键相同完整输入复用批次；同键改输入当前会业务500。修改已提交输入需新批次键，已有成功题目保留原ID。",
-        "concurrency": "逐项事务、租约和题目写屏障；derive必填expectedParentRowVersion与expectedParentContentHash，冻结正常母题完整依据；同键成功项查回原结果。",
+        "concurrency": "逐项事务、租约和题目写屏障。derive 校验真实库内母题及其当前独立批准，按 expectedParentRowVersion 和 expectedParentContentHash 核对实际版本、完整内容与资源，并冻结血缘。有效 READY 的库内母题可省略外部出处；已明确绑定的真题、原件或外部出处应有对应证据。同键成功项查回原结果。",
         "partialSuccess": "外层code200仍须检查status/successCount/failureCount/items；SUCCESS全批成功，PARTIAL/FAILED保留已成功项。无法解析或批次身份结构错误整体拒绝，可定位单项错误形成FAILED回执。",
         "recovery": "响应未知以原账号原完整请求同键重发或查询已知batchId；inputReady后中断用resume。终态失败项修正后新批次提交，不删除已成功项。"
       },
@@ -13156,7 +13156,7 @@
         "records[].intent": "create默认新建；update更新既有题；derive建立独立派生记录。",
         "records[].questionId": "update时目标题目ID。",
         "records[].rowVersion": "update必填当前题目版本；不能省略绕过冲突。",
-        "records[].parentId": "derive必填实际主母题ID；现行入口尚无PRD-010拟议期望父版本字段。",
+        "records[].parentId": "derive 必填实际库内主母题 ID，并核对其当前版本和完整摘要。",
         "records[].metadata": "只填写声明的分类、考点、血缘和排版元数据；不能填写status或itemCount。",
         "records[].stem": "完整纯文本题干，与stemHtml二选一；GROUP也需要公共题干。",
         "records[].stemHtml": "完整受控HTML题干，与stem二选一；不得只传局部修改片段。",
@@ -13253,7 +13253,7 @@
         "records.intent": "create默认新建；update更新既有题；derive建立独立派生记录。",
         "records.questionId": "update时目标题目ID。",
         "records.rowVersion": "update必填当前题目版本；不能省略绕过冲突。",
-        "records.parentId": "derive必填实际主母题ID；现行入口尚无PRD-010拟议期望父版本字段。",
+        "records.parentId": "derive 必填实际库内主母题 ID，并核对其当前版本和完整摘要。",
         "records.metadata": "只填写声明的分类、考点、血缘和排版元数据；不能填写status或itemCount。",
         "records.stem": "完整纯文本题干，与stemHtml二选一；GROUP也需要公共题干。",
         "records.stemHtml": "完整受控HTML题干，与stem二选一；不得只传局部修改片段。",
@@ -13325,7 +13325,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。 话题最多20条、每条80字符为本工程保护，不是平台限制；关键词与正文独立，不自动绑定平台话题。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -13372,7 +13372,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -13510,16 +13510,16 @@
         "data.products[].productId": "成品 ID 字符串。",
         "publication.products[].sortOrder": "成品展示顺序。",
         "data.products[].sortOrder": "成品展示顺序。",
-        "publication.products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "data.products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "publication.products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "data.products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "publication.products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "data.products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "publication.products[].note": "题单说明，不替代完整题目引用。",
-        "data.products[].note": "题单说明，不替代完整题目引用。",
-        "publication.products[].questions": "成品包含的全部题目引用。",
-        "data.products[].questions": "成品包含的全部题目引用。",
+        "publication.products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "data.products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "publication.products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "data.products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "publication.products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "data.products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "publication.products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "data.products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "publication.products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
+        "data.products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
         "publication.products[].questions[].seq": "题单位置，从 1 开始。",
         "data.products[].questions[].seq": "题单位置，从 1 开始。",
         "publication.products[].questions[].questionId": "知识库既有题目 ID 字符串。",
@@ -13564,12 +13564,12 @@
         "data.baiduShares[].files[].remotePath": "网盘路径，不是当前服务器文件路径。",
         "publication.baiduShares[].files[].remoteFileName": "网盘实际文件名，必填。",
         "data.baiduShares[].files[].remoteFileName": "网盘实际文件名，必填。",
-        "publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数，十进制字符串。",
-        "data.baiduShares[].files[].remoteFileSize": "网盘文件字节数，十进制字符串。",
+        "publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数。UNKNOWN 按 PDF 核实后发售时，须与固定 PDF 原件字节数一致。",
+        "data.baiduShares[].files[].remoteFileSize": "网盘文件字节数。UNKNOWN 按 PDF 核实后发售时，须与固定 PDF 原件字节数一致。",
         "publication.baiduShares[].files[].mappingStatus": "PENDING 或 VERIFIED；发售要求核实文件映射及 verificationNote。",
         "data.baiduShares[].files[].mappingStatus": "PENDING 或 VERIFIED；发售要求核实文件映射及 verificationNote。",
-        "publication.baiduShares[].files[].verificationNote": "文件映射核验说明。",
-        "data.baiduShares[].files[].verificationNote": "文件映射核验说明。",
+        "publication.baiduShares[].files[].verificationNote": "VERIFIED 映射须填写实际核对依据。UNKNOWN 按 PDF 核实后发售时须核对为同一成品版本。",
+        "data.baiduShares[].files[].verificationNote": "VERIFIED 映射须填写实际核对依据。UNKNOWN 按 PDF 核实后发售时须核对为同一成品版本。",
         "data.id": "发布资料 ID 字符串。",
         "data.rowVersion": "并发修改版本字符串。",
         "data.contentVersion": "本次发布资料内容版本字符串。",
@@ -13585,6 +13585,7 @@
         "data.permissions": "当前操作者可执行的后台动作；后端仍重新鉴权。",
         "data.missingItems": "保存草稿允许缺项，发售必须处理全部阻断项。",
         "data.latestCheck": "最近一次自检结果；只有 PASSED 且内容与依赖未变化才可用于发售。",
+        "data.latestCheck.notices": "按成品列出的非阻断提醒，空时可省略。QUESTION_LIST_NOT_LINKED 含 productId，说明已按成品 PDF 核实的实际题位数及题库关联待补。",
         "data.latestOperation": "最近操作回执，不能将历史结果覆盖当前状态。",
         "data.relationsSummary": "成品、题目、来源、考点、大纲的关联摘要，不扩展到全知识库。",
         "data.latestOperation.id": "发布资料 ID 字符串。",
@@ -13717,7 +13718,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。 话题最多20条、每条80字符为本工程保护，不是平台限制；关键词与正文独立，不自动绑定平台话题。",
         "idempotency": "只读可重复调用。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -13764,7 +13765,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -13844,11 +13845,11 @@
         "rows[].baiduShares": "Agent 已完成上传的百度网盘分享及逐文件映射；本接口不上传网盘。",
         "rows[].products[].productId": "既有成品稳定 ID 字符串，不复制成品实体。",
         "rows[].products[].sortOrder": "成品展示顺序。",
-        "rows[].products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "rows[].products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "rows[].products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "rows[].products[].note": "题单说明，不替代完整题目引用。",
-        "rows[].products[].questions": "成品包含的全部题目引用。",
+        "rows[].products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "rows[].products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "rows[].products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "rows[].products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "rows[].products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
         "rows[].products[].questions[].seq": "题单位置，从 1 开始。",
         "rows[].products[].questions[].questionId": "知识库既有题目 ID 字符串。",
         "rows[].products[].questions[].observedQuestionVersion": "采集题单时的题目 rowVersion 字符串；修改后须重新核对。",
@@ -13959,7 +13960,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。 话题最多20条、每条80字符为本工程保护，不是平台限制；关键词与正文独立，不自动绑定平台话题。",
         "idempotency": "只读可重复调用。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -13998,7 +13999,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -14111,11 +14112,11 @@
         "data.baiduShares": "Agent 已完成上传的百度网盘分享及逐文件映射；本接口不上传网盘。",
         "data.products[].productId": "成品 ID 字符串。",
         "data.products[].sortOrder": "成品展示顺序。",
-        "data.products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "data.products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "data.products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "data.products[].note": "题单说明，不替代完整题目引用。",
-        "data.products[].questions": "成品包含的全部题目引用。",
+        "data.products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "data.products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "data.products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "data.products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "data.products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
         "data.products[].questions[].seq": "题单位置，从 1 开始。",
         "data.products[].questions[].questionId": "知识库既有题目 ID 字符串。",
         "data.products[].questions[].observedQuestionVersion": "采集题单时的题目 rowVersion 字符串；修改后须重新核对。",
@@ -14138,9 +14139,9 @@
         "data.baiduShares[].files[].remoteFileId": "网盘文件标识，知道时保存。",
         "data.baiduShares[].files[].remotePath": "网盘路径，不是当前服务器文件路径。",
         "data.baiduShares[].files[].remoteFileName": "网盘实际文件名，必填。",
-        "data.baiduShares[].files[].remoteFileSize": "网盘文件字节数，十进制字符串。",
+        "data.baiduShares[].files[].remoteFileSize": "网盘文件字节数。UNKNOWN 按 PDF 核实后发售时，须与固定 PDF 原件字节数一致。",
         "data.baiduShares[].files[].mappingStatus": "PENDING 或 VERIFIED；发售要求核实文件映射及 verificationNote。",
-        "data.baiduShares[].files[].verificationNote": "文件映射核验说明。",
+        "data.baiduShares[].files[].verificationNote": "VERIFIED 映射须填写实际核对依据。UNKNOWN 按 PDF 核实后发售时须核对为同一成品版本。",
         "data.id": "发布资料 ID 字符串。",
         "data.rowVersion": "并发修改版本字符串。",
         "data.contentVersion": "本次发布资料内容版本字符串。",
@@ -14156,6 +14157,7 @@
         "data.permissions": "当前操作者可执行的后台动作；后端仍重新鉴权。",
         "data.missingItems": "保存草稿允许缺项，发售必须处理全部阻断项。",
         "data.latestCheck": "最近一次自检结果；只有 PASSED 且内容与依赖未变化才可用于发售。",
+        "data.latestCheck.notices": "按成品列出的非阻断提醒，空时可省略。QUESTION_LIST_NOT_LINKED 含 productId，说明已按成品 PDF 核实的实际题位数及题库关联待补。",
         "data.latestOperation": "最近操作回执，不能将历史结果覆盖当前状态。",
         "data.relationsSummary": "成品、题目、来源、考点、大纲的关联摘要，不扩展到全知识库。",
         "data.latestOperation.id": "发布资料 ID 字符串。",
@@ -14286,7 +14288,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。 话题最多20条、每条80字符为本工程保护，不是平台限制；关键词与正文独立，不自动绑定平台话题。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -14333,7 +14335,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -14474,16 +14476,16 @@
         "data.products[].productId": "成品 ID 字符串。",
         "publication.products[].sortOrder": "成品展示顺序。",
         "data.products[].sortOrder": "成品展示顺序。",
-        "publication.products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "data.products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "publication.products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "data.products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "publication.products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "data.products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "publication.products[].note": "题单说明，不替代完整题目引用。",
-        "data.products[].note": "题单说明，不替代完整题目引用。",
-        "publication.products[].questions": "成品包含的全部题目引用。",
-        "data.products[].questions": "成品包含的全部题目引用。",
+        "publication.products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "data.products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "publication.products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "data.products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "publication.products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "data.products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "publication.products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "data.products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "publication.products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
+        "data.products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
         "publication.products[].questions[].seq": "题单位置，从 1 开始。",
         "data.products[].questions[].seq": "题单位置，从 1 开始。",
         "publication.products[].questions[].questionId": "知识库既有题目 ID 字符串。",
@@ -14528,12 +14530,12 @@
         "data.baiduShares[].files[].remotePath": "网盘路径，不是当前服务器文件路径。",
         "publication.baiduShares[].files[].remoteFileName": "网盘实际文件名，必填。",
         "data.baiduShares[].files[].remoteFileName": "网盘实际文件名，必填。",
-        "publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数，十进制字符串。",
-        "data.baiduShares[].files[].remoteFileSize": "网盘文件字节数，十进制字符串。",
+        "publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数。UNKNOWN 按 PDF 核实后发售时，须与固定 PDF 原件字节数一致。",
+        "data.baiduShares[].files[].remoteFileSize": "网盘文件字节数。UNKNOWN 按 PDF 核实后发售时，须与固定 PDF 原件字节数一致。",
         "publication.baiduShares[].files[].mappingStatus": "PENDING 或 VERIFIED；发售要求核实文件映射及 verificationNote。",
         "data.baiduShares[].files[].mappingStatus": "PENDING 或 VERIFIED；发售要求核实文件映射及 verificationNote。",
-        "publication.baiduShares[].files[].verificationNote": "文件映射核验说明。",
-        "data.baiduShares[].files[].verificationNote": "文件映射核验说明。",
+        "publication.baiduShares[].files[].verificationNote": "VERIFIED 映射须填写实际核对依据。UNKNOWN 按 PDF 核实后发售时须核对为同一成品版本。",
+        "data.baiduShares[].files[].verificationNote": "VERIFIED 映射须填写实际核对依据。UNKNOWN 按 PDF 核实后发售时须核对为同一成品版本。",
         "data.id": "发布资料 ID 字符串。",
         "data.rowVersion": "并发修改版本字符串。",
         "data.contentVersion": "本次发布资料内容版本字符串。",
@@ -14549,6 +14551,7 @@
         "data.permissions": "当前操作者可执行的后台动作；后端仍重新鉴权。",
         "data.missingItems": "保存草稿允许缺项，发售必须处理全部阻断项。",
         "data.latestCheck": "最近一次自检结果；只有 PASSED 且内容与依赖未变化才可用于发售。",
+        "data.latestCheck.notices": "按成品列出的非阻断提醒，空时可省略。QUESTION_LIST_NOT_LINKED 含 productId，说明已按成品 PDF 核实的实际题位数及题库关联待补。",
         "data.latestOperation": "最近操作回执，不能将历史结果覆盖当前状态。",
         "data.relationsSummary": "成品、题目、来源、考点、大纲的关联摘要，不扩展到全知识库。",
         "data.latestOperation.id": "发布资料 ID 字符串。",
@@ -14681,7 +14684,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。 话题最多20条、每条80字符为本工程保护，不是平台限制；关键词与正文独立，不自动绑定平台话题。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -14728,7 +14731,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -14858,11 +14861,11 @@
         "publication.baiduShares": "Agent 已完成上传的百度网盘分享及逐文件映射；本接口不上传网盘。",
         "publication.products[].productId": "既有成品稳定 ID 字符串，不复制成品实体。",
         "publication.products[].sortOrder": "成品展示顺序。",
-        "publication.products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "publication.products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "publication.products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "publication.products[].note": "题单说明，不替代完整题目引用。",
-        "publication.products[].questions": "成品包含的全部题目引用。",
+        "publication.products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "publication.products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "publication.products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "publication.products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "publication.products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
         "publication.products[].questions[].seq": "题单位置，从 1 开始。",
         "publication.products[].questions[].questionId": "知识库既有题目 ID 字符串。",
         "publication.products[].questions[].observedQuestionVersion": "采集题单时的题目 rowVersion 字符串；修改后须重新核对。",
@@ -14885,9 +14888,9 @@
         "publication.baiduShares[].files[].remoteFileId": "网盘文件标识，知道时保存。",
         "publication.baiduShares[].files[].remotePath": "网盘路径，不是当前服务器文件路径。",
         "publication.baiduShares[].files[].remoteFileName": "网盘实际文件名，必填。",
-        "publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数，十进制字符串。",
+        "publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数。UNKNOWN 按 PDF 核实后发售时，须与固定 PDF 原件字节数一致。",
         "publication.baiduShares[].files[].mappingStatus": "PENDING 或 VERIFIED；发售要求核实文件映射及 verificationNote。",
-        "publication.baiduShares[].files[].verificationNote": "文件映射核验说明。",
+        "publication.baiduShares[].files[].verificationNote": "VERIFIED 映射须填写实际核对依据。UNKNOWN 按 PDF 核实后发售时须核对为同一成品版本。",
         "data.operation.id": "发布资料 ID 字符串。",
         "data.operation.rowVersion": "并发修改版本字符串。",
         "data.operation.contentVersion": "本次发布资料内容版本字符串。",
@@ -14950,11 +14953,11 @@
         "data.publication.baiduShares": "Agent 已完成上传的百度网盘分享及逐文件映射；本接口不上传网盘。",
         "data.publication.products[].productId": "成品 ID 字符串。",
         "data.publication.products[].sortOrder": "成品展示顺序。",
-        "data.publication.products[].questionListStatus": "题单完整性 UNKNOWN、VERIFIED 或 NOT_APPLICABLE；普通资料发售须 VERIFIED 且题单对应原件。NOT_APPLICABLE 仅限服务端确认为 COURSEWARE 且原冻结题单为空，须 expectedQuestionCount=0、questions=[]及核实依据；已关联题目不豁免。",
-        "data.publication.products[].expectedQuestionCount": "原件题数；必须与完整题单数量一致。",
-        "data.publication.products[].evidenceAssetId": "可核对题单的原件或清单资产 ID 字符串。",
-        "data.publication.products[].note": "题单说明，不替代完整题目引用。",
-        "data.publication.products[].questions": "成品包含的全部题目引用。",
+        "data.publication.products[].questionListStatus": "VERIFIED 须提供与原件一致的完整题目关联。NOT_APPLICABLE 仅限确认为 COURSEWARE 且无冻结题单的成品，须填零题、空关联及核实依据。UNKNOWN 可保存为草稿；按 PDF 核实后发售须提交实际题位数、固定原件与核实说明，且成品无冻结题单、发布题目关联为空，并有同版百度网盘文件核实记录。",
+        "data.publication.products[].expectedQuestionCount": "VERIFIED 填与完整题单一致的原件题数；UNKNOWN 按 PDF 核实后发售时填原件真实题位数，必须大于零。",
+        "data.publication.products[].evidenceAssetId": "核实依据的资产 ID 字符串。UNKNOWN 按 PDF 核实后发售时必须为该成品版本当前 READY 的归档 PDF 原件，且 SHA-256 有效。",
+        "data.publication.products[].note": "题单核实说明。UNKNOWN 按 PDF 核实后发售时必须记录原件题位的人工核对依据。",
+        "data.publication.products[].questions": "题库题目引用。VERIFIED 须完整；UNKNOWN 按 PDF 核实后发售时传空数组，已有冻结题单仍须逐题关联。",
         "data.publication.products[].questions[].seq": "题单位置，从 1 开始。",
         "data.publication.products[].questions[].questionId": "知识库既有题目 ID 字符串。",
         "data.publication.products[].questions[].observedQuestionVersion": "采集题单时的题目 rowVersion 字符串；修改后须重新核对。",
@@ -14977,9 +14980,9 @@
         "data.publication.baiduShares[].files[].remoteFileId": "网盘文件标识，知道时保存。",
         "data.publication.baiduShares[].files[].remotePath": "网盘路径，不是当前服务器文件路径。",
         "data.publication.baiduShares[].files[].remoteFileName": "网盘实际文件名，必填。",
-        "data.publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数，十进制字符串。",
+        "data.publication.baiduShares[].files[].remoteFileSize": "网盘文件字节数。UNKNOWN 按 PDF 核实后发售时，须与固定 PDF 原件字节数一致。",
         "data.publication.baiduShares[].files[].mappingStatus": "PENDING 或 VERIFIED；发售要求核实文件映射及 verificationNote。",
-        "data.publication.baiduShares[].files[].verificationNote": "文件映射核验说明。",
+        "data.publication.baiduShares[].files[].verificationNote": "VERIFIED 映射须填写实际核对依据。UNKNOWN 按 PDF 核实后发售时须核对为同一成品版本。",
         "data.publication.id": "发布资料 ID 字符串。",
         "data.publication.rowVersion": "并发修改版本字符串。",
         "data.publication.contentVersion": "本次发布资料内容版本字符串。",
@@ -14995,6 +14998,7 @@
         "data.publication.permissions": "当前操作者可执行的后台动作；后端仍重新鉴权。",
         "data.publication.missingItems": "保存草稿允许缺项，发售必须处理全部阻断项。",
         "data.publication.latestCheck": "最近一次自检结果；只有 PASSED 且内容与依赖未变化才可用于发售。",
+        "data.publication.latestCheck.notices": "按成品列出的非阻断提醒，空时可省略。QUESTION_LIST_NOT_LINKED 含 productId，说明已按成品 PDF 核实的实际题位数及题库关联待补。",
         "data.publication.latestOperation": "最近操作回执，不能将历史结果覆盖当前状态。",
         "data.publication.relationsSummary": "成品、题目、来源、考点、大纲的关联摘要，不扩展到全知识库。",
         "data.publication.latestOperation.id": "发布资料 ID 字符串。",
@@ -15078,7 +15082,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "只读可重复调用。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -15117,7 +15121,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -15268,10 +15272,11 @@
         "data.operation.kind": "返回的物料类型。",
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
-        "data.result.questionResults[].policyVersion": "每题实际批准政策，旧有效 READY 保留原政策。",
-        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次批准 DRAFT。",
+        "data.result.questionResults[].policyVersion": "题目实际批准政策。有效 READY 保留原政策；PUBLICATION_ONLY 无题目批准政策。",
+        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次独立批准草稿；PUBLICATION_ONLY 仅随本成品发售，题目保持原草稿版本。",
+        "data.result.questionResults[].approvalOperationId": "真实题目批准操作 ID。PUBLICATION_ONLY 无批准操作 ID。",
         "data.result.questionResults[].beforeRowVersion": "自检及批准前版本字符串。",
-        "data.result.questionResults[].afterRowVersion": "批准完成后版本；READY 复用不增加版本。",
+        "data.result.questionResults[].afterRowVersion": "本次核对后的题目版本。REUSED 和 PUBLICATION_ONLY 保持原版本。",
         "data.resumeCommand.expectedRowVersion": "原请求版本，恢复时不可改写为当前版本。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
       }
@@ -15280,7 +15285,7 @@
       "group": "review",
       "action": "READ",
       "summary": "读取历史自检结果",
-      "responsibility": "返回指定资料下持久化逐题校验报告；历史 PASSED 不代表当前内容仍可发售。",
+      "responsibility": "返回持久化自检报告，包括逐题检查与按成品列出的提醒。历史 PASSED 仍需核对当前内容版本和依赖。",
       "prdRefs": [
         "PRD-012"
       ],
@@ -15293,7 +15298,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "只读可重复调用。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -15332,7 +15337,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -15407,15 +15412,18 @@
         "data.operation": "已持久化操作回执；未创建操作时为空。",
         "data.contentVersion": "本次发布资料内容版本字符串。",
         "data.status": "按类型返回：发布 PREPARING/ON_SALE/DELETED；自检 RUNNING/PASSED/BLOCKED/ERROR；操作 PENDING/SUCCEEDED/FAILED/UNCERTAIN。",
-        "data.questionCount": "去重后的关联题目数量。",
+        "data.questionCount": "已关联到本次发布的去重题库题目数。仅按成品 PDF 核实的题位计入成品 expectedQuestionCount。",
         "data.checkId": "持久化自检 ID 字符串。",
         "data.publicationId": "所属发布资料 ID 字符串。",
         "data.dependencyHash": "当前题目与关联依赖的冻结摘要，发售前复核。",
-        "data.policyVersion": "实际使用的质量政策；PRD012-QUALITY-1 允许确实不存在答案，但不放宽其他质量门槛。",
+        "data.policyVersion": "本次自检实际政策标识。历史报告保留原标识和结果。",
         "data.checkedCount": "已完成检查的题目数量。",
         "data.blockingCount": "阻断数量；必须为 0 才可能 PASSED。",
-        "data.noticeCount": "不阻断的提醒数量。",
-        "data.items": "逐题完整检查，包含真实出处、考点与大纲证据。",
+        "data.noticeCount": "非阻断提醒计数，按含提醒的去重题目数与成品提醒条数之和计算。",
+        "data.notices": "按成品列出的非阻断提醒，空时可省略。QUESTION_LIST_NOT_LINKED 含 productId，说明已按成品 PDF 核实的实际题位数及题库关联待补。",
+        "data.items": "逐个已关联题目记录检查、已登记出处、考点及大纲；缺项以对应提醒或阻断结果说明。",
+        "data.items[].checks[].status": "PASS 通过，NOTICE 提醒，BLOCKED 阻断。普通题缺可展示来源用 SOURCE；缺考点或教材章节用 KNOWLEDGE_POINT、CHAPTER。",
+        "data.items[].publicationOnly": "为 true 时表示本次发售核对通过，题目仍为草稿；仅缺考点或教材章节的草稿可用。",
         "data.failureCode": "自检依赖异常的稳定错误码。",
         "data.failureMessage": "自检异常说明；ERROR 不能当作通过。",
         "data.finishedAt": "操作完成时间，UTC ISO-8601，未完成时为空。",
@@ -15471,7 +15479,7 @@
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
         "data.items[].sourceEvidence[].lineageEvidenceId": "DERIVED 题有效冻结血缘绑定 ID；不以正文哈希或当前父题来源冒充历史证据。",
-        "data.items[].sourceEvidence[].kind": "DIRECT 真实出处或 FROZEN_LINEAGE 有效冻结血缘证据。",
+        "data.items[].sourceEvidence[].kind": "DIRECT 为已登记出处关联；FROZEN_LINEAGE 为有效冻结母题证据。真题身份由独立核实结果判定。",
         "data.items[].sourceEvidence[].sourceId": "证据冻结的来源资料 ID 字符串。",
         "data.items[].sourceEvidence[].relationId": "真实出处 occurrence ID 字符串。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
@@ -15481,7 +15489,7 @@
       "group": "review",
       "action": "REVIEW",
       "summary": "检查完整题单与发布条件",
-      "responsibility": "逐题检查题型、真实出处或有效冻结血缘、考点和已确认大纲、资产、粒度与答案录入；答案确实不存在可通过，已知有答案必须录入题目。",
+      "responsibility": "核对成品、网盘映射和发布物料。逐题检查实际关联题目的内容、题型、资产、粒度、答案及派生题冻结证据。普通题来源、考点、教材章节缺失作为提醒；已知答案须录入。符合原件核对条件的 UNKNOWN 成品可按 PDF 发售并提示待补题库关联。",
       "prdRefs": [
         "PRD-012"
       ],
@@ -15494,7 +15502,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -15541,7 +15549,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -15562,33 +15570,27 @@
           "checkId": "900020",
           "publicationId": "900012",
           "contentVersion": "1",
-          "status": "BLOCKED",
+          "status": "PASSED",
           "dependencyHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "policyVersion": "PRD012-QUALITY-1",
+          "policyVersion": "PRD012-QUALITY-2",
           "questionCount": 0,
           "checkedCount": 0,
-          "blockingCount": 2,
-          "noticeCount": 0,
+          "blockingCount": 0,
+          "noticeCount": 1,
           "items": [],
-          "issues": [
-            {
-              "code": "PRODUCT_REQUIRED",
-              "field": null,
-              "productId": null,
-              "questionId": null,
-              "message": "必须关联实际成品及完整题单"
-            },
-            {
-              "code": "MATERIAL_REQUIRED",
-              "field": null,
-              "productId": null,
-              "questionId": null,
-              "message": "发布图片、标题及正文须备齐"
-            }
-          ],
+          "issues": [],
           "failureCode": null,
           "failureMessage": null,
-          "finishedAt": "2026-10-30T00:00:00.000Z"
+          "finishedAt": "2026-10-30T00:00:00.000Z",
+          "notices": [
+            {
+              "code": "QUESTION_LIST_NOT_LINKED",
+              "field": "products.questions",
+              "productId": "900014",
+              "questionId": null,
+              "message": "已按成品 PDF 核实 12 个题位，尚未关联完整题库题单"
+            }
+          ]
         }
       },
       "failureExample": {
@@ -15618,15 +15620,18 @@
         "data.operation": "已持久化操作回执；未创建操作时为空。",
         "data.contentVersion": "本次发布资料内容版本字符串。",
         "data.status": "按类型返回：发布 PREPARING/ON_SALE/DELETED；自检 RUNNING/PASSED/BLOCKED/ERROR；操作 PENDING/SUCCEEDED/FAILED/UNCERTAIN。",
-        "data.questionCount": "去重后的关联题目数量。",
+        "data.questionCount": "已关联到本次发布的去重题库题目数。仅按成品 PDF 核实的题位计入成品 expectedQuestionCount。",
         "data.checkId": "持久化自检 ID 字符串。",
         "data.publicationId": "所属发布资料 ID 字符串。",
         "data.dependencyHash": "当前题目与关联依赖的冻结摘要，发售前复核。",
-        "data.policyVersion": "实际使用的质量政策；PRD012-QUALITY-1 允许确实不存在答案，但不放宽其他质量门槛。",
+        "data.policyVersion": "本次自检实际政策标识。历史报告保留原标识和结果。",
         "data.checkedCount": "已完成检查的题目数量。",
         "data.blockingCount": "阻断数量；必须为 0 才可能 PASSED。",
-        "data.noticeCount": "不阻断的提醒数量。",
-        "data.items": "逐题完整检查，包含真实出处、考点与大纲证据。",
+        "data.noticeCount": "非阻断提醒计数，按含提醒的去重题目数与成品提醒条数之和计算。",
+        "data.notices": "按成品列出的非阻断提醒，空时可省略。QUESTION_LIST_NOT_LINKED 含 productId，说明已按成品 PDF 核实的实际题位数及题库关联待补。",
+        "data.items": "逐个已关联题目记录检查、已登记出处、考点及大纲；缺项以对应提醒或阻断结果说明。",
+        "data.items[].checks[].status": "PASS 通过，NOTICE 提醒，BLOCKED 阻断。普通题缺可展示来源用 SOURCE；缺考点或教材章节用 KNOWLEDGE_POINT、CHAPTER。",
+        "data.items[].publicationOnly": "为 true 时表示本次发售核对通过，题目仍为草稿；仅缺考点或教材章节的草稿可用。",
         "data.failureCode": "自检依赖异常的稳定错误码。",
         "data.failureMessage": "自检异常说明；ERROR 不能当作通过。",
         "data.finishedAt": "操作完成时间，UTC ISO-8601，未完成时为空。",
@@ -15682,7 +15687,7 @@
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
         "data.items[].sourceEvidence[].lineageEvidenceId": "DERIVED 题有效冻结血缘绑定 ID；不以正文哈希或当前父题来源冒充历史证据。",
-        "data.items[].sourceEvidence[].kind": "DIRECT 真实出处或 FROZEN_LINEAGE 有效冻结血缘证据。",
+        "data.items[].sourceEvidence[].kind": "DIRECT 为已登记出处关联；FROZEN_LINEAGE 为有效冻结母题证据。真题身份由独立核实结果判定。",
         "data.items[].sourceEvidence[].sourceId": "证据冻结的来源资料 ID 字符串。",
         "data.items[].sourceEvidence[].relationId": "真实出处 occurrence ID 字符串。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
@@ -15692,7 +15697,7 @@
       "group": "review",
       "action": "REVIEW",
       "summary": "协调逐题批准并发售",
-      "responsibility": "持有发售权限，复用有效 READY；DRAFT 另需 question:approve 并使用受控 PRD012 政策独立批准。全部题目及版本一致才整体已发售；局部成功不撤销共享题，资料仍准备中。",
+      "responsibility": "发售前核对当前 PASSED 自检、资料与文件版本及真实说明。有效 READY 题目复用；含 DRAFT 时另需 question:approve。满足题库资格的草稿独立批准；仅缺考点或教材章节的草稿记 PUBLICATION_ONLY 并保留原状态和版本。仅按 PDF 核实且无题库关联的成品不产生逐题结果。发售与链接生成分别读取各自回执。",
       "prdRefs": [
         "PRD-012"
       ],
@@ -15705,7 +15710,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -15752,7 +15757,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -15925,7 +15930,12 @@
         "data.sale.errorMessage": "对外错误说明。",
         "data.sale.nextAction": "NONE、RESUME_ORIGINAL、RECONCILE_ORIGINAL、POLL_ORIGINAL、EDIT_AND_RECHECK 或 RETRY_GENERATE。",
         "data.sale.retryable": "是否可按恢复策略处理；不可随意新键重试。",
-        "data.sale.result": "已知业务结果；逐题批准结果独立记录。",
+        "data.sale.result": "已知的发售业务结果。逐题结果区分复用、独立批准和仅随成品发售。",
+        "data.sale.result.questionResults": "本次实际关联题目的发售核对结果。没有题库关联的成品不产生题目记录。",
+        "data.sale.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次独立批准草稿；PUBLICATION_ONLY 仅随本成品发售，题目保持原草稿版本。",
+        "data.sale.result.questionResults[].approvalOperationId": "真实题目批准操作 ID。PUBLICATION_ONLY 无批准操作 ID。",
+        "data.sale.result.questionResults[].policyVersion": "题目实际批准政策。有效 READY 保留原政策；PUBLICATION_ONLY 无题目批准政策。",
+        "data.sale.result.questionResults[].afterRowVersion": "本次核对后的题目版本。REUSED 和 PUBLICATION_ONLY 保持原版本。",
         "data.sale.resumeCommand": "仅原 SALE 操作者且仍有发售权限可读取 PENDING/UNCERTAIN 原始命令；跨设备恢复时原样回放。",
         "data.sale.createdAt": "操作创建时间，UTC ISO-8601。",
         "data.sale.sale": "发售协调回执；只有 SUCCEEDED 才表示整体已发售。",
@@ -16060,7 +16070,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -16107,7 +16117,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -16248,10 +16258,11 @@
         "data.operation.kind": "返回的物料类型。",
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
-        "data.result.questionResults[].policyVersion": "每题实际批准政策，旧有效 READY 保留原政策。",
-        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次批准 DRAFT。",
+        "data.result.questionResults[].policyVersion": "题目实际批准政策。有效 READY 保留原政策；PUBLICATION_ONLY 无题目批准政策。",
+        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次独立批准草稿；PUBLICATION_ONLY 仅随本成品发售，题目保持原草稿版本。",
+        "data.result.questionResults[].approvalOperationId": "真实题目批准操作 ID。PUBLICATION_ONLY 无批准操作 ID。",
         "data.result.questionResults[].beforeRowVersion": "自检及批准前版本字符串。",
-        "data.result.questionResults[].afterRowVersion": "批准完成后版本；READY 复用不增加版本。",
+        "data.result.questionResults[].afterRowVersion": "本次核对后的题目版本。REUSED 和 PUBLICATION_ONLY 保持原版本。",
         "data.resumeCommand.expectedRowVersion": "原请求版本，恢复时不可改写为当前版本。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
       }
@@ -16273,7 +16284,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -16320,7 +16331,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -16464,10 +16475,11 @@
         "data.operation.kind": "返回的物料类型。",
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
-        "data.result.questionResults[].policyVersion": "每题实际批准政策，旧有效 READY 保留原政策。",
-        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次批准 DRAFT。",
+        "data.result.questionResults[].policyVersion": "题目实际批准政策。有效 READY 保留原政策；PUBLICATION_ONLY 无题目批准政策。",
+        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次独立批准草稿；PUBLICATION_ONLY 仅随本成品发售，题目保持原草稿版本。",
+        "data.result.questionResults[].approvalOperationId": "真实题目批准操作 ID。PUBLICATION_ONLY 无批准操作 ID。",
         "data.result.questionResults[].beforeRowVersion": "自检及批准前版本字符串。",
-        "data.result.questionResults[].afterRowVersion": "批准完成后版本；READY 复用不增加版本。",
+        "data.result.questionResults[].afterRowVersion": "本次核对后的题目版本。REUSED 和 PUBLICATION_ONLY 保持原版本。",
         "data.resumeCommand.expectedRowVersion": "原请求版本，恢复时不可改写为当前版本。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
       }
@@ -16489,7 +16501,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -16536,7 +16548,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -16680,10 +16692,11 @@
         "data.operation.kind": "返回的物料类型。",
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
-        "data.result.questionResults[].policyVersion": "每题实际批准政策，旧有效 READY 保留原政策。",
-        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次批准 DRAFT。",
+        "data.result.questionResults[].policyVersion": "题目实际批准政策。有效 READY 保留原政策；PUBLICATION_ONLY 无题目批准政策。",
+        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次独立批准草稿；PUBLICATION_ONLY 仅随本成品发售，题目保持原草稿版本。",
+        "data.result.questionResults[].approvalOperationId": "真实题目批准操作 ID。PUBLICATION_ONLY 无批准操作 ID。",
         "data.result.questionResults[].beforeRowVersion": "自检及批准前版本字符串。",
-        "data.result.questionResults[].afterRowVersion": "批准完成后版本；READY 复用不增加版本。",
+        "data.result.questionResults[].afterRowVersion": "本次核对后的题目版本。REUSED 和 PUBLICATION_ONLY 保持原版本。",
         "data.resumeCommand.expectedRowVersion": "原请求版本，恢复时不可改写为当前版本。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
       }
@@ -16705,7 +16718,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。",
         "idempotency": "登记类键按账号作用域保存；状态/发售按本资料操作键及完整请求核对，改参冲突。SALE继续批准另验证原操作者身份。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -16752,7 +16765,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -16896,10 +16909,11 @@
         "data.operation.kind": "返回的物料类型。",
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
-        "data.result.questionResults[].policyVersion": "每题实际批准政策，旧有效 READY 保留原政策。",
-        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次批准 DRAFT。",
+        "data.result.questionResults[].policyVersion": "题目实际批准政策。有效 READY 保留原政策；PUBLICATION_ONLY 无题目批准政策。",
+        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次独立批准草稿；PUBLICATION_ONLY 仅随本成品发售，题目保持原草稿版本。",
+        "data.result.questionResults[].approvalOperationId": "真实题目批准操作 ID。PUBLICATION_ONLY 无批准操作 ID。",
         "data.result.questionResults[].beforeRowVersion": "自检及批准前版本字符串。",
-        "data.result.questionResults[].afterRowVersion": "批准完成后版本；READY 复用不增加版本。",
+        "data.result.questionResults[].afterRowVersion": "本次核对后的题目版本。REUSED 和 PUBLICATION_ONLY 保持原版本。",
         "data.resumeCommand.expectedRowVersion": "原请求版本，恢复时不可改写为当前版本。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
       }
@@ -16921,7 +16935,7 @@
         "limits": "输入长度、资产状态和关联闭包由服务端校验；保存可缺项，发售不得有阻断。 下载包原图/文字及ZIP均最多100MiB；生成不要求域名或模板，签名不写入持久回执。",
         "idempotency": "必须重放原GENERATE_LINK操作键generate:<saleOperationId>及其冻结版本，不能自造新键；获授权的重试者不重复批准题目。 必须由原生成者继续，绑定真实操作者ID与名称，避免同键跨上传身份新建第二资产；其他管理员可撤回后重新发售。",
         "concurrency": "写入校验 rowVersion；自检及发售另核对 contentVersion、题目批准前/后版本与依赖摘要。公开读取逐请求验证当前版本。",
-        "partialSuccess": "SALE 全部题目有效才成功；独立批准不能用数据库事务回滚文件账册，局部批准后资料仍准备中。链接生成单独回执，不冒充发售或生成成功。",
+        "partialSuccess": "SALE 须核对全部实际关联题目及成品。部分题目批准已写入独立账册而资料发售尚待完成时，保留原发售键继续。链接生成另有回执。",
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
@@ -16968,7 +16982,7 @@
         {
           "httpStatus": 200,
           "code": 422,
-          "condition": "题单、题型、真实来源、考点/大纲、答案录入或文件映射存在阻断",
+          "condition": "题单核实、内容与题型、派生题冻结证据、答案、文件或网盘映射存在阻断",
           "message": "CHECK_BLOCKED",
           "retryable": false,
           "recovery": "按逐项问题修正，重新自检；不可跳过自检直接发售。"
@@ -17112,10 +17126,11 @@
         "data.operation.kind": "返回的物料类型。",
         "data.operation.total": "所选图片数量。",
         "data.operation.text": "按 scope 返回完整可复制文案；展示压缩不截断复制结果。",
-        "data.result.questionResults[].policyVersion": "每题实际批准政策，旧有效 READY 保留原政策。",
-        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次批准 DRAFT。",
+        "data.result.questionResults[].policyVersion": "题目实际批准政策。有效 READY 保留原政策；PUBLICATION_ONLY 无题目批准政策。",
+        "data.result.questionResults[].mode": "REUSED 复用有效 READY；APPROVED 本次独立批准草稿；PUBLICATION_ONLY 仅随本成品发售，题目保持原草稿版本。",
+        "data.result.questionResults[].approvalOperationId": "真实题目批准操作 ID。PUBLICATION_ONLY 无批准操作 ID。",
         "data.result.questionResults[].beforeRowVersion": "自检及批准前版本字符串。",
-        "data.result.questionResults[].afterRowVersion": "批准完成后版本；READY 复用不增加版本。",
+        "data.result.questionResults[].afterRowVersion": "本次核对后的题目版本。REUSED 和 PUBLICATION_ONLY 保持原版本。",
         "data.resumeCommand.expectedRowVersion": "原请求版本，恢复时不可改写为当前版本。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
       }

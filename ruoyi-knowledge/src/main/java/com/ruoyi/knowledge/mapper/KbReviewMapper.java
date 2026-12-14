@@ -14,7 +14,6 @@ public interface KbReviewMapper {
     ReviewModels.Impact impact(Long questionId);
     int changeState(@Param("id") Long id, @Param("version") Long version,
             @Param("status") String status, @Param("actor") String actor);
-    int validOrigin(@Param("id") Long id, @Param("kind") String kind);
     int invalidBindings(Long id);
     int invalidAssets(Long id);
     List<Long> impacted(@Param("kind") String kind, @Param("id") Long id, @Param("limit") int limit);

@@ -33,7 +33,8 @@ public class PublicationReviewValidator implements PublicationReviewContextValid
         Snapshot snapshot = service.support.decode(op.snapshotJson, Snapshot.class);
         QuestionCheck item = snapshot.check().items.stream().filter(q -> q.questionId.equals(questionId)).findFirst()
                 .orElseThrow(() -> fail(409, "INVALID_REFERENCE", "题目不在发售快照中"));
-        if (!"PASSED".equals(snapshot.check().status) || !Boolean.TRUE.equals(command.contentReviewed())
+        if (!"PASSED".equals(snapshot.check().status) || Boolean.TRUE.equals(item.publicationOnly)
+                || !Boolean.TRUE.equals(command.contentReviewed())
                 || snapshot.originalCommand() == null || !Objects.equals(snapshot.originalCommand().reason, command.reason())
                 || !Objects.equals(item.observedRowVersion, command.expectedRowVersion())
                 || !Objects.equals(item.contentHash, command.expectedContentHash())

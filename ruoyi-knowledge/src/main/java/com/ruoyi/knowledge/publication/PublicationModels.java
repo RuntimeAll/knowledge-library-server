@@ -145,6 +145,8 @@ public final class PublicationModels {
         public int noticeCount;
         public List<QuestionCheck> items = new ArrayList<>();
         public List<Issue> issues = new ArrayList<>();
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        public List<Issue> notices = new ArrayList<>();
         public String failureCode;
         public String failureMessage;
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", timezone = "UTC") public Date finishedAt;
@@ -156,6 +158,8 @@ public final class PublicationModels {
         public String basisHash;
         public String answerAvailability;
         public boolean answerPresent;
+        @JsonInclude(JsonInclude.Include.NON_NULL) public Boolean publicationOnly;
+        @JsonInclude(JsonInclude.Include.NON_NULL) public String lineageEvidenceId;
         public List<CheckItem> checks = new ArrayList<>();
         public List<Issue> issues = new ArrayList<>();
         public List<SourceEvidence> sourceEvidence = new ArrayList<>();

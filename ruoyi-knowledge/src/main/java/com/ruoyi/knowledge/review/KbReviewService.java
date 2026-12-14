@@ -59,7 +59,7 @@ public class KbReviewService {
         return readiness(id, ReviewPolicies.STANDARD);
     }
 
-    ReviewModels.Readiness publicationReadiness(Long id) {
+    public ReviewModels.Readiness publicationReadiness(Long id) {
         return readiness(id, ReviewPolicies.PUBLICATION);
     }
 
@@ -343,12 +343,15 @@ public class KbReviewService {
     private List<ReviewModels.Check> checks(KbQuestion question, String policy) {
         List<ReviewModels.Check> checks = new ArrayList<>();
         checks.add(new ReviewModels.Check("CONTENT", "题干须有完整可见内容", QuestionContentRules.hasContent(question.getStemHtml())));
-        checks.add(new ReviewModels.Check("CLASSIFICATION", "须填写学科、内容类型、题型和考点", notBlank(question.getSubject())
-                && notBlank(question.getContentKind()) && notBlank(question.getQuestionType()) && !question.getKpIds().isEmpty()));
-        checks.add(new ReviewModels.Check("CHAPTER", "每个考点须挂同学科已确认教材的具体章节", !question.getKpIds().isEmpty() && mapper.invalidBindings(question.getId()) == 0));
-        boolean origin = "DERIVED".equals(question.getCreationKind()) ? proofs.derivedEvidence(question)
-                : mapper.validOrigin(question.getId(), question.getCreationKind()) > 0;
-        checks.add(new ReviewModels.Check("ORIGIN", "须有当前真实出处或已验证的冻结母题证据", origin));
+        checks.add(new ReviewModels.Check("CLASSIFICATION", "须填写学科、内容类型和题型", notBlank(question.getSubject())
+                && notBlank(question.getContentKind()) && notBlank(question.getQuestionType())));
+        boolean hasKnowledgePoints = !question.getKpIds().isEmpty();
+        checks.add(new ReviewModels.Check("KNOWLEDGE_POINT", "须填写考点", hasKnowledgePoints));
+        checks.add(new ReviewModels.Check("CHAPTER", "每个考点须挂同学科已确认教材的具体章节",
+                hasKnowledgePoints && mapper.invalidBindings(question.getId()) == 0));
+        if ("DERIVED".equals(question.getCreationKind())) {
+            checks.add(new ReviewModels.Check("ORIGIN", "派生题须有已验证的冻结母题证据", proofs.derivedEvidence(question)));
+        }
         checks.add(new ReviewModels.Check("ANSWER", ReviewPolicies.PUBLICATION.equals(policy)
                 ? "允许未提供答案；已有答案须有效完整" : "练习须有完整答案", ReviewPolicies.answerValid(question, policy)));
         checks.add(new ReviewModels.Check("ASSETS", "必要资产须完整且READY", mapper.invalidAssets(question.getId()) == 0));

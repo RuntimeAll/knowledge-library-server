@@ -30,6 +30,43 @@ class PublicationReadGateTest {
         assertEquals("PASSED", result.status); assertEquals(0, result.checkedCount);
         verifyNoInteractions(f.reviews, f.bridge);
     }
+    @Test void scopeLimitedReceiptRechecksExactDraftAndFrozenBindingWithoutPublicApproval() throws Exception {
+        Fixture f = new Fixture(1);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        Snapshot snapshot = json.readValue(f.sale.snapshotJson, Snapshot.class);
+        QuestionCheck draft = snapshot.check().items.get(0);
+        draft.publicationOnly = true;
+        draft.lineageEvidenceId = "source-free-binding";
+        draft.observedRowVersion = 4L;
+        f.sale.snapshotJson = json.writeValueAsString(snapshot);
+        OperationResult committed = json.readValue(f.sale.resultJson, OperationResult.class);
+        committed.questionResults = List.of(PublicationReadGate.publicationOnlyResult(draft));
+        f.sale.resultJson = json.writeValueAsString(committed);
+        when(f.reviews.publicationReadiness(1L)).thenReturn(PublicationSaleRecoveryTest.metadataDraft(draft.contentHash, "4"));
+        when(f.bridge.lineageEvidence(1L)).thenReturn(new ReviewModels.PublicationLineageEvidence(
+                "source-free-binding", List.of(), List.of()));
+        assertEquals("PASSED", f.gate.evaluate(f.row, f.sale).status);
+        verify(f.reviews, never()).unavailableIds(anyList());
+        verify(f.reviews, never()).freezeApprovals(anyList());
+
+        when(f.bridge.lineageEvidence(1L)).thenReturn(new ReviewModels.PublicationLineageEvidence(
+                "other-binding", List.of(), List.of()));
+        assertTrue(f.gate.evaluate(f.row, f.sale).issues.stream().anyMatch(i -> "FROZEN_LINEAGE_CHANGED".equals(i.code())));
+
+        when(f.reviews.publicationReadiness(1L)).thenReturn(PublicationSaleRecoveryTest.metadataDraft(draft.contentHash, "5"));
+        assertTrue(f.gate.evaluate(f.row, f.sale).issues.stream().anyMatch(i -> "PUBLICATION_REVIEW_CHANGED".equals(i.code())));
+    }
+
+    @Test void existingSaleCannotSilentlyChangeToLimitedScopeDuringLinkGeneration() {
+        CheckResult frozen = new CheckResult(); frozen.status = "PASSED"; frozen.dependencyHash = "same";
+        QuestionCheck approved = new QuestionCheck(); approved.questionId = 1L; frozen.items.add(approved);
+        CheckResult current = new CheckResult(); current.status = "PASSED"; current.dependencyHash = "same";
+        QuestionCheck draft = new QuestionCheck(); draft.questionId = 1L; draft.observedRowVersion = 1L;
+        draft.publicationOnly = true; current.items.add(draft);
+        assertFalse(PublicationReadGate.sameSaleDependencies(current, frozen));
+        assertTrue(PublicationReadGate.sameSaleDependencies(frozen, frozen));
+    }
+
     @Test void allQuestionsAreVerifiedInBoundedBatchesWithoutPerQuestionReadinessSql() {
         Fixture f = new Fixture(501);
         CheckResult result = f.gate.evaluate(f.row, f.sale);

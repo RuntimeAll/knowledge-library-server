@@ -4,11 +4,17 @@ import com.ruoyi.knowledge.mapper.PublicationMapper;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import com.ruoyi.knowledge.mapper.KbAgentSubmissionMapper;
+import com.ruoyi.knowledge.mapper.KbQuestionMapper;
 import com.ruoyi.knowledge.publication.PublicationModels.*;
 import com.ruoyi.knowledge.publication.PublicationRows.*;
+import com.ruoyi.knowledge.review.KbPublicationReviewBridge;
 import com.ruoyi.knowledge.review.KbReviewGate;
+import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.domain.KbAsset;
 import com.ruoyi.knowledge.storage.mapper.KbAssetMapper;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -89,6 +95,43 @@ class PublicationPublicGateTest {
         assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.page(f.row.shareCode)).getCode());
         assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.get(f.row.shareCode)).getCode());
     }
+    @Test void anonymousReleaseOffersReviewedPdfAndNoQuestionRelations() {
+        Fixture f = new Fixture();
+        f.properties.setProductDownloadsEnabled(true);
+        Snapshot original = f.support.decode(f.op.snapshotJson, Snapshot.class);
+        Input input = original.publication();
+        input.postTitle = "定稿标题";
+        ProductInput product = new ProductInput(); product.productId = 2526L; product.questionListStatus = "UNKNOWN";
+        product.expectedQuestionCount = 105; product.evidenceAssetId = 70421L; product.questions = List.of();
+        input.products = List.of(product);
+        ImageInput image = new ImageInput(); image.assetId = 7L; input.images = List.of(image);
+        ShareInput share = new ShareInput(); FileInput file = new FileInput(); file.productId = product.productId;
+        file.mappingStatus = "VERIFIED"; file.remoteFileSize = 100L; share.files = List.of(file); input.baiduShares = List.of(share);
+        ProductFact fact = new ProductFact(); fact.id = product.productId; fact.assetId = product.evidenceAssetId;
+        fact.title = "练习册"; fact.mimeType = "application/pdf";
+        KbAsset pdf = new KbAsset(); pdf.setAssetId(fact.assetId); pdf.setContentType(fact.mimeType);
+        var reviews = mock(KbReviewService.class); var bridge = mock(KbPublicationReviewBridge.class);
+        var questionMapper = mock(KbQuestionMapper.class);
+        var checks = new PublicationCheckService(f.service, bridge, questionMapper, reviews);
+        when(f.graph.read(f.row)).thenReturn(input);
+        when(f.graph.validate(input)).thenReturn(Map.of(product.productId, 100L));
+        CheckResult frozen = checks.evaluate(f.row, false);
+        assertEquals("PASSED", frozen.status);
+        assertEquals(105, product.expectedQuestionCount);
+        assertTrue(frozen.items.isEmpty());
+        f.op.snapshotJson = f.support.encode(new Snapshot(input, frozen, null, null, new ReleaseFacts(List.of(fact), null)));
+        f.op.resultJson = f.support.encode(new OperationResult());
+        when(f.assets.requireReady(fact.assetId)).thenReturn(pdf);
+        when(f.mapper.relationPage(any())).thenReturn(List.of());
+
+        var gate = new PublicationReadGate(f.service, checks, reviews, bridge);
+        var anonymous = new PublicationPublicService(f.service, gate, f.assets, mock(KbAssetMapper.class));
+        var query = new RelationQuery(); query.objectType = "QUESTION";
+        assertTrue(anonymous.relations(f.row.shareCode, query).rows().isEmpty());
+        assertSame(pdf, anonymous.asset(f.row.shareCode, fact.assetId, f.row.contentVersion));
+        verifyNoInteractions(reviews, bridge, questionMapper);
+    }
+
     @Test void unrelatedAssetWithExplicitRelationScopeIsRejectedBeforeAudit() {
         Fixture f = new Fixture();
         assertEquals(404, assertThrows(PublicationException.class,

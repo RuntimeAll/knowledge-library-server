@@ -25,7 +25,8 @@ class KbReviewCandidateCompletionTest {
         try {
             long id = importCandidate(fixture);
             assertNotNull(fixture.proofs.matching(full(fixture,id)));
-            assertFalse(fixture.service.readiness(id).canApprove(), "unverified source still prevents normal approval");
+            assertEquals("UNVERIFIED", fixture.mapper.candidateOccurrences(id, Long.toString(id)).get(0).getMatchStatus());
+            assertTrue(fixture.service.readiness(id).canApprove(), "ordinary approval does not confer source verification");
             verify(fixture,id,7,0);
             assertEquals(0L,fixture.questions.selectById(id).getRowVersion());
             assertNotNull(fixture.proofs.matching(full(fixture,id)), "same candidate's first exact verification preserves count-only proof");
