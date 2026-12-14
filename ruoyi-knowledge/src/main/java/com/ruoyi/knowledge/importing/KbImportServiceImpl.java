@@ -56,9 +56,10 @@ public class KbImportServiceImpl implements IKbImportService {
     }
 
     public KbImportBatch get(Long batchId) {
+        String actor = SecurityUtils.getUsername();
         KbImportBatch batch = mapper.selectBatch(batchId);
-        if (batch == null || !SecurityUtils.getUsername().equals(batch.getCreateBy())) {
-            throw new ServiceException("导入批次不存在或无权读取");
+        if (batch == null || !actor.equals(batch.getCreateBy())) {
+            throw new ServiceException("导入批次不存在或无权读取", 404);
         }
         return withDetails(batch);
     }

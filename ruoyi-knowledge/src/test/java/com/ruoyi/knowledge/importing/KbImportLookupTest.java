@@ -10,6 +10,7 @@ import com.ruoyi.knowledge.storage.IKbAssetService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -78,6 +79,36 @@ class KbImportLookupTest {
         assertEquals(400, assertThrows(ServiceException.class, () -> service.getByKey(null)).getCode());
         assertEquals(400, assertThrows(ServiceException.class, () -> service.getByKey(" ")).getCode());
         assertEquals(400, assertThrows(ServiceException.class, () -> service.getByKey("x".repeat(129))).getCode());
+        verifyNoInteractions(mapper, assets, worker, leases);
+    }
+
+    @Test
+    void lookupByIdRequiresAnAuthenticatedOwnerBeforeReadingDetails() {
+        when(mapper.selectBatch(29L)).thenReturn(batch("agent", KEY));
+        try (MockedStatic<SecurityUtils> login = mockStatic(SecurityUtils.class)) {
+            login.when(SecurityUtils::getUsername).thenReturn("other-account");
+            ServiceException other = assertThrows(ServiceException.class, () -> service.get(29L));
+            ServiceException missing = assertThrows(ServiceException.class, () -> service.get(30L));
+            assertEquals(404, other.getCode());
+            assertEquals(other.getCode(), missing.getCode());
+            assertEquals(other.getMessage(), missing.getMessage());
+            assertEquals(404, assertThrows(ServiceException.class, () -> service.resume(29L, null)).getCode());
+
+            login.when(SecurityUtils::getUsername).thenReturn("agent");
+            assertEquals(29L, service.get(29L).getBatchId());
+        }
+        verify(mapper, org.mockito.Mockito.times(3)).selectBatch(29L);
+        verify(mapper).selectBatch(30L);
+        verify(mapper).selectItems(29L);
+        verify(mapper).selectResources(29L);
+        verifyNoMoreInteractions(mapper);
+        verifyNoInteractions(assets, worker, leases);
+    }
+
+    @Test
+    void lookupByIdRejectsMissingSessionBeforeSearchingForTheBatch() {
+        SecurityContextHolder.clearContext();
+        assertEquals(401, assertThrows(ServiceException.class, () -> service.get(29L)).getCode());
         verifyNoInteractions(mapper, assets, worker, leases);
     }
 

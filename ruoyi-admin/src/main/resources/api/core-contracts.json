@@ -2499,11 +2499,11 @@
         },
         {
           "httpStatus": 200,
-          "code": 500,
-          "condition": "批次不存在或非本人，沿用导入服务的统一业务错误",
+          "code": 404,
+          "condition": "批次不存在或不属于当前账号",
           "message": "导入批次不存在或无权读取",
           "retryable": false,
-          "recovery": "读取本人原提交的批次 ID。"
+          "recovery": "核对原账号与真实 batchId。"
         }
       ],
       "requestExample": {
@@ -3007,7 +3007,8 @@
       "summary": "读取本人导入批次结果",
       "responsibility": "返回当前账号有权读取的批次和逐项回执、输入接收状态及资源信息；外层成功不代表每条内容成功。",
       "prdRefs": [
-        "PRD-009"
+        "PRD-009",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/QUESTION-INTAKE.md",
@@ -3041,11 +3042,11 @@
         },
         {
           "httpStatus": 200,
-          "code": 500,
-          "condition": "批次不存在或属于其他账号",
+          "code": 404,
+          "condition": "批次不存在或不属于当前账号",
           "message": "导入批次不存在或无权读取",
           "retryable": false,
-          "recovery": "核对原账号与batchId；当前此情形返回业务500。"
+          "recovery": "核对原账号与真实 batchId。"
         }
       ],
       "successExample": {
@@ -3074,7 +3075,7 @@
         }
       },
       "failureExample": {
-        "code": 500,
+        "code": 404,
         "msg": "导入批次不存在或无权读取"
       },
       "requestExample": {
@@ -3127,7 +3128,8 @@
       "responsibility": "从持久输入继续原批次，只恢复既有输入和身份。SUCCESS/PARTIAL/FAILED终态直接返回；修订失败内容应另开批次而非修改原批次。",
       "prdRefs": [
         "PRD-009",
-        "PRD-010"
+        "PRD-010",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/AGENT-HTTP.md",
@@ -3162,11 +3164,11 @@
         },
         {
           "httpStatus": 200,
-          "code": 500,
-          "condition": "批次不存在或不是当前账号",
+          "code": 404,
+          "condition": "批次不存在或不属于当前账号",
           "message": "导入批次不存在或无权读取",
           "retryable": false,
-          "recovery": "使用原账号与真实batchId。"
+          "recovery": "核对原账号与真实 batchId。"
         },
         {
           "httpStatus": 200,
@@ -3235,7 +3237,7 @@
         }
       },
       "failureExample": {
-        "code": 500,
+        "code": 404,
         "msg": "导入批次不存在或无权读取"
       },
       "requestExample": {

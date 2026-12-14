@@ -12,6 +12,16 @@ import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.framework.web.service.TokenService;
 import com.ruoyi.knowledge.domain.KbQuestion;
+import com.ruoyi.knowledge.importing.IKbImportService;
+import com.ruoyi.knowledge.importing.KbImportServiceImpl;
+import com.ruoyi.knowledge.importing.QuestionIntakeService;
+import com.ruoyi.knowledge.importing.domain.KbImportBatch;
+import com.ruoyi.knowledge.importing.mapper.KbImportMapper;
+import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.ObjectStorage;
+import com.ruoyi.knowledge.storage.domain.KbAsset;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import com.ruoyi.knowledge.service.IKbQuestionService;
 import jakarta.servlet.Filter;
 import java.nio.file.Files;
@@ -819,11 +829,86 @@ class CoreApiExportTest {
                 .andExpect(jsonPath("$.data.id").value("version-exact"));
     }
 
+    @Test
+    void batchReceiptRoutesHideForeignAndMissingBatchesFromEveryAuthorizedRole() throws Exception {
+        var mapper = mock(KbImportMapper.class);
+        var evidence = mock(IKbAssetService.class);
+        var lookup = new KbImportServiceImpl(mapper, null, null, null, null, null, null);
+        var intake = new QuestionIntakeService(null, null, null, lookup, evidence, null, null, null, null, null);
+        var importBean = context.getBean(IKbImportService.class);
+        var intakeBean = context.getBean(QuestionIntakeService.class);
+        var storageBean = context.getBean(ObjectStorage.class);
+
+        var row = new KbImportBatch();
+        row.setBatchId(4L);
+        row.setCreateBy("receipt-owner");
+        row.setIdempotencyKey("isolated-a04");
+        when(mapper.selectBatch(4L)).thenReturn(row);
+        when(mapper.selectByKey("receipt-owner", "isolated-a04")).thenReturn(row);
+        byte[] saved = """
+                {"schemaVersion":"question-intake/v2","intake":[{"clientKey":"receipt-item"}]}
+                """.getBytes(StandardCharsets.UTF_8);
+        var asset = new KbAsset();
+        asset.setAssetId(5L);
+        asset.setPurpose(QuestionIntakeService.ASSET_PURPOSE);
+        asset.setFileSize((long) saved.length);
+        asset.setSha256(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(saved)));
+        when(evidence.findOwnUpload(anyString())).thenReturn(asset);
+        when(evidence.openContent(5L)).thenAnswer(call -> new ByteArrayInputStream(saved));
+        when(importBean.get(anyLong())).thenAnswer(call -> lookup.get(call.getArgument(0)));
+        when(importBean.getByKey(anyString())).thenAnswer(call -> lookup.getByKey(call.getArgument(0)));
+        when(intakeBean.get(anyLong())).thenAnswer(call -> intake.get(call.getArgument(0)));
+        when(storageBean.provider()).thenReturn("ALIYUN_OSS");
+
+        var routes = List.of("/knowledge/import/4", "/knowledge/import/intake/4",
+                "/knowledge/import/by-key?idempotencyKey=isolated-a04");
+        var queryPermission = Set.of("knowledge:import:query");
+        try {
+            for (String route : routes) {
+                mvc.perform(get(route)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(401))
+                        .andExpect(jsonPath("$.data").doesNotExist());
+            }
+            authenticate(7L, "receipt-stranger", Set.of());
+            assertReceiptDenied(routes, 403);
+            authenticate(7L, "receipt-stranger", queryPermission);
+            assertReceiptDenied(routes, 404);
+            authenticate(1L, "receipt-admin", Set.of("*:*:*"));
+            assertReceiptDenied(routes, 404);
+            verifyNoInteractions(evidence);
+            verify(mapper, never()).selectItems(anyLong());
+            verify(mapper, never()).selectResources(anyLong());
+
+            authenticate(6L, "receipt-owner", queryPermission);
+            mvc.perform(get(routes.get(0)).header("Authorization", "Bearer isolated"))
+                    .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.batchId").value("4"));
+            mvc.perform(get(routes.get(1)).header("Authorization", "Bearer isolated"))
+                    .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.batch.batchId").value("4"))
+                    .andExpect(jsonPath("$.data.intake[0].clientKey").value("receipt-item"));
+            mvc.perform(get(routes.get(2)).header("Authorization", "Bearer isolated"))
+                    .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.batchId").value("4"));
+            assertReceiptDenied(List.of("/knowledge/import/5", "/knowledge/import/intake/5"), 404);
+        } finally {
+            reset(importBean, intakeBean, storageBean);
+        }
+    }
+
+    private void assertReceiptDenied(List<String> routes, int code) throws Exception {
+        for (String route : routes) {
+            mvc.perform(get(route).header("Authorization", "Bearer isolated"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(code))
+                    .andExpect(jsonPath("$.data").doesNotExist());
+        }
+    }
+
     private void authenticate(Set<String> permissions) {
+        authenticate(900001L, "isolated-api-test", permissions);
+    }
+
+    private void authenticate(long userId, String username, Set<String> permissions) {
         SysUser user = new SysUser();
-        user.setUserId(900001L);
-        user.setUserName("isolated-api-test");
-        LoginUser login = new LoginUser(900001L, 1L, user, permissions);
+        user.setUserId(userId);
+        user.setUserName(username);
+        LoginUser login = new LoginUser(userId, 1L, user, permissions);
         when(tokens.getLoginUser(any())).thenAnswer(invocation -> {
             jakarta.servlet.http.HttpServletRequest request = invocation.getArgument(0);
             return request != null && "Bearer isolated".equals(request.getHeader("Authorization")) ? login : null;
