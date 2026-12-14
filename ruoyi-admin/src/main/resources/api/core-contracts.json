@@ -21909,6 +21909,7 @@
       ],
       "permissionRule": "@ss.hasPermi('knowledge:experience:query') and @ss.hasPermi('knowledge:product:query') and @ss.hasPermi('knowledge:asset:download')",
       "invocationRules": {
+        "pagination": "单次最多返回一份符合模板目录、版本与成品编号的样张，无分页参数。",
         "limits": "最多返回一个冻结文件。指定模板版本时必须属于对应目录，省略时选取该目录有可读归档样例的最新版本。指定productId时须同时匹配目录及可选版本，否则返回空数据。",
         "idempotency": "只读。相同参数可重复查询，不写入成品或触发生成。",
         "concurrency": "每次读取当前可取用的资产，前端读取内容时再次校验文件 SHA-256。",
