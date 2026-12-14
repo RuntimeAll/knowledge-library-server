@@ -3,6 +3,7 @@ package com.ruoyi.knowledge.importing;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.alibaba.fastjson2.JSON;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInterceptor;
@@ -25,6 +26,9 @@ import com.ruoyi.knowledge.mapper.KbReviewMapper;
 import com.ruoyi.knowledge.review.KbQualityWrite;
 import com.ruoyi.knowledge.review.KbQualityWriteAspect;
 import com.ruoyi.knowledge.review.KbReviewGate;
+import com.ruoyi.knowledge.review.KbReviewLedger;
+import com.ruoyi.knowledge.review.KbQuestionFingerprint;
+import com.ruoyi.knowledge.review.ReviewModels.Fact;
 import com.ruoyi.knowledge.service.impl.KbOutlineServiceImpl;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.Signature;
@@ -39,6 +43,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -52,6 +57,7 @@ import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.EncodedResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -200,6 +206,7 @@ class QuestionSharedContentMysqlTest {
         assertPersonalRelationshipIsolation(draftId);
         assertKpDiagnosticsAndConcurrentCreate();
         assertChapterBindingApprovalIsolation();
+        assertLegacyApprovalStampCompatibility();
     }
 
     private void assertRelationshipRevisions(long id) {
@@ -463,6 +470,116 @@ class QuestionSharedContentMysqlTest {
         } catch (Throwable exception) {
             throw new AssertionError(exception);
         }
+    }
+
+    private void assertLegacyApprovalStampCompatibility() throws Exception {
+        // Each row is an already approved teaching question whose outline uses one legacy JSON representation.
+        String[] stamps = {null, "null", "[3,\"CONFIRMED\",\"MATH\",\"TEXTBOOK\"]", "[8,null,\"浙教版\",\"🙂\"]",
+                JSON.toJSONString("旧印记 甲 "), "42", "true", "[]", "{}",
+                "{\"outline\":\"历史字段\",\"description\":\"旧式对象\",\"nodes\":{\"11109\":[1,2]}}",
+                "{\"description\":\"历史节点\",\"nodes\":{\"11110\":[1,2]}}",
+                "{\"outline\":null,\"nodes\":null}",
+                "{\"outline\":[8,\"CONFIRMED\",\"MATH\",\"TEXTBOOK\"],\"nodes\":{\"11112\":[3,11012]}}",
+                "{\"$kbOutlineReviewStampVersion\":\"1\",\"outline\":[1],\"nodes\":{}}", "\"42\""};
+        List<Long> ids = new ArrayList<>();
+        for (int index = 0; index < stamps.length; index++) {
+            long outline = 11000L + index, node = 11100L + index, point = 11200L + index, question = 11300L + index;
+            jdbc.update("""
+                INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status,row_version,review_stamp)
+                VALUES (?,'legacy-stamp-form','TEXTBOOK','MATH','G7','CONFIRMED',7,CAST(? AS JSON))
+                """, outline, stamps[index]);
+            jdbc.update("INSERT INTO kb_outline_node(id,outline_id,title,row_version) VALUES(?,?,'Legacy chapter',5)",
+                    node, outline);
+            jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES(?,'Legacy stamp point','MATH')", point);
+            jdbc.update("INSERT INTO kb_kp_outline(kp_id,outline_id) VALUES(?,?)", point, outline);
+            jdbc.update("INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES(?,?)", node, point);
+            jdbc.update("""
+                INSERT INTO kb_question(id,row_version,status,subject,title,stem_html,stem_hash)
+                VALUES(?,1,'READY','MATH','Legacy approval','<p>Original</p>',REPEAT('a',64))
+                """, question);
+            jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES(?,?)", question, point);
+            ids.add(question);
+        }
+        // One approved question can use points spread over several old stamp shapes.
+        jdbc.update("""
+            INSERT INTO kb_question(id,row_version,status,subject,title,stem_html,stem_hash)
+            VALUES(11399,1,'READY','MATH','Legacy mixed approval','<p>Original mix</p>',REPEAT('b',64))
+            """);
+        jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES(11399,11200),(11399,11201),(11399,11202),(11399,11209),(11399,11212)");
+        ids.add(11399L);
+
+        var current = session.getMapper(KbReviewMapper.class);
+        var legacy = readHistoricalReviewMapper();
+        for (String collation : List.of("utf8mb4_0900_ai_ci", "utf8mb4_general_ci", "utf8mb4_bin")) {
+            tx.executeWithoutResult(status -> {
+                jdbc.execute("SET SESSION collation_connection=" + collation);
+                assertApprovalDigestsMatch(ids, legacy, current, collation);
+            });
+        }
+
+        // First binding-only edit wraps the legacy object rather than consuming its user-defined keys.
+        var outlines = session.getMapper(KbOutlineMapper.class);
+        long question = 11312L;
+        List<Fact> prior = current.facts(question);
+        tx.executeWithoutResult(status -> {
+            assertEquals(0, outlines.clearNodeReviewStamp(11012L, 11112L));
+            assertEquals(1, outlines.preserveNodeReviewStamp(11012L, 11112L, 5L));
+            jdbc.update("UPDATE kb_outline_node SET row_version=6 WHERE id=11112");
+        });
+        assertArrayEquals(JSON.toJSONBytes(prior), JSON.toJSONBytes(current.facts(question)));
+        assertEquals(List.of(question), current.usableIds(List.of(question),
+                JSON.toJSONString(List.of(Map.of("questionId", question, "rowVersion", 1, "facts", prior)))));
+    }
+
+    private KbReviewMapper readHistoricalReviewMapper() throws Exception {
+        String path = System.getenv("KB_LEGACY_REVIEW_MAPPER_XML");
+        if (path == null) {
+            return null;
+        }
+        var factory = new SqlSessionFactoryBean();
+        factory.setDataSource(jdbc.getDataSource());
+        factory.setMapperLocations(new FileSystemResource(path));
+        return new SqlSessionTemplate(factory.getObject()).getMapper(KbReviewMapper.class);
+    }
+
+    private void assertApprovalDigestsMatch(List<Long> ids, KbReviewMapper legacy, KbReviewMapper current, String collation) {
+        var projections = new ArrayList<Map<String, Object>>();
+        for (long id : ids) {
+            List<Fact> newFacts = current.facts(id);
+            List<Fact> oldFacts = legacy == null ? legacyFactsFromSql(newFacts) : legacy.facts(id);
+            assertArrayEquals(JSON.toJSONBytes(oldFacts), JSON.toJSONBytes(newFacts), collation + "/" + id);
+            String content = KbQuestionFingerprint.content(service.get(id));
+            String before = KbReviewLedger.hash(JSON.toJSONBytes(List.of(content, oldFacts)));
+            String after = KbReviewLedger.hash(JSON.toJSONBytes(List.of(content, newFacts)));
+            assertEquals(before, after, collation + "/" + id);
+            projections.add(Map.of("questionId", id, "rowVersion", 1, "contentHash", content, "facts", oldFacts));
+        }
+        String approvalJson = JSON.toJSONString(projections);
+        if (legacy != null) {
+            assertEquals(ids, legacy.usableIds(ids, approvalJson), collation);
+            assertEquals(ids, legacy.teacherUsableIds(ids, approvalJson, true), collation);
+        }
+        assertEquals(ids, current.usableIds(ids, approvalJson), collation);
+        assertEquals(ids, current.teacherUsableIds(ids, approvalJson, false), collation);
+        assertEquals(ids, current.teacherUsableIds(ids, approvalJson, true), collation);
+    }
+
+    private List<Fact> legacyFactsFromSql(List<Fact> current) {
+        return current.stream().map(fact -> {
+            if ("OUTLINE".equals(fact.kind())) {
+                return new Fact(fact.kind(), fact.identity(), jdbc.queryForObject("""
+                    SELECT CAST(COALESCE(review_stamp,JSON_ARRAY(row_version,status,subject,catalog_kind)) AS CHAR)
+                    FROM kb_outline WHERE id=?
+                    """, String.class, Long.valueOf(fact.identity())));
+            }
+            if ("NODE".equals(fact.kind())) {
+                long node = Long.parseLong(fact.identity().split(":")[1]);
+                return new Fact(fact.kind(), fact.identity(), jdbc.queryForObject("""
+                    SELECT CAST(JSON_ARRAY(row_version,outline_id) AS CHAR) FROM kb_outline_node WHERE id=?
+                    """, String.class, node));
+            }
+            return fact;
+        }).toList();
     }
 
     private void assertAutomaticChapters(long sharedManualId) throws Exception {
