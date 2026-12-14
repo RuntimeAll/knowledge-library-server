@@ -518,11 +518,14 @@ class CoreApiExportTest {
         KbQuestion question = new KbQuestion();
         question.setId(Long.MAX_VALUE);
         question.setRowVersion(Long.MAX_VALUE);
+        question.setChapterNames(List.of(new KbQuestion.ChapterName("3", "Chapter", "8")));
         when(questions.get(1L)).thenReturn(question);
         mvc.perform(get("/knowledge/question/1").header("Authorization", "Bearer isolated"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.id").value(Long.toString(Long.MAX_VALUE)))
-                .andExpect(jsonPath("$.data.rowVersion").value(Long.toString(Long.MAX_VALUE)));
+                .andExpect(jsonPath("$.data.rowVersion").value(Long.toString(Long.MAX_VALUE)))
+                .andExpect(jsonPath("$.data.relationshipReview.needsReview").value(true))
+                .andExpect(jsonPath("$.data.chapterNames[0].outlineId").value("8"));
         verify(questions).get(1L);
     }
 

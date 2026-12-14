@@ -2,6 +2,7 @@ package com.ruoyi.knowledge.review;
 
 import com.ruoyi.knowledge.mapper.KbReviewMapper;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -74,6 +75,59 @@ class KbReviewLineageTest {
         var graph = graph(3,false,true);
         assertTrue(graph.lineage.evidenceValid(graph.approvals.get("approve-1")));
         verifyNoInteractions(graph.mapper,graph.questions);
+    }
+
+    @Test
+    void signedLegacyBindingRemainsEligibleWithTheRelationshipReviewProjection() throws Exception {
+        byte[] stored;
+        try (var resource = getClass().getResourceAsStream("/review/legacy-frozen-import-binding.json")) {
+            stored = resource.readAllBytes();
+        }
+        String signature = "4a7874507df97a6f742da581a766b00efd51fea969cc7acc6390dcb846a87a6e";
+        assertEquals(signature, KbReviewLedger.hash(stored));
+        var binding = JSON.parseObject(stored, ReviewModels.ImportBinding.class);
+        assertTrue(binding.parentFreeze().question().relationshipReview().needsReview());
+        assertArrayEquals(stored, JSON.toJSONBytes(binding));
+
+        var graph = graph(2, false, false);
+        var parent = binding.parentFreeze();
+        var parentAfter = new ReviewModels.Snapshot("2", "1", "READY",
+                KbQuestionFingerprint.content(parent.question()), parent.facts());
+        var historicalParent = graph.approvals.get("approve-2");
+        graph.approvals.put("approve-2", new ReviewModels.Prepared("approve-2", historicalParent.requestHash(),
+                "APPROVE", historicalParent.actor(), historicalParent.reason(), ReviewPolicies.PUBLICATION,
+                historicalParent.before(), parentAfter, null, null, List.of(), List.of(), List.of()));
+        var historicalChild = graph.approvals.get("approve-1");
+        var approval = new ReviewModels.Prepared("approve-1", historicalChild.requestHash(), "APPROVE",
+                historicalChild.actor(), historicalChild.reason(), ReviewPolicies.PUBLICATION,
+                historicalChild.before(), historicalChild.after(), null, null, List.of(), List.of(),
+                List.of(new ReviewModels.Evidence("BINDING", binding.bindingId(), signature)));
+        graph.approvals.put("approve-1", approval);
+        graph.bindings.set(0, binding);
+
+        assertTrue(graph.lineage.evidenceValid(approval));
+        assertTrue(graph.lineage.projectionEvidenceValidator(List.copyOf(graph.approvals.values())).test(approval));
+
+        for (var frozen : List.of(binding.parentFreeze(), binding.parentFreezes().get(0))) {
+            frozen.question().setMissingKnowledgePointReason("Explanation for the HTTP review queue");
+            frozen.question().setHasRelationshipPrimary(true);
+        }
+        assertArrayEquals(stored, JSON.toJSONBytes(binding));
+        assertTrue(graph.lineage.evidenceValid(approval));
+
+        for (var frozen : List.of(binding.parentFreeze(), binding.parentFreezes().get(0))) {
+            frozen.question().setStemHtml("<p>Changed teaching content</p>");
+        }
+        assertFalse(signature.equals(KbReviewLedger.hash(JSON.toJSONBytes(binding))));
+        assertFalse(graph.lineage.evidenceValid(approval));
+        assertFalse(graph.lineage.projectionEvidenceValidator(List.copyOf(graph.approvals.values())).test(approval));
+        verifyNoInteractions(graph.mapper, graph.questions);
+    }
+
+    @Test
+    void frozenChapterNamesRetainTheirOriginalFields() {
+        var chapter = new KbQuestion.ChapterName("3", "Chapter", "8");
+        assertEquals("{\"id\":\"3\",\"name\":\"Chapter\"}", JSON.toJSONString(chapter));
     }
 
     @Test void legacyMultiParentBindingCannotInventTheMissingAuxiliaryApproval() {

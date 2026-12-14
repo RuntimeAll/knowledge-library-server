@@ -75,7 +75,7 @@ public class KbReviewService {
             List<ReviewModels.Check> checks = checks(question, evaluationPolicy);
             boolean eligible = approved != null && "READY".equals(question.getStatus())
                     && snapshot(question).equals(approved.after()) && proofs.evidenceValid(approved)
-                    && KbReviewMapper.currentUsableIds(mapper, List.of(id), approvalJson()).contains(id);
+                    && mapper.usableIds(List.of(id), approvalJson()).contains(id);
             return new ReviewModels.Readiness(id.toString(), question.getRowVersion().toString(),
                     question.getStatus(), eligible, "DRAFT".equals(question.getStatus())
                     && checks.stream().allMatch(ReviewModels.Check::passed), evaluationPolicy, checks,
@@ -289,7 +289,7 @@ public class KbReviewService {
             List<Long> unique = ids.stream().distinct().toList();
             String approvals = approvalJson();
             var usable = new java.util.HashSet<>(includeMisiai
-                    ? KbReviewMapper.currentTeacherUsableIds(mapper, unique, approvals, true) : KbReviewMapper.currentUsableIds(mapper, unique, approvals));
+                    ? mapper.teacherUsableIds(unique, approvals, true) : mapper.usableIds(unique, approvals));
             return unique.stream().filter(id -> !usable.contains(id)).toList();
         } finally { gate.leave(); }
     }
@@ -332,7 +332,7 @@ public class KbReviewService {
         ReviewModels.Prepared approval = approval(id);
         if (approval == null) { throw new ServiceException("母题缺少当前独立审批记录", 409); }
         return new ReviewModels.ParentFreeze(id.toString(), parent.getRowVersion().toString(),
-                proofs.basis(parent), approval.operationId(), parent, KbReviewMapper.currentFacts(mapper, id));
+                proofs.basis(parent), approval.operationId(), parent, mapper.facts(id));
     }
 
     public void validateNewUnit(KbQuestion question) { proofs.validateNewUnit(question); }
@@ -379,7 +379,7 @@ public class KbReviewService {
 
     private ReviewModels.Snapshot snapshot(KbQuestion question) {
         return new ReviewModels.Snapshot(question.getId().toString(), question.getRowVersion().toString(),
-                question.getStatus(), KbQuestionFingerprint.content(question), KbReviewMapper.currentFacts(mapper, question.getId()));
+                question.getStatus(), KbQuestionFingerprint.content(question), mapper.facts(question.getId()));
     }
 
     private ReviewModels.Prepared approval(Long id) {

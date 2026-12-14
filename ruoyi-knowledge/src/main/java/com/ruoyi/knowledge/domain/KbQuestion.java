@@ -1,8 +1,10 @@
 package com.ruoyi.knowledge.domain;
 
+import com.alibaba.fastjson2.annotation.JSONField;
 import com.ruoyi.common.core.domain.BaseEntity;
 import com.ruoyi.knowledge.dto.QuestionReadRecord;
 import com.ruoyi.knowledge.dto.QuestionRelationshipReview;
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -29,13 +31,15 @@ public class KbQuestion extends BaseEntity implements com.ruoyi.knowledge.review
     public void setHasRelationshipPrimary(boolean value) { hasRelationshipPrimary = value; }
     public void setMissingKnowledgePointReason(String value) { missingKnowledgePointReason = value; }
 
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-    public QuestionRelationshipReview getRelationshipReview() {
+    // Fastjson2 hashes frozen ParentFreeze records. This projection belongs only in HTTP responses.
+    @JSONField(serialize = false)
+    @JsonGetter("relationshipReview")
+    public QuestionRelationshipReview relationshipReview() {
         return QuestionRelationshipReview.from(kpIds == null || kpIds.isEmpty(),
                 hasRelationshipPrimary, contentRevisionId, missingKnowledgePointReason);
     }
 
-    public record ChapterName(String id, String name, String outlineId) {}
+    public record ChapterName(String id, String name, @JSONField(serialize = false) String outlineId) {}
 
     private List<ChapterName> chapterNames = List.of();
 
