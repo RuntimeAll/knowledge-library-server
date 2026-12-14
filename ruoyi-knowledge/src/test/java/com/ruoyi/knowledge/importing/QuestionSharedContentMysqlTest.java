@@ -9,6 +9,7 @@ import com.github.pagehelper.PageInterceptor;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.domain.KbQuestion;
+import com.ruoyi.knowledge.domain.KbOutlineNode;
 import com.ruoyi.knowledge.dto.KbQuestionQuery;
 import com.ruoyi.knowledge.html.KbHtmlCodec;
 import com.ruoyi.knowledge.importing.domain.KbImportBatch;
@@ -18,6 +19,15 @@ import com.ruoyi.knowledge.importing.mapper.QuestionV2Mapper;
 import com.ruoyi.knowledge.mapper.KbKpMapper;
 import com.ruoyi.knowledge.mapper.KbOccurrenceMapper;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
+import com.ruoyi.knowledge.mapper.KbOutlineMapper;
+import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
+import com.ruoyi.knowledge.mapper.KbReviewMapper;
+import com.ruoyi.knowledge.review.KbQualityWrite;
+import com.ruoyi.knowledge.review.KbQualityWriteAspect;
+import com.ruoyi.knowledge.review.KbReviewGate;
+import com.ruoyi.knowledge.service.impl.KbOutlineServiceImpl;
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.Signature;
 import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.service.IKbKpService;
 import com.ruoyi.knowledge.service.IKbSourceService;
@@ -61,6 +71,7 @@ class QuestionSharedContentMysqlTest {
     private JdbcTemplate jdbc;
     private Configuration mapperConfiguration;
     private TransactionTemplate tx;
+    private SqlSessionTemplate session;
     private KbQuestionMapper questions;
     private com.ruoyi.knowledge.mapper.PersonalQuestionMapper personal;
     private KbKpMapper points;
@@ -188,6 +199,7 @@ class QuestionSharedContentMysqlTest {
         }
         assertPersonalRelationshipIsolation(draftId);
         assertKpDiagnosticsAndConcurrentCreate();
+        assertChapterBindingApprovalIsolation();
     }
 
     private void assertRelationshipRevisions(long id) {
@@ -352,6 +364,104 @@ class QuestionSharedContentMysqlTest {
                     status -> kpService.create(duplicate))).getCode());
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    private void assertChapterBindingApprovalIsolation() throws Exception {
+        jdbc.update("""
+            INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status,row_version,review_stamp)
+            VALUES (7001,'chapter-review','TEXTBOOK','MATH','G7','CONFIRMED',4,JSON_ARRAY(2,'DRAFT','MATH','TEXTBOOK')),
+                   (7002,'separate-book','TEXTBOOK','MATH','G7','CONFIRMED',0,NULL)
+            """);
+        jdbc.update("""
+            INSERT INTO kb_outline_node(id,outline_id,title,row_version)
+            VALUES (7021,7001,'Measured chapter',5),(7022,7001,'Sibling chapter',3),(7023,7002,'Separate chapter',1)
+            """);
+        jdbc.update("""
+            INSERT INTO kb_kp(id,name,subject)
+            VALUES(7811,'Retained point','MATH'),(7812,'Other retained point','MATH'),(7813,'Cross-chapter point','MATH'),
+                  (7814,'Unused appended point','MATH'),(7815,'Separate book point','MATH')
+            """);
+        jdbc.update("INSERT INTO kb_kp_outline(kp_id,outline_id) VALUES(7811,7001),(7812,7001),(7813,7001),(7815,7002)");
+        jdbc.update("INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES(7021,7811),(7021,7812),(7022,7813),(7023,7815)");
+        jdbc.update("""
+            INSERT INTO kb_question(id,row_version,status,subject,title,stem_html,stem_hash)
+            VALUES(10461,1,'READY','MATH','G06-retained','<p>Old item</p>',REPEAT('a',64)),
+                  (10462,1,'READY','MATH','G06-added-own','<p>Other chapter</p>',REPEAT('b',64)),
+                  (10463,1,'READY','MATH','G06-control','<p>Separate book</p>',REPEAT('c',64)),
+                  (10464,1,'READY','MATH','G06-removal-neighbor','<p>Retained point</p>',REPEAT('d',64))
+            """);
+        jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES(10461,7811),(10462,7813),(10463,7815),(10464,7812)");
+        var books = session.getMapper(KbOutlineMapper.class);
+        var nodes = session.getMapper(KbOutlineNodeMapper.class);
+        var review = session.getMapper(KbReviewMapper.class);
+        var catalog = new KbOutlineServiceImpl(books, nodes, points, mock(KnowledgeDictionary.class));
+        var quality = new KbQualityWriteAspect(new KbReviewGate(), mock(KbReviewService.class), review, books, nodes,
+                tx.getTransactionManager());
+        var chapterAnnotation = KbOutlineServiceImpl.class.getMethod("updateNode", KbOutlineNode.class)
+                .getAnnotation(KbQualityWrite.class);
+        var ids = List.of(10461L, 10462L, 10463L, 10464L);
+        var original = review.facts(10461L);
+        var approval = QuestionV2Validator.JSON.writeValueAsString(ids.stream()
+                .map(id -> Map.of("questionId", id, "rowVersion", 1, "facts", review.facts(id))).toList());
+        assertEquals(ids, review.usableIds(ids, approval));
+
+        var appended = updateChapter(catalog, quality, chapterAnnotation, 5, "Measured chapter", List.of(7811L, 7812L, 7813L));
+        assertEquals(List.of("10462"), appended.getAffectedQuestionIds());
+        assertEquals(6L, appended.getRowVersion());
+        assertEquals(original, review.facts(10461L));
+        assertEquals(List.of(10461L, 10463L, 10464L), review.usableIds(ids, approval));
+        assertEquals(1L, questions.selectById(10461L).getRowVersion());
+        assertEquals("READY", questions.selectById(10461L).getStatus());
+        assertEquals("DRAFT", questions.selectById(10462L).getStatus());
+        assertEquals(List.of(7813L), nodes.selectKpIds(7022L));
+        assertEquals(409, assertThrows(ServiceException.class, () ->
+                updateChapter(catalog, quality, chapterAnnotation, 5, "Measured chapter", List.of(7811L, 7812L))).getCode());
+
+        var second = updateChapter(catalog, quality, chapterAnnotation, 6, "Measured chapter",
+                List.of(7811L, 7812L, 7813L, 7814L));
+        assertEquals(List.of(), second.getAffectedQuestionIds());
+        assertEquals(7L, second.getRowVersion());
+        assertEquals(List.of(7001L), points.selectOutlineIds(7814L));
+        assertEquals(original, review.facts(10461L));
+        assertEquals(List.of(10461L, 10463L, 10464L), review.teacherUsableIds(ids, approval, false));
+        assertEquals(List.of(10461L, 10463L, 10464L), review.teacherUsableIds(ids, approval, true));
+
+        var removed = updateChapter(catalog, quality, chapterAnnotation, 7, "Measured chapter", List.of(7812L, 7813L, 7814L));
+        assertEquals(List.of("10461"), removed.getAffectedQuestionIds());
+        assertEquals(List.of(10463L, 10464L), review.usableIds(ids, approval));
+        assertEquals("DRAFT", questions.selectById(10461L).getStatus());
+
+        var renamed = updateChapter(catalog, quality, chapterAnnotation, 8, "Changed chapter", List.of(7812L, 7813L, 7814L));
+        assertTrue(renamed.getAffectedQuestionIds().contains("10464"));
+        assertEquals("DRAFT", books.selectById(7001L).getStatus());
+        assertEquals("DRAFT", questions.selectById(10464L).getStatus());
+        assertEquals(List.of(10463L), review.usableIds(ids, approval));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM kb_outline WHERE id=7001 AND review_stamp IS NOT NULL",
+                Integer.class));
+    }
+
+    private static KbOutlineNode updateChapter(KbOutlineServiceImpl catalog, KbQualityWriteAspect quality,
+            KbQualityWrite command, long version, String title, List<Long> points) throws Exception {
+        var request = new KbOutlineNode();
+        request.setId(7021L);
+        request.setOutlineId(7001L);
+        request.setRowVersion(version);
+        request.setTitle(title);
+        request.setSortOrder(0);
+        request.setKpIds(points);
+        var invocation = mock(ProceedingJoinPoint.class);
+        var signature = mock(Signature.class);
+        when(signature.getName()).thenReturn("updateNode");
+        when(invocation.getSignature()).thenReturn(signature);
+        when(invocation.getArgs()).thenReturn(new Object[]{request});
+        try {
+            when(invocation.proceed()).thenAnswer(call -> catalog.updateNode(request));
+            return (KbOutlineNode) quality.write(invocation, command);
+        } catch (Exception exception) {
+            throw exception;
+        } catch (Throwable exception) {
+            throw new AssertionError(exception);
         }
     }
 
@@ -723,7 +833,8 @@ class QuestionSharedContentMysqlTest {
                 "knowledge-kp-hierarchy.sql",
                 "knowledge-textbook-dictionaries.sql", "knowledge-kp-textbook-bindings.sql", "knowledge-catalog.sql",
                 "knowledge-prd108-v2-contracts.sql", "knowledge-question-v2-extensions-20261204.sql",
-                "knowledge-personal-question-20261205.sql", "knowledge-product-library-20261107.sql")) script(sql);
+                "knowledge-personal-question-20261205.sql", "knowledge-product-library-20261107.sql",
+                "knowledge-prd108-outline-coverage.sql", "knowledge-outline-verification-20261130.sql")) script(sql);
         jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES (11,'数量关系','MATH'),(12,'运算','MATH')");
         jdbc.update("INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status) VALUES"
                 + "(20,'数学','TEXTBOOK','MATH','G7','CONFIRMED'),(24,'草稿目录','TEXTBOOK','MATH','G7','DRAFT')");
@@ -763,7 +874,9 @@ class QuestionSharedContentMysqlTest {
                 new ClassPathResource("mapper/knowledge/KbKpMapper.xml"),
                 new ClassPathResource("mapper/knowledge/PersonalQuestionMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbReviewMapper.xml"),
-                new ClassPathResource("mapper/knowledge/KbImportMapper.xml"));
+                new ClassPathResource("mapper/knowledge/KbImportMapper.xml"),
+                new ClassPathResource("mapper/knowledge/KbOutlineMapper.xml"),
+                new ClassPathResource("mapper/knowledge/KbOutlineNodeMapper.xml"));
         var interceptor = new PageInterceptor();
         var props = new Properties();
         props.setProperty("helperDialect", "mysql");
@@ -773,7 +886,7 @@ class QuestionSharedContentMysqlTest {
         mapperConfiguration = sessions.getConfiguration();
         mapperConfiguration.addMapper(QuestionV2Mapper.class);
         mapperConfiguration.addMapper(QuestionSharedContentMapper.class);
-        var session = new SqlSessionTemplate(sessions);
+        session = new SqlSessionTemplate(sessions);
         questions = session.getMapper(KbQuestionMapper.class);
         personal = session.getMapper(com.ruoyi.knowledge.mapper.PersonalQuestionMapper.class);
         points = session.getMapper(KbKpMapper.class);

@@ -109,6 +109,22 @@
             update_by=#{updateBy},update_time=NOW()
         WHERE id=#{id} AND row_version=#{rowVersion} AND coverage_version=#{coverageVersion}
     </update>
+    <update id="preserveNodeReviewStamp">
+        UPDATE kb_outline
+        SET review_stamp=JSON_SET(
+            CASE WHEN JSON_TYPE(review_stamp)='OBJECT' THEN review_stamp
+                 ELSE JSON_OBJECT(
+                     'outline',CAST(COALESCE(review_stamp,JSON_ARRAY(row_version,status,subject,catalog_kind)) AS JSON),
+                     'nodes',JSON_OBJECT())
+            END,
+            CONCAT('$.nodes."',#{nodeId},'"'),JSON_ARRAY(#{nodeVersion},id))
+        WHERE id=#{outlineId} AND JSON_EXTRACT(review_stamp,CONCAT('$.nodes."',#{nodeId},'"')) IS NULL
+    </update>
+    <update id="clearNodeReviewStamp">
+        UPDATE kb_outline
+        SET review_stamp=JSON_REMOVE(review_stamp,CONCAT('$.nodes."',#{nodeId},'"'))
+        WHERE id=#{outlineId} AND JSON_EXTRACT(review_stamp,CONCAT('$.nodes."',#{nodeId},'"')) IS NOT NULL
+    </update>
     <delete id="deleteById">DELETE FROM kb_outline WHERE id=#{id}</delete>
     <select id="countNodes" resultType="long">SELECT COUNT(*) FROM kb_outline_node WHERE outline_id=#{id}</select>
     <select id="selectTextbookVersions" resultType="string">SELECT DISTINCT textbook_version FROM kb_outline WHERE textbook_version IS NOT NULL AND textbook_version != '' ORDER BY textbook_version</select>

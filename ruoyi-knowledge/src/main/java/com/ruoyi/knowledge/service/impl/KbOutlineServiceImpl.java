@@ -15,6 +15,7 @@ import com.ruoyi.knowledge.dto.KbOutlineNodeKp;
 import com.ruoyi.knowledge.mapper.KbKpMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineMapper;
 import com.ruoyi.knowledge.review.KbOutlineVerification;
+import com.ruoyi.knowledge.review.KbOutlineNodeChange;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import com.ruoyi.knowledge.service.IKbOutlineService;
 
@@ -188,12 +189,22 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
         if (!Objects.equals(old.getParentId(), data.getParentId()))
             unreferenced(mapper.countNodeCatalogReferences(data.getId()), "章节已被来源或成品引用，不能改变层级位置");
         validateNode(data);
+        boolean sameStructure = KbOutlineNodeChange.sameStructure(old, data);
+        List<Long> current = sameStructure ? nodes.selectKpIds(data.getId()) : List.of();
+        List<Long> requested = data.getKpIds() == null ? null : ids(data.getKpIds());
         changed(nodes.update(data));
-        saveKps(data);
-        if (!Objects.equals(old.getTitle(), data.getTitle())
-                || !Objects.equals(old.getParentId(), data.getParentId())
-                || !Objects.equals(old.getSortOrder(), data.getSortOrder()))
+        if (sameStructure) {
+            mapper.preserveNodeReviewStamp(data.getOutlineId(), data.getId(), old.getRowVersion());
+            var links = KbOutlineNodeChange.links(current, requested);
+            if (!links.removed().isEmpty()) {
+                nodes.deleteKpLinks(data.getId(), links.removed());
+            }
+            saveKps(data, links.added(), false);
+        } else {
+            mapper.clearNodeReviewStamp(data.getOutlineId(), data.getId());
+            saveKps(data);
             invalidateConfirmation(outline);
+        }
         return node(data.getId());
     }
 
@@ -263,7 +274,13 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
 
     private void saveKps(KbOutlineNode data) {
         if (data.getKpIds() == null) return;
-        List<Long> wanted = ids(data.getKpIds());
+        saveKps(data, ids(data.getKpIds()), true);
+    }
+
+    private void saveKps(KbOutlineNode data, List<Long> wanted, boolean replace) {
+        if (wanted.isEmpty() && !replace) {
+            return;
+        }
         KbOutline outline = found(mapper.selectById(data.getOutlineId()));
         for (Long id : wanted) {
             var kp = found(points.lockById(id));
@@ -273,8 +290,12 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
                 points.insertOutline(id, outline.getId());
             }
         }
-        nodes.deleteKps(data.getId());
-        for (Long id : wanted) nodes.insertKp(data.getId(), id);
+        if (replace) {
+            nodes.deleteKps(data.getId());
+        }
+        for (Long id : wanted) {
+            nodes.insertKp(data.getId(), id);
+        }
     }
 
     private void invalidateConfirmation(KbOutline outline) {

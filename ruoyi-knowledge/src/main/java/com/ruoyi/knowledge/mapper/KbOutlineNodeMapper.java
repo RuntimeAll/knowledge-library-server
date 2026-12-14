@@ -28,6 +28,8 @@ public interface KbOutlineNodeMapper {
 
     int deleteKps(Long id);
 
+    int deleteKpLinks(@Param("id") Long id, @Param("kpIds") List<Long> kpIds);
+
     int insertKp(@Param("id") Long id, @Param("kpId") Long kpId);
 
     long countChildren(Long id);

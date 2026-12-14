@@ -47,7 +47,7 @@ class KbQualityWriteAspectTest {
     void attachingAnUnusedPointToAnEmptyChapterDoesNotDraftOtherChapters() throws Throwable {
         when(nodes.selectById(NODE)).thenReturn(chapter("测量", null, 0, List.of()));
         KbOutlineNode request = chapter(" 测量 ", 0L, null, List.of(11L));
-        when(reviews.impacted(eq("NODE"), eq(NODE), anyInt())).thenReturn(List.of());
+        when(reviews.impacted(eq("KP"), eq(11L), anyInt())).thenReturn(List.of());
 
         assertEquals(List.of(), update(request).getAffectedQuestionIds());
         verify(reviews, never()).draft(anyList(), anyString());
@@ -55,15 +55,30 @@ class KbQualityWriteAspectTest {
     }
 
     @Test
-    void rebindingChapterPointsDraftsOnlyPreviousAndCurrentChapterDependents() throws Throwable {
+    void appendingOnePointOnlyInvalidatesQuestionsThatUseTheAddedPoint() throws Throwable {
+        when(nodes.selectById(NODE)).thenReturn(chapter("测量", 3L, 2, List.of(11L, 12L)));
+        when(nodes.selectKpIds(NODE)).thenReturn(List.of(11L, 12L));
+        when(reviews.impacted(eq("KP"), eq(13L), anyInt())).thenReturn(List.of(31L));
+        KbOutlineNode request = chapter("测量", 3L, 2, List.of(11L, 12L, 13L));
+
+        assertEquals(List.of("31"), update(request).getAffectedQuestionIds());
+        verify(reviews).draft(eq(List.of(31L)), anyString());
+        verify(reviews, never()).impacted(eq("NODE"), anyLong(), anyInt());
+        verify(reviews, never()).impacted(eq("KP"), eq(11L), anyInt());
+        verify(reviews, never()).impacted(eq("KP"), eq(12L), anyInt());
+    }
+
+    @Test
+    void rebindingChapterPointsDraftsDependentsOfRemovedAndAddedPoints() throws Throwable {
         when(nodes.selectById(NODE)).thenReturn(chapter("测量", 3L, 2, List.of(11L, 12L)));
         KbOutlineNode request = chapter("测量", 3L, 2, List.of(11L, 13L));
-        // A retained binding still has the updated chapter row version in its approval facts.
-        when(reviews.impacted(eq("NODE"), eq(NODE), anyInt()))
-                .thenReturn(List.of(21L, 22L)).thenReturn(List.of(21L, 23L));
+        when(nodes.selectKpIds(NODE)).thenReturn(List.of(11L, 12L));
+        when(reviews.impacted(eq("KP"), eq(12L), anyInt())).thenReturn(List.of(22L));
+        when(reviews.impacted(eq("KP"), eq(13L), anyInt())).thenReturn(List.of(23L));
 
-        assertEquals(List.of("21", "22", "23"), update(request).getAffectedQuestionIds());
-        verify(reviews).draft(eq(List.of(21L, 22L, 23L)), anyString());
+        assertEquals(List.of("22", "23"), update(request).getAffectedQuestionIds());
+        verify(reviews).draft(eq(List.of(22L, 23L)), anyString());
+        verify(reviews, never()).impacted(eq("KP"), eq(11L), anyInt());
         verify(reviews, never()).impacted(eq("OUTLINE"), anyLong(), anyInt());
     }
 

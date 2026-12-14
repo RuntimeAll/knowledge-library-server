@@ -43,6 +43,10 @@
         ORDER BY node_id,kp_id
     </select>
     <delete id="deleteKps">DELETE FROM kb_outline_node_kp WHERE node_id=#{id}</delete>
+    <delete id="deleteKpLinks">
+        DELETE FROM kb_outline_node_kp WHERE node_id=#{id} AND kp_id IN
+        <foreach collection="kpIds" item="kpId" open="(" separator="," close=")">#{kpId}</foreach>
+    </delete>
     <insert id="insertKp">INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES(#{id},#{kpId})</insert>
     <select id="countChildren" resultType="long">SELECT COUNT(*) FROM kb_outline_node WHERE parent_id=#{id}</select>
 </mapper>

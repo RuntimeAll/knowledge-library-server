@@ -3,6 +3,7 @@ package com.ruoyi.knowledge.mapper;
 import com.ruoyi.knowledge.domain.KbOutline;
 
 import java.util.List;
+import org.apache.ibatis.annotations.Param;
 
 public interface KbOutlineMapper {
     KbOutline selectById(Long id);
@@ -21,6 +22,11 @@ public interface KbOutlineMapper {
     int completeVerification(KbOutline entity);
 
     int updateCoverage(KbOutline entity);
+
+    int preserveNodeReviewStamp(@Param("outlineId") long outlineId, @Param("nodeId") long nodeId,
+            @Param("nodeVersion") long nodeVersion);
+
+    int clearNodeReviewStamp(@Param("outlineId") long outlineId, @Param("nodeId") long nodeId);
 
     int deleteById(Long id);
 

@@ -10312,9 +10312,10 @@
       "group": "reference",
       "action": "WRITE",
       "summary": "维护教材章节与考点",
-      "responsibility": "图锁下维护同目录无环章节树及同学科考点关系；章节结构变化使教材目录重新待核实，并按依赖策略退回相关正常题。",
+      "responsibility": "图锁下维护同目录无环章节树及同学科考点关系；章节结构变化使教材目录重新待核实，并按依赖策略退回相关正常题。 仅变更挂章考点时，按实际增加或移除的考点定位受影响题。原绑定保留的题维持原审批依据。教材章节结构变化继续执行原整册核对和审批影响。",
       "prdRefs": [
-        "PRD-010"
+        "PRD-010",
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -10416,7 +10417,7 @@
         "data.title": "章节标题。",
         "data.sortOrder": "同级顺序。",
         "data.kpIds": "同学科且归属本教材的考点ID集合。",
-        "data.affectedQuestionIds": "本次章节依赖变化退回草稿的题目ID。",
+        "data.affectedQuestionIds": "受本次实际依赖变化影响的题目 ID。所有新增和移除均按已有考点依赖核算。",
         "id": "章节ID。",
         "rowVersion": "章节并发版本。",
         "outlineId": "所属教材ID，创建后不可跨教材迁移。",
