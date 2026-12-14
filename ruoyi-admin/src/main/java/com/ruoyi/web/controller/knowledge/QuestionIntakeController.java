@@ -7,6 +7,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.knowledge.catalog.KbExamSourcePreflight;
 import com.ruoyi.knowledge.importing.QuestionIntakeService;
 import com.ruoyi.knowledge.importing.QuestionV2Validator;
 import com.ruoyi.knowledge.storage.ObjectStorage;
@@ -14,7 +15,6 @@ import com.ruoyi.web.core.docs.CoreApi;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -40,14 +40,16 @@ public class QuestionIntakeController extends BaseController {
         this.storage = storage;
     }
 
+    public record Environment(String mode, String storage, String capability, List<String> capabilities) {}
+
     @Anonymous
     @GetMapping("/environment")
+    @CoreApi(value = "question.intakeEnvironment", response = Environment.class, published = false, anonymous = true)
     public AjaxResult environment() {
         if (!"LOCAL_FS".equals(storage.provider())) {
             throw new ServiceException("开发录题环境信息不存在", 404);
         }
-        return success(Map.of("mode", "development", "storage", storage.provider(), "capability", V1,
-                "capabilities", List.of(V1, QuestionV2Validator.SCHEMA)));
+        return success(new Environment("development", "LOCAL_FS", V1, List.of(V1, QuestionV2Validator.SCHEMA)));
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -71,6 +73,7 @@ public class QuestionIntakeController extends BaseController {
 
     @GetMapping("/source/{sourceId}/preflight")
     @PreAuthorize("@ss.hasPermi('knowledge:source:query')")
+    @CoreApi(value = "question.intakeSourcePreflight", response = KbExamSourcePreflight.class, published = false)
     public AjaxResult sourcePreflight(@PathVariable Long sourceId) {
         requireIntakeAccess();
         return success(intake.sourcePreflight(sourceId));
@@ -78,6 +81,7 @@ public class QuestionIntakeController extends BaseController {
 
     @GetMapping("/{batchId}")
     @PreAuthorize("@ss.hasPermi('knowledge:import:query')")
+    @CoreApi(value = "question.getIntake", response = QuestionIntakeService.Receipt.class, published = false)
     public AjaxResult get(@PathVariable Long batchId) {
         requireIntakeAccess();
         return success(intake.get(batchId));

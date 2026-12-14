@@ -112,8 +112,13 @@
         SELECT from_kp_id AS fromKpId,to_kp_id AS toKpId,kind
         FROM kb_kp_edge WHERE from_kp_id=#{id} ORDER BY to_kp_id,kind
     </select>
-    <select id="lockSameName" resultType="long">
-        SELECT id FROM kb_kp WHERE subject=#{subject} AND name=#{name} ORDER BY id FOR UPDATE
+    <select id="lockDuplicateCandidates" resultType="long">
+        SELECT id FROM kb_kp
+        WHERE subject=#{subject}
+          AND (name=#{name}
+            OR (CHAR_LENGTH(TRIM(#{description})) &gt; 0
+                AND CAST(TRIM(description) AS BINARY)=CAST(TRIM(#{description}) AS BINARY)))
+        ORDER BY id FOR UPDATE
     </select>
     <select id="selectChapterIssues" resultType="com.ruoyi.knowledge.dto.KbKpChapterReview$Issue">
         SELECT 'MISSING_CHAPTER' AS code, CAST(o.id AS CHAR) AS outline_id, NULL AS node_id

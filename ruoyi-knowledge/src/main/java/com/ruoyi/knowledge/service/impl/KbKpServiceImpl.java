@@ -113,9 +113,9 @@ public class KbKpServiceImpl implements IKbKpService {
         data.setId(null);
         mapper.lockGraph();
         validate(data);
-        List<Long> matches = mapper.lockSameName(data.getSubject(), data.getName());
+        List<Long> matches = mapper.lockDuplicateCandidates(data.getSubject(), data.getName(), data.getDescription());
         if (!matches.isEmpty()) {
-            throw new ServiceException("同学科已有同名考点 " + matches + "，请核对并复用或使用能区分概念的名称", 409);
+            throw new ServiceException("同学科已有同名或相同说明的考点 " + matches + "，请核对语义后复用或补充能区分概念的信息", 409);
         }
         mapper.insert(data);
         saveOutlines(data);

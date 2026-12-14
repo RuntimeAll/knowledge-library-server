@@ -2181,7 +2181,7 @@
       "summary": "提交统一录题或关系修订",
       "responsibility": "按实际录题信封版本解析。V2 reviseLinks 对系统管理员开放，对现有公共草稿用行版本和内容修订进行关系修订。返回逐题批次回执。",
       "prdRefs": [
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/QUESTION-INTAKE.md"
@@ -2302,6 +2302,237 @@
         "msg": "公共草稿关系修订需要系统管理员权限"
       },
       "parameterDescriptions": {
+        "X-KB-Test-Run": "仅 LOCAL_FS 的已授权开发身份提交时必填。正式服务拒收该请求头。",
+        "data.schemaVersion": "本批请求信封版本。",
+        "data.batch": "原批次状态和逐题读回。",
+        "data.intake": "原题位和逐题证据。"
+      }
+    },
+    "question.intakeEnvironment": {
+      "group": "question",
+      "action": "READ",
+      "summary": "读取开发录题能力",
+      "responsibility": "仅 LOCAL_FS 公开开发能力和支持的录题信封版本，正式实例返回 404。此入口不返回实例标识或业务记录。",
+      "prdRefs": [
+        "PRD-109-02"
+      ],
+      "contractRefs": [
+        "docs/QUESTION-INTAKE.md"
+      ],
+      "permissionRule": "anonymous",
+      "invocationRules": {
+        "pagination": "单条只读响应。",
+        "limits": "只读取当前实例的指定资源。",
+        "idempotency": "只读，可按原参数复查。",
+        "concurrency": "按当前实例、访问者及可读状态解析。",
+        "partialSuccess": "业务 code=200 时返回 data。读取失败按业务码处置。",
+        "recovery": "核对当前实例、权限和路径，找回原资源后重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "开发录题环境信息不存在",
+          "message": "开发录题环境信息不存在",
+          "retryable": false,
+          "recovery": "正式录题读取原 schema 接口取得实例标识。"
+        }
+      ],
+      "requestExample": {},
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "mode": "development",
+          "storage": "LOCAL_FS",
+          "capability": "question-intake/v1",
+          "capabilities": [
+            "question-intake/v1",
+            "question-intake/v2"
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "开发录题环境信息不存在"
+      },
+      "parameterDescriptions": {
+        "data.mode": "开发模式标识。",
+        "data.storage": "固定为 LOCAL_FS。",
+        "data.capability": "兼容旧调用方的能力名。",
+        "data.capabilities": "当前支持的信封版本列表。"
+      }
+    },
+    "question.intakeSourcePreflight": {
+      "group": "question",
+      "action": "READ",
+      "summary": "预检录题来源",
+      "responsibility": "依据现有来源及真实性证据返回考试来源判定与缺项。已存在的题目和来源审核状态由各自业务记录决定。",
+      "prdRefs": [
+        "PRD-109-02"
+      ],
+      "contractRefs": [
+        "docs/QUESTION-INTAKE.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:source:query')",
+      "invocationRules": {
+        "pagination": "单条只读响应。",
+        "limits": "只读取当前实例的指定资源。",
+        "idempotency": "只读，可按原参数复查。",
+        "concurrency": "按当前实例、访问者及可读状态解析。",
+        "partialSuccess": "业务 code=200 时返回 data。读取失败按业务码处置。",
+        "recovery": "核对当前实例、权限和路径，找回原资源后重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "登录已失效",
+          "message": "登录已失效",
+          "retryable": false,
+          "recovery": "以当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号不具备所需读权限或不在开发录题访问范围",
+          "message": "账号不具备所需读权限或不在开发录题访问范围",
+          "retryable": false,
+          "recovery": "核对当前身份及读权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "当前存储未接入统一录题",
+          "message": "当前存储未接入统一录题",
+          "retryable": false,
+          "recovery": "核对实例的存储 provider。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "来源不存在",
+          "message": "来源不存在",
+          "retryable": false,
+          "recovery": "按来源查询取得当前来源 ID。"
+        }
+      ],
+      "requestExample": {
+        "sourceId": "7"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "sourceId": "7",
+          "sourceKind": "EXAM",
+          "status": "EXAM_CANDIDATE",
+          "authenticityStatus": "UNVERIFIED",
+          "missingFields": [
+            "examDetail.examYear"
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "来源不存在"
+      },
+      "parameterDescriptions": {
+        "sourceId": "来源 ID。",
+        "data.status": "预检分类。",
+        "data.authenticityStatus": "来源当前证据状态。",
+        "data.missingFields": "需要补核的真实性证据字段。"
+      }
+    },
+    "question.getIntake": {
+      "group": "question",
+      "action": "READ",
+      "summary": "读取统一录题回执",
+      "responsibility": "按原批次 ID 返回原题位证据与逐题结果。读取时保留原批次身份和业务范围。",
+      "prdRefs": [
+        "PRD-109-02"
+      ],
+      "contractRefs": [
+        "docs/QUESTION-INTAKE.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:import:query')",
+      "invocationRules": {
+        "pagination": "单条只读响应。",
+        "limits": "只读取当前实例的指定资源。",
+        "idempotency": "只读，可按原参数复查。",
+        "concurrency": "按当前实例、访问者及可读状态解析。",
+        "partialSuccess": "业务 code=200 时返回 data。读取失败按业务码处置。",
+        "recovery": "核对当前实例、权限和路径，找回原资源后重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "登录已失效",
+          "message": "登录已失效",
+          "retryable": false,
+          "recovery": "以当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号不具备所需读权限或不在开发录题访问范围",
+          "message": "账号不具备所需读权限或不在开发录题访问范围",
+          "retryable": false,
+          "recovery": "核对当前身份及读权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "当前存储未接入统一录题",
+          "message": "当前存储未接入统一录题",
+          "retryable": false,
+          "recovery": "核对实例的存储 provider。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "该批次没有统一录题回执",
+          "message": "该批次没有统一录题回执",
+          "retryable": false,
+          "recovery": "读取本人原提交的批次 ID。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 500,
+          "condition": "批次不存在或非本人，沿用导入服务的统一业务错误",
+          "message": "导入批次不存在或无权读取",
+          "retryable": false,
+          "recovery": "读取本人原提交的批次 ID。"
+        }
+      ],
+      "requestExample": {
+        "batchId": "22"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "schemaVersion": "question-intake/v2",
+          "batch": {
+            "batchId": "22",
+            "status": "SUCCESS",
+            "successCount": 1,
+            "failureCount": 0
+          },
+          "intake": [
+            {
+              "clientKey": "sample-1"
+            }
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "该批次没有统一录题回执"
+      },
+      "parameterDescriptions": {
+        "batchId": "提交返回的批次 ID。",
         "X-KB-Test-Run": "仅 LOCAL_FS 的已授权开发身份提交时必填。正式服务拒收该请求头。",
         "data.schemaVersion": "本批请求信封版本。",
         "data.batch": "原批次状态和逐题读回。",
@@ -4148,7 +4379,7 @@
       "responsibility": "查询同学科教材下的考点与章节归属；年级/学期来自教材，不作为考点独立分类。 支持跨教材缺章和双向关系冲突筛选。",
       "prdRefs": [
         "PRD-009",
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md"
@@ -4275,7 +4506,7 @@
       "prdRefs": [
         "PRD-009",
         "PRD-010",
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -10372,10 +10603,10 @@
       "group": "reference",
       "action": "WRITE",
       "summary": "创建有教材归属的考点",
-      "responsibility": "考点必须挂同学科教材，单父嵌套和组合分别维护且防环。更新语义依赖会使相关正常题退草稿；考点本身没有年级字段。 新建关系若改变已有题目的考点依据，同事务退回相关正常题并返回affectedQuestionIds。 新建时在图谱事务内二次查同科同名，重复候选返回 409 并提供核对 ID。",
+      "responsibility": "考点必须挂同学科教材，单父嵌套和组合分别维护且防环。更新语义依赖会使相关正常题退草稿；考点本身没有年级字段。 新建关系若改变已有题目的考点依据，同事务退回相关正常题并返回affectedQuestionIds。 新建时在图谱事务内二次查同科同名或相同的非空说明，重复候选返回 409 并提供核对 ID。",
       "prdRefs": [
         "PRD-010",
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -46297,7 +46528,7 @@
       "responsibility": "按标题、题干、学科和题型筛选当前账号的副本，按更新时间和 ID 倒序。 按关系待办筛选当前账号的副本，返回匹配总数。",
       "prdRefs": [
         "PRD-112",
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46512,7 +46743,7 @@
       "responsibility": "读取本人副本题干、答案和解析，来源更新后副本内容保持独立。 返回本人副本当前修订与考点缺口。",
       "prdRefs": [
         "PRD-112",
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46714,7 +46945,7 @@
       "responsibility": "校验本人归属与当前版本，更新后返回新的个人对象。",
       "prdRefs": [
         "PRD-112",
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46830,8 +47061,7 @@
       "summary": "修订本人副本的考点与显式章节",
       "responsibility": "校验本人副本、双版本、同科考点和已确认教材后，原子替换考点集合、主考点与显式章节。保留题干、方法和个人副本的其余字段。",
       "prdRefs": [
-        "PRD-112",
-        "PRD-109"
+        "PRD-109-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",

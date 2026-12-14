@@ -190,9 +190,11 @@ class CoreApiExportTest {
                 "PUT /knowledge/personal-question/{copyId}");
         assertTrue(exported.containsAll(personalRoutes));
         assertTrue(exported.contains("GET /knowledge/question/textbook-directory"));
-        assertTrue(exported.contains("POST /knowledge/import/intake"));
+        var intakeRoutes = Set.of("POST /knowledge/import/intake", "GET /knowledge/import/intake/environment",
+                "GET /knowledge/import/intake/source/{sourceId}/preflight", "GET /knowledge/import/intake/{batchId}");
+        assertTrue(exported.containsAll(intakeRoutes));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size()
-                        + catalogueFollowups.size() + personalRoutes.size() + 2, exported.size());
+                        + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size(), exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());
@@ -212,6 +214,10 @@ class CoreApiExportTest {
         assertUniqueOperationParameters(exportedSpec);
         var intake = exportedSpec.path("paths").path("/knowledge/import/intake").path("post");
         assertEquals("question.intake", intake.path("operationId").asText());
+        var environment = exportedSpec.path("paths").path("/knowledge/import/intake/environment").path("get");
+        assertEquals("question.intakeEnvironment", environment.path("operationId").asText());
+        assertTrue(environment.path("security").isArray());
+        assertEquals(0, environment.path("security").size());
         assertEquals("reviseLinks", intake.at("/requestBody/content/application~1json/example/request/records/0/intent").asText());
         assertTrue(java.util.stream.StreamSupport.stream(intake.path("parameters").spliterator(), false)
                 .anyMatch(parameter -> "X-KB-Test-Run".equals(parameter.path("name").asText())
@@ -304,13 +310,16 @@ class CoreApiExportTest {
             assertEquals("get", method.getKey());
             assertTrue(operation.has("security"));
             assertEquals(0, operation.path("security").size());
-            anonymous.add(operation.path("operationId").asText());
-            assertTrue(operation.path("responses").has("404"));
+            String operationId = operation.path("operationId").asText();
+            anonymous.add(operationId);
+            if (operationId.startsWith("publication.")) {
+                assertTrue(operation.path("responses").has("404"));
+            }
         }));
         assertEquals(Set.of("publication.publicGet", "publication.publicMaterials", "publication.publicRelations",
                 "publication.publicAsset", "publication.publicPage", "publication.publicMaterialLinkPage",
                 "publication.publicMaterialLinkView", "publication.publicMaterialLinkMaterials",
-                "publication.publicMaterialLinkAsset"), anonymous);
+                "publication.publicMaterialLinkAsset", "question.intakeEnvironment"), anonymous);
         JsonNode asset = spec.at("/paths/~1public~1publications~1{shareCode}~1assets~1{assetId}~1content/get/parameters");
         assertTrue(java.util.stream.StreamSupport.stream(asset.spliterator(), false).anyMatch(param ->
                 "scope".equals(param.path("name").asText()) && "query".equals(param.path("in").asText())

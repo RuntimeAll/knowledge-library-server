@@ -320,10 +320,12 @@ class QuestionSharedContentMysqlTest {
         assertEquals(2, kpService.get(41L).getDepth());
 
         var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var count = new java.util.concurrent.atomic.AtomicInteger();
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         java.util.concurrent.Callable<Integer> create = () -> {
             var value = new com.ruoyi.knowledge.domain.KbKp();
-            value.setName("并发查重样本");
+            value.setName("并发查重样本" + count.incrementAndGet());
+            value.setDescription("核对等量关系在不同名称下的同一数学概念");
             value.setSubject("MATH");
             value.setOutlineIds(List.of(20L));
             value.setCreateBy(ACTOR);
@@ -340,7 +342,14 @@ class QuestionSharedContentMysqlTest {
             var second = pool.submit(create);
             assertEquals(Set.of(200, 409), Set.of(first.get(15, java.util.concurrent.TimeUnit.SECONDS),
                     second.get(15, java.util.concurrent.TimeUnit.SECONDS)));
-            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM kb_kp WHERE name='并发查重样本'", Integer.class));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM kb_kp WHERE name LIKE '并发查重样本%'", Integer.class));
+            var existing = jdbc.queryForObject("SELECT name FROM kb_kp WHERE name LIKE '并发查重样本%'", String.class);
+            var duplicate = new com.ruoyi.knowledge.domain.KbKp();
+            duplicate.setName(existing);
+            duplicate.setSubject("MATH");
+            duplicate.setOutlineIds(List.of(20L));
+            assertEquals(409, assertThrows(ServiceException.class, () -> tx.execute(
+                    status -> kpService.create(duplicate))).getCode());
         } finally {
             pool.shutdownNow();
         }
