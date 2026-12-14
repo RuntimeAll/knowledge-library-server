@@ -33,6 +33,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.stream.LongStream;
+import org.apache.ibatis.scripting.defaults.DefaultParameterHandler;
+import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mybatis.spring.SqlSessionFactoryBean;
@@ -56,6 +59,7 @@ class QuestionSharedContentMysqlTest {
     private static final String MIGRATION = "knowledge-question-shared-content-20261213.sql";
     private static final String ACTOR = "qcompat-fixture";
     private JdbcTemplate jdbc;
+    private Configuration mapperConfiguration;
     private TransactionTemplate tx;
     private KbQuestionMapper questions;
     private QuestionSharedContentMapper content;
@@ -171,6 +175,269 @@ class QuestionSharedContentMysqlTest {
                 .path("metadata").path("difficultyCoefficient").decimalValue());
         assertEquals(3, adjusted.getDifficultyLevel());
         assertLegacyReads();
+        assertAutomaticChapters(otherId);
+    }
+
+    private void assertAutomaticChapters(long sharedManualId) throws Exception {
+        jdbc.update("INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status) VALUES"
+                + "(26,'科学目录','TEXTBOOK','SCIENCE','G7','CONFIRMED')");
+        jdbc.update("INSERT INTO kb_outline_node(id,outline_id,parent_id,title) VALUES"
+                + "(25,20,21,'进阶计算'),(27,26,NULL,'光的传播')");
+        jdbc.update("INSERT INTO kb_asset(asset_id,purpose,storage_provider,bucket_name,object_key,original_name,content_type,file_size,sha256,status)"
+                + " VALUES(32,'PRODUCT_ORIGINAL','LOCAL_FS','fixture','textbook.pdf','textbook.pdf','application/pdf',1,REPEAT('e',64),'READY'),"
+                + "(33,'PRODUCT_ORIGINAL','LOCAL_FS','fixture','textbook-pending.pdf','textbook-pending.pdf','application/pdf',1,REPEAT('f',64),'UPLOADING')");
+        jdbc.update("INSERT INTO kb_question(id,row_version,status,subject,title,stem_html,stem_hash) VALUES"
+                + "(910,8,'READY','MATH','当前成品题','<p>样例题</p>',REPEAT('d',64)),"
+                + "(911,8,'READY','MATH','旧题版本','<p>样例题</p>',REPEAT('d',64)),"
+                + "(912,8,'READY','MATH','旧题干摘要','<p>样例题</p>',REPEAT('d',64)),"
+                + "(913,8,'DRAFT','MATH','题目草稿','<p>样例题</p>',REPEAT('d',64)),"
+                + "(914,8,'READY','MATH','当前成品无冻结题位','<p>样例题</p>',REPEAT('d',64)),"
+                + "(915,8,'READY','MATH','范围仅到册','<p>样例题</p>',REPEAT('d',64)),"
+                + "(916,8,'READY','MATH','草稿目录','<p>样例题</p>',REPEAT('d',64)),"
+                + "(917,8,'READY','MATH','另一学科','<p>样例题</p>',REPEAT('d',64)),"
+                + "(918,8,'READY','MATH','未准备好成品','<p>样例题</p>',REPEAT('d',64)),"
+                + "(919,8,'READY','MATH','成品仍是草稿','<p>样例题</p>',REPEAT('d',64)),"
+                + "(920,8,'READY','MATH','多章成品','<p>样例题</p>',REPEAT('d',64)),"
+                + "(921,8,'READY','MATH','手工明确没有章节','<p>样例题</p>',REPEAT('d',64)),"
+                + "(922,8,'READY','MATH','手工记录指向草稿目录','<p>样例题</p>',REPEAT('d',64)),"
+                + "(923,8,'READY','MATH','旧成品版本','<p>样例题</p>',REPEAT('d',64)),"
+                + "(924,8,'READY','MATH','旧作品版本','<p>样例题</p>',REPEAT('d',64)),"
+                + "(925,8,'READY','MATH','现成品辅件','<p>样例题</p>',REPEAT('d',64)),"
+                + "(926,8,'READY','MATH','暂停作品','<p>样例题</p>',REPEAT('d',64)),"
+                + "(927,8,'READY','MATH','新版档案','<p>样例题</p>',REPEAT('d',64)),"
+                + "(928,8,'READY','MATH','只有个人副本关联','<p>样例题</p>',REPEAT('d',64)),"
+                + "(929,8,'READY','MATH','成品另有草稿章节','<p>样例题</p>',REPEAT('d',64)),"
+                + "(930,8,'READY','MATH','V2章节为空值','<p>样例题</p>',REPEAT('d',64))");
+        jdbc.update("UPDATE kb_question SET v2_record_json=? WHERE id=921", """
+                {"metadata":{"chapterRefs":[]}}
+                """);
+        jdbc.update("UPDATE kb_question SET v2_record_json=? WHERE id=922", """
+                {"metadata":{"chapterRefs":[{"nodeId":"23","role":"PRIMARY"}]}}
+                """);
+        jdbc.update("UPDATE kb_question SET v2_record_json=? WHERE id=930", """
+                {"metadata":{"chapterRefs":null}}
+                """);
+        installChapterProducts();
+        jdbc.update("INSERT INTO kb_product_question(product_id,seq,question_id,question_row_version,stem_hash) VALUES"
+                + "(51,1,910,8,REPEAT('d',64)),(51,2,911,7,REPEAT('d',64)),(51,3,912,8,REPEAT('c',64)),"
+                + "(51,4,913,8,REPEAT('d',64)),(51,5,921,8,REPEAT('d',64)),(51,6,922,8,REPEAT('d',64)),"
+                + "(53,1,915,8,REPEAT('d',64)),(54,1,916,8,REPEAT('d',64)),(55,1,917,8,REPEAT('d',64)),"
+                + "(56,1,918,8,REPEAT('d',64)),(57,1,919,8,REPEAT('d',64)),(58,1,920,8,REPEAT('d',64)),"
+                + "(59,1,923,8,REPEAT('d',64)),(50,1,924,8,REPEAT('d',64)),(61,1,925,8,REPEAT('d',64)),"
+                + "(62,1,926,8,REPEAT('d',64)),(60,1,927,8,REPEAT('d',64)),(51,8,902,8,REPEAT('c',64)),"
+                + "(63,1,929,8,REPEAT('d',64)),(51,10,930,8,REPEAT('d',64))");
+        jdbc.update("INSERT INTO kb_personal_question_copy(id,owner_id,source_question_id,source_row_version,title,subject,stem_html,stem_text)"
+                + " VALUES (928,77,928,8,'个人题','MATH','<p>样例题</p>','样例题')");
+        jdbc.update("INSERT INTO kb_question_content(id,personal_question_id) VALUES (7000,928)");
+        jdbc.update("INSERT INTO kb_question_content_chapter(content_id,outline_node_id,seq,role) VALUES (7000,25,0,'PRIMARY')");
+        jdbc.update("UPDATE kb_question SET status='READY' WHERE id=?", sharedManualId);
+        jdbc.update("INSERT INTO kb_product_question(product_id,seq,question_id,question_row_version,stem_hash)"
+                + " SELECT 51,7,id,row_version,stem_hash FROM kb_question WHERE id=?", sharedManualId);
+
+        var original = questions.selectById(910L);
+        var readback = jdbc.queryForMap("SELECT row_version,status,stem_hash,v2_record_json FROM kb_question WHERE id=910");
+        assertEquals(List.of("25"), chapterIds(910, true));
+        assertEquals(List.of(), chapterIds(910, false));
+        assertEquals(List.of("21", "22"), chapterIds(sharedManualId, true));
+        assertEquals(List.of("21"), chapterIds(902, true));
+        assertEquals(List.of("25"), chapterIds(927, true));
+        assertEquals(List.of(), chapterIds(928, true));
+        assertEquals(List.of("25"), chapterIds(929, true));
+        assertEquals(List.of("25"), chapterIds(930, true));
+        for (long id = 911; id <= 926; id++) {
+            assertEquals(List.of(), chapterIds(id, true), "unexpected chapter for question " + id);
+        }
+        var allIds = LongStream.concat(LongStream.of(902, sharedManualId), LongStream.rangeClosed(910, 930)).boxed().toList();
+        var filter = chapterQuery(allIds, 25, true);
+        assertIndexedProductQuestionLookup(filter);
+        var expectedFromProduct = List.of(930L, 929L, 927L, 910L);
+        assertEquals(expectedFromProduct, pagedIds(filter));
+        for (int pageSize : List.of(1, 2)) {
+            try {
+                PageHelper.startPage(1, pageSize);
+                var ids = questions.selectTeacherPageIds(filter);
+                assertEquals(expectedFromProduct.size(), ((Page<?>) ids).getTotal());
+                assertEquals(expectedFromProduct.subList(0, pageSize), ids);
+            } finally {
+                PageHelper.clearPage();
+            }
+        }
+        filter.useOutlineSubtree(questions.selectOutlineSubtree(21L, 20L));
+        filter.setOutlineNodeId(21L);
+        assertEquals(List.of(930L, 929L, 927L, 910L, sharedManualId, 902L), pagedIds(filter));
+        filter.useProductChapterInference(false);
+        assertEquals(List.of(sharedManualId, 902L), pagedIds(filter));
+        assertTrue(questions.selectChapterNames(910L, original.getRowVersion() + 1, null, true).isEmpty());
+        assertEquals(readback, jdbc.queryForMap("SELECT row_version,status,stem_hash,v2_record_json FROM kb_question WHERE id=910"));
+        assertProductChapterPermission();
+        assertKnowledgePointChapters(sharedManualId);
+        assertLegacyKnowledgePointDirectory();
+    }
+
+    private void assertIndexedProductQuestionLookup(KbQuestionQuery filter) throws Exception {
+        var mapped = mapperConfiguration.getMappedStatement(KbQuestionMapper.class.getName() + ".selectList");
+        var bound = mapped.getBoundSql(filter);
+        try (var connection = jdbc.getDataSource().getConnection();
+                var explain = connection.prepareStatement("EXPLAIN " + bound.getSql())) {
+            new DefaultParameterHandler(mapped, filter, bound).setParameters(explain);
+            try (var steps = explain.executeQuery()) {
+                while (steps.next()) {
+                    if ("pq".equals(steps.getString("table"))) {
+                        assertEquals("idx_product_question", steps.getString("key"));
+                        return;
+                    }
+                }
+            }
+        }
+        fail("Expected a reverse lookup of the product question reference");
+    }
+
+    private void installChapterProducts() {
+        jdbc.update("INSERT INTO kb_product(id,title,asset_id,root_product_id,previous_product_id,version_no) VALUES"
+                + "(50,'作品原版',32,NULL,NULL,1),(51,'作品当前',32,50,50,2),(52,'当前成品无冻结题位',32,NULL,NULL,1),"
+                + "(53,'整册',32,NULL,NULL,1),(54,'草稿目录成品',32,NULL,NULL,1),(55,'跨学科成品',32,NULL,NULL,1),"
+                + "(56,'资产待完成',33,NULL,NULL,1),(57,'草稿成品',32,NULL,NULL,1),(58,'多章成品',32,NULL,NULL,1),"
+                + "(59,'旧档案版本',32,NULL,NULL,1),(60,'新版档案',32,59,59,2),(61,'答案补充',32,NULL,NULL,1),"
+                + "(62,'暂停作品成品',32,NULL,NULL,1),(63,'含草稿章节成品',32,NULL,NULL,1)");
+        jdbc.update("INSERT INTO kb_product_profile(product_id,subject,catalog_status)"
+                + " SELECT id,'MATH',IF(id=57,'DRAFT','READY') FROM kb_product WHERE id BETWEEN 50 AND 63");
+        jdbc.update("INSERT INTO kb_product_outline_scope(id,product_id,outline_id,scope_kind)"
+                + " SELECT id,id,CASE id WHEN 54 THEN 24 WHEN 55 THEN 26 ELSE 20 END,IF(id=53,'WHOLE_BOOK','CHAPTERS')"
+                + " FROM kb_product WHERE id BETWEEN 50 AND 63");
+        jdbc.update("INSERT INTO kb_product_outline_scope(id,product_id,outline_id,scope_kind) VALUES (64,63,24,'CHAPTERS')");
+        jdbc.update("INSERT INTO kb_product_outline_scope_node(scope_id,node_id) VALUES"
+                + "(50,25),(51,25),(52,25),(54,23),(55,27),(56,25),(57,25),(58,21),(58,25),"
+                + "(59,25),(60,25),(61,25),(62,25),(63,25),(64,23)");
+        jdbc.update("INSERT INTO kb_product_work(id,origin_key,main_root_id,title,state,current_version_id,create_by,created_at,updated_at) VALUES"
+                + "('fixture-active','fixture-active',50,'当前作品','ACTIVE','fixture-v2','fixture',0,0),"
+                + "('fixture-paused','fixture-paused',62,'暂停作品','ATTACHED','fixture-paused-v1','fixture',0,0)");
+        jdbc.update("INSERT INTO kb_product_work_version(id,work_id,version_no,operation_key,request_hash,main_product_id,state,create_by,created_at) VALUES"
+                + "('fixture-v1','fixture-active',1,'v1',REPEAT('a',64),50,'READY','fixture',0),"
+                + "('fixture-v2','fixture-active',2,'v2',REPEAT('a',64),51,'READY','fixture',0),"
+                + "('fixture-paused-v1','fixture-paused',1,'v1',REPEAT('a',64),62,'READY','fixture',0)");
+        jdbc.update("INSERT INTO kb_product_work_member(id,version_id,product_id,role,answer_for_id) VALUES"
+                + "('fixture-main-v1','fixture-v1',50,'MAIN',NULL),('fixture-main-v2','fixture-v2',51,'MAIN',NULL),"
+                + "('fixture-answer-v2','fixture-v2',61,'ANSWER_INLINE','fixture-main-v2'),"
+                + "('fixture-paused-main','fixture-paused-v1',62,'MAIN',NULL)");
+    }
+
+    private void assertProductChapterPermission() {
+        try {
+            var login = new LoginUser(77L, null, null, Set.of("knowledge:question:list", "knowledge:question:query", "knowledge:outline:query"));
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null, List.of()));
+            var question = service.get(910L);
+            service.includeChapterNames(question);
+            assertTrue(question.getChapterNames().isEmpty());
+            assertTrue(service.list(chapterQuery(List.of(910L), 25, true)).isEmpty());
+
+            login = new LoginUser(77L, null, null, Set.of("knowledge:question:list", "knowledge:question:query", "knowledge:outline:query", "knowledge:product:query"));
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null, List.of()));
+            service.includeChapterNames(question);
+            assertEquals(List.of(new KbQuestion.ChapterName("25", "进阶计算")), question.getChapterNames());
+            assertEquals(List.of(910L), service.list(chapterQuery(List.of(910L), 25, false)).stream().map(KbQuestion::getId).toList());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void assertKnowledgePointChapters(long sharedManualId) {
+        jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES (13,'独立数学考点','MATH'),(14,'异科考点','SCIENCE')");
+        jdbc.update("INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES (25,11),(21,12),(25,13),(25,14),(23,13)");
+        jdbc.update("INSERT INTO kb_kp_outline(outline_id,kp_id) VALUES (20,11),(20,12),(20,13),(20,14),(24,13)");
+        jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES (910,13),(914,14),(916,13),(917,13),(920,13),(921,11)");
+        assertEquals(List.of("25"), chapterIds(901, false));
+        assertEquals(List.of("25"), chapterIds(910, true));
+        assertTrue(chapterIds(914, true).isEmpty());
+        assertEquals(List.of("25"), chapterIds(916, true));
+        assertEquals(List.of("25"), chapterIds(917, true));
+        assertTrue(chapterIds(920, true).isEmpty());
+        assertEquals(List.of(920L, 914L), pagedIds(chapterQuery(List.of(914L, 920L), 25, true)));
+        assertTrue(pagedIds(chapterQuery(List.of(902L, sharedManualId, 921L), 25, true)).isEmpty());
+        assertEquals(List.of(sharedManualId, 902L), pagedIds(chapterQuery(List.of(902L, sharedManualId, 921L), 21, true)));
+        jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES (927,12)");
+        assertEquals(List.of("21"), chapterIds(927, false));
+        assertTrue(chapterIds(927, true).isEmpty());
+        assertTrue(pagedIds(chapterQuery(List.of(927L), 25, true)).isEmpty());
+        assertEquals(List.of(927L), pagedIds(chapterQuery(List.of(927L), 21, true)));
+
+        long sharedId = write(8, json("""
+                {"intent":"create","clientKey":"shared-inferred-chapter","creationKind":"AUTHORED","authorshipNote":"样例",
+                 "stem":"当前共享考点测试题","stemHtml":"<p>当前共享考点测试题</p>","answerHtml":"<p>答案</p>",
+                 "metadata":{"subject":"MATH","questionType":"FILL","contentKind":"EXERCISE","kpIds":["13"]}}
+                """)).getQuestionId();
+        jdbc.update("UPDATE kb_question SET status='READY' WHERE id=?", sharedId);
+        jdbc.update("DELETE FROM kb_question_kp WHERE question_id=?", sharedId);
+        jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES (?,12)", sharedId);
+        jdbc.update("INSERT INTO kb_product_question(product_id,seq,question_id,question_row_version,stem_hash)"
+                + " SELECT 53,2,id,row_version,stem_hash FROM kb_question WHERE id=?", sharedId);
+        var current = questions.selectById(sharedId);
+        assertNotNull(current.getContentRevisionId());
+        assertEquals(List.of("25"), chapterIds(sharedId, true));
+        assertEquals(List.of(910L, 901L), pagedIds(chapterQuery(List.of(sharedId, 910L, 901L), 25, true)));
+        assertEquals(List.of(sharedId), pagedIds(chapterQuery(List.of(sharedId), 21, true)));
+        assertTrue(questions.selectChapterNames(sharedId, current.getRowVersion(), current.getContentRevisionId() + 1, true).isEmpty());
+        assertTrue(questions.selectChapterNames(sharedId, current.getRowVersion(), null, true).isEmpty());
+        jdbc.update("INSERT INTO kb_product_question(product_id,seq,question_id,question_row_version,stem_hash)"
+                + " SELECT 51,9,id,row_version,stem_hash FROM kb_question WHERE id=?", sharedId);
+        assertEquals(List.of(sharedId), pagedIds(chapterQuery(List.of(sharedId), 25, true)));
+        assertTrue(pagedIds(chapterQuery(List.of(sharedId), 25, false)).isEmpty());
+        jdbc.update("INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES (21,13)");
+        assertTrue(chapterIds(sharedId, true).isEmpty());
+        assertTrue(pagedIds(chapterQuery(List.of(sharedId), 25, true)).isEmpty());
+        assertEquals(List.of(sharedId), pagedIds(chapterQuery(List.of(sharedId), 21, true)));
+    }
+
+    private void assertLegacyKnowledgePointDirectory() {
+        jdbc.update("INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status) VALUES"
+                + "(28,'另一册数学','TEXTBOOK','MATH','G8','CONFIRMED')");
+        jdbc.update("INSERT INTO kb_outline_node(id,outline_id,title) VALUES (29,28,'另一册数学的章节')");
+        jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES (15,'只关联整册的考点','MATH'),(16,'跨册跨章节考点','MATH')");
+        jdbc.update("INSERT INTO kb_kp_outline(outline_id,kp_id) VALUES (20,15),(28,15),(20,16),(28,16)");
+        jdbc.update("INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES (21,16),(25,16),(29,16)");
+        jdbc.update("INSERT INTO kb_question(id,row_version,status,subject,title,stem_html,stem_hash) VALUES"
+                + "(940,8,'READY','MATH','旧考点只关联整册','<p>样例题</p>',REPEAT('d',64)),"
+                + "(941,8,'READY','MATH','旧考点跨册跨章节','<p>样例题</p>',REPEAT('d',64))");
+        jdbc.update("INSERT INTO kb_question_kp(question_id,kp_id) VALUES (940,15),(941,16)");
+        assertTrue(chapterIds(940, true).isEmpty());
+        assertTrue(chapterIds(941, true).isEmpty());
+        for (boolean inferProductChapters : List.of(false, true)) {
+            var query = new KbQuestionQuery();
+            query.setPurpose("MAINTENANCE");
+            query.setIds(List.of(940L, 941L));
+            query.useProductChapterInference(inferProductChapters);
+            query.setGrade("G7");
+            assertEquals(List.of(941L, 940L), pagedIds(query));
+            query.setGrade("G8");
+            assertEquals(List.of(941L, 940L), pagedIds(query));
+            query.setGrade(null);
+            query.setOutlineId(20L);
+            assertEquals(List.of(941L, 940L), pagedIds(query));
+            query.setOutlineNodeId(21L);
+            assertEquals(List.of(941L), pagedIds(query));
+            query.setOutlineNodeId(25L);
+            assertEquals(List.of(941L), pagedIds(query));
+            query.setOutlineId(28L);
+            query.setOutlineNodeId(null);
+            assertEquals(List.of(941L, 940L), pagedIds(query));
+            query.setOutlineNodeId(29L);
+            assertEquals(List.of(941L), pagedIds(query));
+        }
+    }
+
+    private List<String> chapterIds(long questionId, boolean allowProductInference) {
+        var question = questions.selectById(questionId);
+        return questions.selectChapterNames(questionId, question.getRowVersion(), question.getContentRevisionId(), allowProductInference)
+                .stream().map(KbQuestion.ChapterName::id).toList();
+    }
+
+    private static KbQuestionQuery chapterQuery(List<Long> ids, long nodeId, boolean allowProductInference) {
+        var query = new KbQuestionQuery();
+        query.setPurpose("MAINTENANCE");
+        query.setIds(ids);
+        query.setOutlineId(20L);
+        query.setOutlineNodeId(nodeId);
+        query.useProductChapterInference(allowProductInference);
+        return query;
     }
 
     private void failLateAndCheckRollback(ObjectNode original, long id) {
@@ -226,7 +493,7 @@ class QuestionSharedContentMysqlTest {
             service.includeChapterNames(question);
             assertEquals(expected, question.getChapterNames());
             assertTrue(questions.selectChapterNames(question.getId(), question.getRowVersion() + 1,
-                    question.getContentRevisionId()).isEmpty());
+                    question.getContentRevisionId(), false).isEmpty());
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -278,7 +545,7 @@ class QuestionSharedContentMysqlTest {
                 "knowledge-content-classification.sql", "knowledge-question-layout.sql", "knowledge-layout-experience.sql",
                 "knowledge-textbook-dictionaries.sql", "knowledge-kp-textbook-bindings.sql", "knowledge-catalog.sql",
                 "knowledge-prd108-v2-contracts.sql", "knowledge-question-v2-extensions-20261204.sql",
-                "knowledge-personal-question-20261205.sql")) script(sql);
+                "knowledge-personal-question-20261205.sql", "knowledge-product-library-20261107.sql")) script(sql);
         jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES (11,'数量关系','MATH'),(12,'运算','MATH')");
         jdbc.update("INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status) VALUES"
                 + "(20,'数学','TEXTBOOK','MATH','G7','CONFIRMED'),(24,'草稿目录','TEXTBOOK','MATH','G7','DRAFT')");
@@ -324,8 +591,9 @@ class QuestionSharedContentMysqlTest {
         interceptor.setProperties(props);
         factory.setPlugins(interceptor);
         var sessions = factory.getObject();
-        sessions.getConfiguration().addMapper(QuestionV2Mapper.class);
-        sessions.getConfiguration().addMapper(QuestionSharedContentMapper.class);
+        mapperConfiguration = sessions.getConfiguration();
+        mapperConfiguration.addMapper(QuestionV2Mapper.class);
+        mapperConfiguration.addMapper(QuestionSharedContentMapper.class);
         var session = new SqlSessionTemplate(sessions);
         questions = session.getMapper(KbQuestionMapper.class);
         content = session.getMapper(QuestionSharedContentMapper.class);

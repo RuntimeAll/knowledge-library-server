@@ -43,26 +43,14 @@
     </select>
     <select id="lockById" resultMap="result">SELECT * FROM kb_question WHERE id=#{id} FOR UPDATE</select>
     <select id="selectChapterNames" resultType="com.ruoyi.knowledge.domain.KbQuestion$ChapterName">
-        SELECT CAST(node.id AS CHAR) AS id, node.title AS name
-        FROM kb_question q
-        <choose>
-            <when test="revisionId != null">
-                JOIN kb_question_content content
-                    ON content.public_question_id=q.id AND content.current_revision_id=#{revisionId}
-                JOIN kb_question_content_chapter refs ON refs.content_id=content.id
-                JOIN kb_outline_node node ON node.id=refs.outline_node_id
-            </when>
-            <otherwise>
-                JOIN JSON_TABLE(COALESCE(q.v2_record_json, JSON_OBJECT()),
-                    '$.metadata.chapterRefs[*]' COLUMNS (
-                        seq FOR ORDINALITY, node_id BIGINT PATH '$.nodeId' NULL ON EMPTY NULL ON ERROR
-                    )) refs
-                JOIN kb_outline_node node ON node.id=refs.node_id
-            </otherwise>
-        </choose>
-        JOIN kb_outline outline ON outline.id=node.outline_id
-            AND outline.catalog_kind='TEXTBOOK' AND outline.status='CONFIRMED' AND outline.subject=q.subject
-        WHERE q.id=#{id} AND q.row_version=#{version}
+        SELECT CAST(n.id AS CHAR) AS id, n.title AS name
+        FROM kb_question
+        LEFT JOIN kb_question_content current_content ON current_content.public_question_id=kb_question.id
+        JOIN LATERAL (<include refid="effectiveChapterRows"/>) refs
+        JOIN kb_outline_node n ON n.id=refs.node_id
+        JOIN kb_outline o ON o.id=n.outline_id AND <include refid="confirmedQuestionTextbook"/>
+        WHERE kb_question.id=#{id} AND kb_question.row_version=#{version}
+          AND current_content.current_revision_id &lt;=> #{revisionId}
         ORDER BY refs.seq
     </select>
     <resultMap id="listResult" type="com.ruoyi.knowledge.domain.KbQuestion" extends="result">
@@ -166,23 +154,20 @@
             <if test="wrongOnly == true or wrongSourceId != null">AND EXISTS(SELECT 1 FROM kb_question_source wqs JOIN kb_occurrence_collection wc ON wc.occurrence_id=wqs.id AND wc.collection_kind='WRONG_QUESTION' WHERE wqs.question_id=kb_question.id <if test="wrongSourceId != null">AND wqs.source_id=#{wrongSourceId}</if>)</if>
             <if test="textbookFiltered or outlineId != null or outlineNodeId != null">
                 AND CASE
-                    WHEN <include refid="hasSharedContent"/> THEN
-                        CASE WHEN EXISTS (
-                            SELECT 1 FROM kb_question_content content
-                            JOIN kb_question_content_chapter refs ON refs.content_id=content.id
-                            WHERE content.public_question_id=kb_question.id
-                        )
-                        THEN EXISTS (
-                            SELECT 1 FROM kb_question_content content
-                            JOIN kb_question_content_chapter refs ON refs.content_id=content.id
-                            JOIN kb_outline_node n ON n.id=refs.outline_node_id
-                            JOIN kb_outline o ON o.id=n.outline_id
-                            WHERE content.public_question_id=kb_question.id
-                            <include refid="chapterConditions"/>
-                        )
-                        ELSE <include refid="inferredChapterFilter"/>
-                        END
+                    WHEN EXISTS (
+                        SELECT 1 FROM kb_question_content content
+                        JOIN kb_question_content_chapter refs ON refs.content_id=content.id
+                        WHERE content.public_question_id=kb_question.id
+                    ) THEN EXISTS (
+                        SELECT 1 FROM kb_question_content content
+                        JOIN kb_question_content_chapter refs ON refs.content_id=content.id
+                        JOIN kb_outline_node n ON n.id=refs.outline_node_id
+                        JOIN kb_outline o ON o.id=n.outline_id
+                        WHERE content.public_question_id=kb_question.id
+                        <include refid="chapterConditions"/>
+                    )
                     WHEN JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json, '$.metadata.chapterRefs')) = 'ARRAY'
+                        AND NOT <include refid="hasSharedContent"/>
                     THEN EXISTS (
                         SELECT 1 FROM JSON_TABLE(COALESCE(kb_question.v2_record_json, JSON_OBJECT()),
                             '$.metadata.chapterRefs[*]' COLUMNS (node_id BIGINT PATH '$.nodeId')) AS refs
@@ -190,7 +175,23 @@
                         JOIN kb_outline o ON o.id=n.outline_id
                         WHERE 1=1 <include refid="chapterConditions"/>
                     )
-                    ELSE <include refid="inferredChapterFilter"/>
+                    WHEN <include refid="existingKpDirectoryMatch"/> THEN 1
+                    <if test="productChapterInference">
+                        <!-- Only an exact frozen reference can require the additional candidate lookup. -->
+                        WHEN kb_question.status='READY'
+                            AND <include refid="canInferMissingChapter"/>
+                            AND EXISTS (
+                                SELECT 1 FROM kb_product_question linked
+                                WHERE <include refid="frozenQuestionMatch"><property name="linkAlias" value="linked"/></include>
+                            )
+                        THEN EXISTS (
+                            SELECT 1 FROM kb_outline_node n
+                            JOIN kb_outline o ON o.id=n.outline_id AND <include refid="confirmedQuestionTextbook"/>
+                            WHERE n.id=(<include refid="inferredChapterNode"><property name="allowPointOnly" value="0"/></include>)
+                            <include refid="chapterConditions"/>
+                        )
+                    </if>
+                    ELSE 0
                 END
             </if>
             <if test="sourceIds != null">
@@ -242,7 +243,7 @@
         </choose>
         <include refid="outlineNodeScope"><property name="nodeColumn" value="n.id"/></include>
     </sql>
-    <sql id="inferredChapterFilter">
+    <sql id="existingKpDirectoryMatch">
         <choose>
             <when test="textbookFiltered">
                 EXISTS(
@@ -277,7 +278,7 @@
         </choose>
     </sql>
     <sql id="textbookConditions">
-        o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED' AND o.subject=kb_question.subject
+        <include refid="confirmedQuestionTextbook"/>
         <if test="outlineId != null">AND o.id=#{outlineId}</if>
         <if test="stage == 'PRIMARY'">AND o.grade IN ('G1','G2','G3','G4','G5','G6')</if>
         <if test="stage == 'JUNIOR'">AND o.grade IN ('G7','G8','G9')</if>
@@ -290,6 +291,104 @@
                     ELSE o.textbook_version
                 END = #{textbookVersion}
         </if>
+    </sql>
+    <sql id="confirmedQuestionTextbook">
+        o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED' AND o.subject=kb_question.subject
+    </sql>
+    <sql id="effectiveChapterRows">
+        SELECT refs.seq, refs.outline_node_id AS node_id
+        FROM kb_question_content content
+        JOIN kb_question_content_chapter refs ON refs.content_id=content.id
+        WHERE content.public_question_id=kb_question.id AND content.current_revision_id IS NOT NULL
+        UNION ALL
+        SELECT refs.seq, refs.node_id
+        FROM JSON_TABLE(COALESCE(kb_question.v2_record_json, JSON_OBJECT()),
+            '$.metadata.chapterRefs[*]' COLUMNS (
+                seq FOR ORDINALITY, node_id BIGINT PATH '$.nodeId' NULL ON EMPTY NULL ON ERROR
+            )) refs
+        WHERE NOT <include refid="hasSharedContent"/>
+        UNION ALL
+        SELECT 0, (<include refid="inferredChapterNode"><property name="allowPointOnly" value="1"/></include>)
+        WHERE kb_question.status='READY' AND <include refid="canInferMissingChapter"/>
+    </sql>
+    <sql id="canInferMissingChapter">
+        COALESCE(JSON_TYPE(JSON_EXTRACT(kb_question.v2_record_json, '$.metadata.chapterRefs'))='ARRAY', 0)=0
+        AND NOT EXISTS (
+            SELECT 1 FROM kb_question_content content
+            LEFT JOIN kb_question_content_chapter refs ON refs.content_id=content.id
+            WHERE content.public_question_id=kb_question.id
+              AND (content.current_revision_id IS NULL OR refs.content_id IS NOT NULL)
+        )
+    </sql>
+    <sql id="inferredChapterNode">
+        SELECT MIN(candidates.node_id)
+        FROM (
+            SELECT nk.node_id, 0 AS from_product
+            FROM (
+                SELECT refs.kp_id
+                FROM kb_question_content content JOIN kb_question_content_kp refs ON refs.content_id=content.id
+                WHERE content.public_question_id=kb_question.id AND content.current_revision_id IS NOT NULL
+                UNION ALL
+                SELECT refs.kp_id FROM kb_question_kp refs
+                WHERE refs.question_id=kb_question.id AND NOT <include refid="hasSharedContent"/>
+            ) points
+            JOIN kb_kp k ON k.id=points.kp_id AND k.subject=kb_question.subject
+            JOIN kb_outline_node_kp nk ON nk.kp_id=k.id
+            JOIN kb_outline_node n ON n.id=nk.node_id
+            JOIN kb_kp_outline ko ON ko.kp_id=k.id AND ko.outline_id=n.outline_id
+            JOIN kb_outline o ON o.id=n.outline_id AND <include refid="confirmedQuestionTextbook"/>
+            <if test="productChapterInference">
+                UNION ALL
+                <include refid="productChapterCandidates"/>
+            </if>
+        ) candidates
+        HAVING MIN(candidates.node_id)=MAX(candidates.node_id)
+           AND (${allowPointOnly}=1 OR MAX(candidates.from_product)=1)
+    </sql>
+    <sql id="frozenQuestionMatch">
+        ${linkAlias}.question_id=kb_question.id AND ${linkAlias}.question_row_version=kb_question.row_version
+        AND ${linkAlias}.stem_hash=kb_question.stem_hash
+    </sql>
+    <sql id="productChapterCandidates">
+        <!-- Anchor the reverse lookup at this question instead of scanning the product shelf during pagination. -->
+        SELECT STRAIGHT_JOIN n.id AS node_id, 1 AS from_product
+        FROM kb_product_question pq FORCE INDEX FOR JOIN (idx_product_question)
+        JOIN kb_product product ON product.id=pq.product_id
+        JOIN kb_product_profile profile ON profile.product_id=product.id
+            AND profile.catalog_status='READY' AND profile.subject=kb_question.subject
+        JOIN kb_asset asset ON asset.asset_id=product.asset_id AND asset.status='READY'
+        JOIN kb_product_outline_scope product_scope
+            ON product_scope.product_id=product.id AND product_scope.scope_kind='CHAPTERS'
+        JOIN kb_product_outline_scope_node refs ON refs.scope_id=product_scope.id
+        JOIN kb_outline_node n ON n.id=refs.node_id
+        JOIN kb_outline o ON o.id=n.outline_id AND o.id=product_scope.outline_id
+            AND <include refid="confirmedQuestionTextbook"/>
+        WHERE <include refid="frozenQuestionMatch"><property name="linkAlias" value="pq"/></include>
+          AND (product.render_job_id IS NULL OR EXISTS (
+              SELECT 1 FROM kb_render_job job WHERE job.id=product.render_job_id AND job.status='SUCCEEDED'
+          ))
+          AND (
+              EXISTS (
+                  SELECT 1 FROM kb_product_work_member work_member
+                  JOIN kb_product_work_version work_version ON work_version.id=work_member.version_id
+                      AND work_version.state='READY' AND work_version.main_product_id=product.id
+                  JOIN kb_product_work work ON work.id=work_version.work_id
+                      AND work.current_version_id=work_version.id AND work.state='ACTIVE'
+                  WHERE work_member.product_id=product.id AND work_member.role='MAIN'
+              )
+              OR (
+                  NOT EXISTS (SELECT 1 FROM kb_product_work_member work_member WHERE work_member.product_id=product.id)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM kb_product_work work
+                      WHERE work.main_root_id=COALESCE(product.root_product_id,product.id)
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM kb_product newer
+                      WHERE newer.root_product_id=COALESCE(product.root_product_id,product.id)
+                        AND newer.version_no &gt; product.version_no
+                  )
+              )
+          )
     </sql>
     <sql id="questionBodyColumns">
         kb_question.*, EXISTS(

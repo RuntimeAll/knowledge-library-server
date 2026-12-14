@@ -7,7 +7,9 @@ import static com.ruoyi.knowledge.service.impl.KnowledgeRules.ids;
 import static com.ruoyi.knowledge.service.impl.KnowledgeRules.text;
 import static com.ruoyi.knowledge.service.impl.KnowledgeRules.version;
 
+import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.knowledge.domain.KbDerivation;
 import com.ruoyi.knowledge.domain.KbKp;
 import com.ruoyi.knowledge.domain.KbOccurrence;
@@ -125,6 +127,8 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
                 { throw new ServiceException("维护查询需要题目查看权限", 403); }
             query.setApprovalJson(null);
         }
+        boolean chapterFilter = query.isTextbookFiltered() || query.getOutlineId() != null || query.getOutlineNodeId() != null;
+        query.useProductChapterInference(chapterFilter && canReadProductChapterEvidence());
         List<KbQuestion> page = query.isMisiaiPublicationEnabled() ? selectTeacherPage(query) : mapper.selectList(query);
         if (page.isEmpty()) return page;
         List<Long> questionIds = page.stream().map(KbQuestion::getId).toList();
@@ -202,11 +206,19 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
     @Override
     @Transactional(readOnly = true)
     public void includeChapterNames(KbQuestion question) {
-        if (com.ruoyi.common.utils.SecurityUtils.hasPermi("knowledge:outline:query")
-                && question.getV2RecordJson() != null) {
+        if (SecurityUtils.hasPermi("knowledge:outline:query")) {
             question.setChapterNames(mapper.selectChapterNames(question.getId(), question.getRowVersion(),
-                    question.getContentRevisionId()));
+                    question.getContentRevisionId(), canReadProductChapterEvidence()));
         }
+    }
+
+    private static boolean canReadProductChapterEvidence() {
+        var authentication = SecurityUtils.getAuthentication();
+        return authentication != null && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof LoginUser login
+                && login.getPermissions() != null
+                && SecurityUtils.hasPermi(login.getPermissions(), "knowledge:outline:query")
+                && SecurityUtils.hasPermi(login.getPermissions(), "knowledge:product:query");
     }
 
     @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "QUESTION")

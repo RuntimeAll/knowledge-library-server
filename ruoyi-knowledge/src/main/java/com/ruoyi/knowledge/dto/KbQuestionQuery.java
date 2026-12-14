@@ -11,6 +11,7 @@ public class KbQuestionQuery {
     private List<Long> ids;
     private String approvalJson;
     private boolean misiaiPublicationEnabled;
+    private boolean productChapterInference;
     private Integer pageNum = 1;
     private Integer pageSize = 10;
     public String getPurpose() { return purpose; }
@@ -23,6 +24,9 @@ public class KbQuestionQuery {
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isMisiaiPublicationEnabled() { return misiaiPublicationEnabled; }
     public void useMisiaiPublication(boolean enabled) { misiaiPublicationEnabled = enabled; }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isProductChapterInference() { return productChapterInference; }
+    public void useProductChapterInference(boolean enabled) { productChapterInference = enabled; }
     public Integer getPageNum() { return pageNum; }
     public void setPageNum(Integer value) { pageNum = value; }
     public Integer getPageSize() { return pageSize; }

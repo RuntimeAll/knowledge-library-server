@@ -100,7 +100,7 @@ class KbQuestionBatchMapperTest {
         assertTrue(predicates.contains("$.metadata.chapterRefs[*]"));
         assertTrue(predicates.contains("JOIN kb_kp_outline ko ON ko.kp_id=qk.kp_id"));
         assertTrue(predicates.contains("o.status='CONFIRMED'"));
-        assertEquals(List.of("term", "term"), names);
+        assertEquals(List.of("term", "term", "term"), names);
     }
 
     @Test
@@ -119,6 +119,7 @@ class KbQuestionBatchMapperTest {
         assertTrue(predicates.contains("o.grade IN ('G7','G8','G9') AND o.grade=? AND o.term=?"));
         assertFalse(predicates.contains("JOIN kb_kp_outline"));
         assertEquals(List.of("outlineId", "grade", "term", "textbookVersion", "outlineNodeId",
+                "outlineId", "grade", "term", "textbookVersion", "outlineNodeId",
                 "outlineId", "grade", "term", "textbookVersion", "outlineNodeId"), names);
     }
 
@@ -204,7 +205,7 @@ class KbQuestionBatchMapperTest {
         assertTrue(bound.getSql().contains("n.outline_id=?"));
         assertTrue(bound.getSql().contains("n.id=?"));
         assertTrue(bound.getSql().contains("kb_outline_node_kp"));
-        assertTrue(bound.getSql().contains("kb_question.difficulty_level IN"));
+        assertTrue(bound.getSql().replaceAll("\\s+", " ").contains("kb_question.difficulty_level ) IN"));
         assertThrows(com.ruoyi.common.exception.ServiceException.class, () -> query.setDifficultyLevels(List.of(2, 2)));
     }
 
@@ -217,14 +218,32 @@ class KbQuestionBatchMapperTest {
         var direct = assertMatchingCountScope(query);
         assertTrue(direct.getSql().contains("n.id IN"));
         assertTrue(direct.getSql().contains("nk.node_id IN"));
-        assertEquals(8, direct.getParameterMappings().size());
+        assertEquals(12, direct.getParameterMappings().size());
 
         query.setGrade("G8");
         var textbook = assertMatchingCountScope(query);
-        assertEquals(2, textbook.getSql().split("n.id IN", -1).length - 1);
+        assertEquals(3, textbook.getSql().split("n.id IN", -1).length - 1);
 
         query.useOutlineSubtree(List.of());
-        assertEquals(2, assertMatchingCountScope(query).getSql().split("AND 1=0", -1).length - 1);
+        assertEquals(3, assertMatchingCountScope(query).getSql().split("AND 1=0", -1).length - 1);
+    }
+
+    @Test
+    void productChapterEvidenceOnlySupplementsTheAuthorizedDirectoryScope() {
+        var query = new KbQuestionQuery();
+        query.useProductChapterInference(true);
+        assertFalse(assertMatchingCountScope(query).getSql().contains("kb_product_question"));
+
+        query.setOutlineNodeId(25L);
+        var sql = assertMatchingCountScope(query).getSql();
+        assertTrue(sql.contains("pq.question_row_version=kb_question.row_version"));
+        assertTrue(sql.contains("pq.stem_hash=kb_question.stem_hash"));
+        assertTrue(sql.indexOf("WHERE qk.question_id=kb_question.id") < sql.indexOf("FROM kb_product_question linked"));
+        assertTrue(sql.contains("0=1 OR MAX(candidates.from_product)=1"));
+        assertFalse(sql.contains("LATERAL"));
+
+        query.useProductChapterInference(false);
+        assertFalse(assertMatchingCountScope(query).getSql().contains("kb_product_question"));
     }
 
     @Test
