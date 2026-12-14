@@ -61,7 +61,8 @@ public class PublicationMaterialLinkService {
         var scope = Selection.read(row, service.mapper, service.support);
         var page = material.snapshot(scope);
         var current = service.mapper.activeMaterialLink(id);
-        boolean verifiedPreviously = current != null && Objects.equals(frozen(current).page(), page);
+        boolean verifiedPreviously = current != null
+                && PublicationMaterialLinkAssets.sameMaterial(frozen(current).page(), page);
         if (!verifiedPreviously) { material.verifyOriginals(page); }
         return service.support.transaction(() -> finishIssue(id, command, page, verifiedPreviously ? current.id : null));
     }
@@ -74,7 +75,7 @@ public class PublicationMaterialLinkService {
         requireVersions(row, command);
         material.requireCurrent(page, Selection.read(row, service.mapper, service.support));
         var current = service.mapper.activeMaterialLink(id);
-        if (current != null && Objects.equals(frozen(current).page(), page)) {
+        if (current != null && PublicationMaterialLinkAssets.sameMaterial(frozen(current).page(), page)) {
             insert(row, command, ALIAS, current.id, List.of(command.reason()));
             return link(row, current);
         }

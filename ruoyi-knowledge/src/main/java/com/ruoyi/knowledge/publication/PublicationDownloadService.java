@@ -33,9 +33,7 @@ public class PublicationDownloadService {
                 throw fail(409, "STATE_CONFLICT", "尚无当前版本的成功发售记录");
             }
             var snapshot = service.support.decode(sale.snapshotJson, Snapshot.class);
-            var current = checks.evaluate(row, sale);
-            if (!"PASSED".equals(current.status) || snapshot == null || snapshot.check() == null
-                    || !Objects.equals(current.dependencyHash, snapshot.check().dependencyHash)) {
+            if (!checks.isCurrent(row, sale, snapshot, service.graph.read(row))) {
                 throw fail(409, "DEPENDENCY_CHANGED", "资料依据已变化，请撤回重检后重新发售");
             }
             var asset = assets.requireReady(row.shareAssetId);

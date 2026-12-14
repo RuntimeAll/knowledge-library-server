@@ -97,11 +97,32 @@ public class PublicationMaterialLinkAssets {
 
     void requireCurrent(Page released, Selection current) {
         try {
-            if (!Objects.equals(released, snapshot(current))) { throw changed(); }
+            if (!sameMaterial(released, snapshot(current))) { throw changed(); }
         } catch (PublicationException e) {
             if (e.getCode() != 422) { throw e; }
             throw changed();
         }
+    }
+
+    /** Published bytes and their presentation are stable across catalogue-only product edits. */
+    static boolean sameMaterial(Page released, Page current) {
+        if (!Objects.equals(released.selection(), current.selection())
+                || !Objects.equals(released.images(), current.images())
+                || released.products() == null || released.products().size() != current.products().size()) {
+            return false;
+        }
+        for (int i = 0; i < released.products().size(); i++) {
+            if (!sameProduct(released.products().get(i), current.products().get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean sameProduct(Product released, Product current) {
+        return released != null && Objects.equals(released.productId(), current.productId())
+                && Objects.equals(released.title(), current.title())
+                && Objects.equals(released.media(), current.media());
     }
 
     KbAsset requireAsset(Page page, Long assetId, boolean downloadsEnabled) {
@@ -114,7 +135,7 @@ public class PublicationMaterialLinkAssets {
             if (product.isPresent()) {
                 Product claimed = product.get();
                 var fact = productFacts(List.of(claimed.productId())).get(claimed.productId());
-                if (!Objects.equals(claimed, product(fact, current))) { throw missing(); }
+                if (!sameProduct(claimed, product(fact, current))) { throw missing(); }
             } else if (!Objects.equals(image.orElseThrow().media(), media(current, false))) { throw missing(); }
             return current;
         } catch (PublicationException e) {

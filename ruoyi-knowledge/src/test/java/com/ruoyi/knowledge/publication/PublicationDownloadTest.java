@@ -49,7 +49,7 @@ class PublicationDownloadTest {
         passed = new CheckResult(); passed.status = "PASSED"; passed.dependencyHash = "same";
         sale = new PublicationOperation(); sale.id = 2L; sale.contentVersion = 1L; sale.action = "SALE"; sale.status = "SUCCEEDED";
         sale.snapshotJson = service.support.encode(new Snapshot(input, passed)); when(mapper.getOperation(1L, 2L)).thenReturn(sale);
-        when(gate.evaluate(row, sale)).thenReturn(passed);
+        when(gate.isCurrent(eq(row), eq(sale), any(Snapshot.class), nullable(Input.class))).thenReturn(true);
         KbAsset png = asset(7L, "image/png", "IMPORT_RESOURCE", image); when(assets.requireReady(7L)).thenReturn(png);
         when(assets.openContent(7L)).thenAnswer(i -> new ByteArrayInputStream(image));
         when(mapper.relationRefs(any())).thenReturn(List.of(relation("PRODUCT", 20L), relation("QUESTION", 21L), relation("SOURCE", 22L), relation("KP", 23L), relation("OUTLINE", 24L)));
@@ -89,9 +89,9 @@ class PublicationDownloadTest {
     }
     @Test void signingRejectsChangedDependenciesOtherOwnersWrongAssetsAndPublicPageMode() {
         var downloads = new PublicationDownloadService(service, gate, assets);
-        CheckResult changed = new CheckResult(); changed.status = "PASSED"; changed.dependencyHash = "changed"; when(gate.evaluate(row, sale)).thenReturn(changed);
+        when(gate.isCurrent(eq(row), eq(sale), any(Snapshot.class), nullable(Input.class))).thenReturn(false);
         assertEquals("DEPENDENCY_CHANGED", assertThrows(PublicationException.class, () -> downloads.issue(1L)).getDetail().errorCode());
-        when(gate.evaluate(row, sale)).thenReturn(passed); assets.requireReady(8L).setContentType("text/html");
+        when(gate.isCurrent(eq(row), eq(sale), any(Snapshot.class), nullable(Input.class))).thenReturn(true); assets.requireReady(8L).setContentType("text/html");
         assertThrows(PublicationException.class, () -> downloads.issue(1L));
         properties.setDeliveryMode(PublicationProperties.DeliveryMode.PUBLIC_PAGE); assertThrows(PublicationException.class, () -> downloads.issue(1L));
         properties.setDeliveryMode(PublicationProperties.DeliveryMode.OSS_DOWNLOAD);
@@ -118,7 +118,7 @@ class PublicationDownloadTest {
         assertNull(properties.getPublicBaseUrl()); assertNull(properties.getPageTemplateAssetId());
     }
     @Test void temporaryLedgerFailureReturnsUnavailableWithoutSigning() {
-        when(gate.evaluate(row, sale)).thenThrow(new IllegalStateException("private filesystem path"));
+        when(gate.isCurrent(eq(row), eq(sale), any(Snapshot.class), nullable(Input.class))).thenThrow(new IllegalStateException("private filesystem path"));
         PublicationException failure = assertThrows(PublicationException.class, () -> new PublicationDownloadService(service, gate, assets).issue(1L));
         assertEquals(503, failure.getCode()); assertFalse(failure.getMessage().contains("private filesystem"));
         verify(assets, never()).publicationDownload(any());

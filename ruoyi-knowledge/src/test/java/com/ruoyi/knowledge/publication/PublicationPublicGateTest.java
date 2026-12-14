@@ -22,13 +22,13 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class PublicationPublicGateTest {
     @Test void temporaryDependencyFailureDoesNotPermanentlyDisableShare() {
-        Fixture f = new Fixture(); when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class), any(Snapshot.class), nullable(Input.class))).thenThrow(new IllegalStateException("temporary"));
+        Fixture f = new Fixture(); when(f.checks.isCurrent(eq(f.row), any(PublicationOperation.class), any(Snapshot.class), nullable(Input.class))).thenThrow(new IllegalStateException("temporary"));
         PublicationException error = assertThrows(PublicationException.class, () -> f.publicApi.relations(f.row.shareCode, new RelationQuery()));
         assertEquals(503, error.getCode()); verify(f.mapper, never()).updatePublication(any());
     }
     @Test void provenDependencyChangeRejectsLiveRelationsButKeepsFrozenMaterials() {
-        Fixture f = new Fixture(); CheckResult changed = new CheckResult(); changed.status = "PASSED"; changed.dependencyHash = "changed";
-        when(f.checks.evaluate(eq(f.row), any(PublicationOperation.class), any(Snapshot.class), nullable(Input.class))).thenReturn(changed);
+        Fixture f = new Fixture();
+        when(f.checks.isCurrent(eq(f.row), any(PublicationOperation.class), any(Snapshot.class), nullable(Input.class))).thenReturn(false);
         assertEquals(404, assertThrows(PublicationException.class, () -> f.publicApi.relations(f.row.shareCode, new RelationQuery())).getCode());
         assertEquals("READY", f.row.shareState); verify(f.mapper, never()).updatePublication(any());
         assertEquals("定稿标题", f.publicApi.get(f.row.shareCode).title());

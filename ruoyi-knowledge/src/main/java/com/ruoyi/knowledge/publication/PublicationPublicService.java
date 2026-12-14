@@ -8,7 +8,6 @@ import com.ruoyi.knowledge.publication.PublicationModels.ProductFact;
 import com.ruoyi.knowledge.publication.PublicationModels.ReleaseFacts;
 import com.ruoyi.knowledge.publication.PublicationModels.ShareInput;
 import com.ruoyi.knowledge.publication.PublicationModels.Page;
-import com.ruoyi.knowledge.publication.PublicationModels.CheckResult;
 import com.ruoyi.knowledge.publication.PublicationModels.QuestionCheck;
 import com.ruoyi.knowledge.publication.PublicationModels.SourceEvidence;
 import com.ruoyi.knowledge.publication.PublicationModels.Snapshot;
@@ -194,8 +193,7 @@ public class PublicationPublicService {
     private LivePublication requireLive(LivePublication live) {
         try {
             Input currentInput = service.graph.read(live.row());
-            CheckResult current = checks.evaluate(live.row(), live.sale(), live.snapshot(), currentInput);
-            if (!"PASSED".equals(current.status) || !Objects.equals(current.dependencyHash, live.snapshot().check().dependencyHash)) {
+            if (!checks.isCurrent(live.row(), live.sale(), live.snapshot(), currentInput)) {
                 // Current questions can change. Reject live relations without invalidating the published material.
                 throw unavailable();
             }

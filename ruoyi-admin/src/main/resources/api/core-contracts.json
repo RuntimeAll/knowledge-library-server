@@ -15911,6 +15911,236 @@
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
       }
     },
+    "publication.catalogContinuityBaseline": {
+      "group": "review",
+      "action": "REVIEW",
+      "summary": "冻结在售资料的教材迁挂基线",
+      "responsibility": "校验并记录当前发售、独立题目审批、发布物料和拟迁挂的同版教材及章节。此操作仅登记基线，题目和已经发布的资料无需重发。",
+      "prdRefs": [
+        "PRD-012"
+      ],
+      "contractRefs": [
+        ".prd_ccw/PRD-012/PRD-012-01-发布台融入知识库/对接接口/发布台接口契约.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:publication:check') && @ss.hasPermi('knowledge:publication:sale')",
+      "invocationRules": {
+        "pagination": "不适用，按一条在售资料登记。",
+        "limits": "同一已核实教材版次，最多 100 个一一对应章节和 500 道具有当前独立审批的实际发售题目。",
+        "idempotency": "同操作者、同操作键和相同完整输入返回原基线回执。",
+        "concurrency": "校验当前发布行版本、内容版本、成功发售和关联依赖后保存基线。",
+        "partialSuccess": "基线与操作回执同事务保存。",
+        "recovery": "响应未知时，先查询原操作键，再按原请求重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 400,
+          "code": 400,
+          "condition": "请求格式或必填字段无效。",
+          "message": "INVALID_REQUEST",
+          "retryable": false,
+          "recovery": "按接口字段修正请求。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "没有有效的登录凭据。",
+          "message": "UNAUTHORIZED",
+          "retryable": false,
+          "recovery": "使用有权限的本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少任一操作权限或超出账号可管理的发布范围。",
+          "message": "FORBIDDEN",
+          "retryable": false,
+          "recovery": "由具备检查和发售权限并能管理本资料的账号执行。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "发布资料不存在。",
+          "message": "NOT_FOUND",
+          "retryable": false,
+          "recovery": "先读回真实的发布资料编号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "发售版本、章节证据、题目审批、公开物料或原操作键与本次请求不符。",
+          "message": "CATALOG_CONTINUITY_BLOCKED",
+          "retryable": false,
+          "recovery": "查回现行资料、独立审批和原批次，核对变更后再处理。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "题目审批依据暂不可核对。",
+          "message": "DEPENDENCY_UNAVAILABLE",
+          "retryable": true,
+          "recovery": "查回原操作，再以原请求和原键重试。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "operationId": "900101",
+          "publicationId": "900012",
+          "saleOperationId": "900020",
+          "contentVersion": "3",
+          "action": "CATALOG_BASELINE"
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "发现教材迁挂以外的变化，请重新核对发售依据",
+        "data": {
+          "errorCode": "CATALOG_CONTINUITY_BLOCKED",
+          "retryable": false,
+          "issues": [],
+          "operation": null
+        }
+      },
+      "requestExample": {
+        "operationKey": "docs:publication:catalog-baseline:1",
+        "rowVersion": "5",
+        "contentVersion": "3",
+        "fromOutlineId": "900030",
+        "toOutlineId": "900040",
+        "chapterIds": {
+          "900031": "900041"
+        },
+        "evidence": "已核对同版教材目录和该章节的印刷页码，保留实际核查依据。"
+      },
+      "parameterDescriptions": {
+        "id": "发布资料稳定编号。",
+        "code": "若依业务码。HTTP 200 时仍须检查业务码。",
+        "msg": "对外提示。",
+        "operationKey": "同一发布资料内的稳定操作键。1 至 128 个字符。同键重试需原操作者使用相同请求。",
+        "data.operationId": "本次基线或确认操作的编号字符串。",
+        "data.publicationId": "发布资料编号字符串。",
+        "data.saleOperationId": "既有成功发售操作的编号字符串。",
+        "data.contentVersion": "既有发售的内容版本字符串。",
+        "data.action": "基线操作返回 CATALOG_BASELINE，确认操作返回 CATALOG_CONTINUITY。",
+        "data.errorCode": "稳定业务错误标识。",
+        "rowVersion": "迁挂前刚读回的发布行版本字符串。",
+        "contentVersion": "当前发布内容版本字符串。",
+        "fromOutlineId": "现行发售所涉及的原教材大纲编号字符串。",
+        "toOutlineId": "已核实同一版次的目标大纲编号字符串。",
+        "chapterIds": "原章节编号到目标章节编号的映射，须完整覆盖发售涉及的章节，最多 100 项。",
+        "evidence": "教材版本、目录和章节对应的核对依据，最多 1000 字符。"
+      }
+    },
+    "publication.catalogContinuityConfirm": {
+      "group": "review",
+      "action": "REVIEW",
+      "summary": "确认教材迁挂后的在售关联",
+      "responsibility": "读取题目当前版本的独立审批和实际迁挂关系，核对基线以来的改动。符合条件后另记关联续用回执，保留原发售、公开地址和物料。",
+      "prdRefs": [
+        "PRD-012"
+      ],
+      "contractRefs": [
+        ".prd_ccw/PRD-012/PRD-012-01-发布台融入知识库/对接接口/发布台接口契约.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:publication:check') && @ss.hasPermi('knowledge:publication:sale')",
+      "invocationRules": {
+        "pagination": "不适用，按一条在售资料和一份基线确认。",
+        "limits": "基线必须属于当前成功发售和内容版本。题目已依据迁挂后的事实完成独立审核，实际题位和非本次目录关系均须相符。",
+        "idempotency": "同操作者、同操作键和相同完整输入返回原确认回执。",
+        "concurrency": "读取当前发售和现行审核依据，无符合条件的结果时拒绝确认。并发出现新的续用回执须重新核验。",
+        "partialSuccess": "确认及其证据同事务保存；此接口不发起题目审核。",
+        "recovery": "状态未知时查原操作键。发现实质变化须核实当前发售依赖后办理。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 400,
+          "code": 400,
+          "condition": "请求格式或必填字段无效。",
+          "message": "INVALID_REQUEST",
+          "retryable": false,
+          "recovery": "按接口字段修正请求。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "没有有效的登录凭据。",
+          "message": "UNAUTHORIZED",
+          "retryable": false,
+          "recovery": "使用有权限的本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少任一操作权限或超出账号可管理的发布范围。",
+          "message": "FORBIDDEN",
+          "retryable": false,
+          "recovery": "由具备检查和发售权限并能管理本资料的账号执行。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "发布资料不存在。",
+          "message": "NOT_FOUND",
+          "retryable": false,
+          "recovery": "先读回真实的发布资料编号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "发售版本、章节证据、题目审批、公开物料或原操作键与本次请求不符。",
+          "message": "CATALOG_CONTINUITY_BLOCKED",
+          "retryable": false,
+          "recovery": "查回现行资料、独立审批和原批次，核对变更后再处理。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "题目审批依据暂不可核对。",
+          "message": "DEPENDENCY_UNAVAILABLE",
+          "retryable": true,
+          "recovery": "查回原操作，再以原请求和原键重试。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "operationId": "900102",
+          "publicationId": "900012",
+          "saleOperationId": "900020",
+          "contentVersion": "3",
+          "action": "CATALOG_CONTINUITY"
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "发现教材迁挂以外的变化，请重新核对发售依据",
+        "data": {
+          "errorCode": "CATALOG_CONTINUITY_BLOCKED",
+          "retryable": false,
+          "issues": [],
+          "operation": null
+        }
+      },
+      "requestExample": {
+        "operationKey": "docs:publication:catalog-confirm:1",
+        "baselineId": "900101"
+      },
+      "parameterDescriptions": {
+        "id": "发布资料稳定编号。",
+        "code": "若依业务码。HTTP 200 时仍须检查业务码。",
+        "msg": "对外提示。",
+        "operationKey": "同一发布资料内的稳定操作键。1 至 128 个字符。同键重试需原操作者使用相同请求。",
+        "data.operationId": "本次基线或确认操作的编号字符串。",
+        "data.publicationId": "发布资料编号字符串。",
+        "data.saleOperationId": "既有成功发售操作的编号字符串。",
+        "data.contentVersion": "既有发售的内容版本字符串。",
+        "data.action": "基线操作返回 CATALOG_BASELINE，确认操作返回 CATALOG_CONTINUITY。",
+        "data.errorCode": "稳定业务错误标识。",
+        "baselineId": "对应同一发布、内容版本和成功发售操作的已完成基线编号字符串。"
+      }
+    },
     "publication.check": {
       "group": "review",
       "action": "REVIEW",

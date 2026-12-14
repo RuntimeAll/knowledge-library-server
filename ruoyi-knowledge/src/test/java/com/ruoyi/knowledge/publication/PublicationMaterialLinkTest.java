@@ -116,6 +116,30 @@ class PublicationMaterialLinkTest {
                 () -> f.links.asset(7L, f.id(published), f.token(published), 11L)).getCode());
     }
 
+    @Test void catalogueOnlyProductVersionChangeKeepsOriginalLinkButFileChangeInvalidatesIt() {
+        var f = new Fixture();
+        Link published = f.links.issue(7L, f.command("issue"));
+        Long operation = f.id(published);
+        String token = f.token(published);
+        var originalView = f.links.view(7L, operation, token);
+
+        f.productFacts.get(0).rowVersion = 2L;
+        assertEquals(published, f.links.get(7L));
+        assertEquals(originalView, f.links.view(7L, operation, token));
+        assertEquals(11L, f.links.asset(7L, operation, token, 11L).getAssetId());
+        assertEquals(published, f.links.issue(7L, f.command("issue")));
+        assertEquals(published, f.links.issue(7L, f.command("catalogue-recheck")));
+        assertEquals(2, f.operations.size());
+        verify(f.assets, times(4)).openContent(anyLong());
+        verify(f.mapper, never()).invalidateMaterialLinks(anyLong(), anyString());
+
+        f.ready.get(11L).setObjectKey("fixtures/replaced-11");
+        assertFalse(f.links.get(7L).active());
+        assertEquals(404, assertThrows(PublicationException.class, () -> f.links.view(7L, operation, token)).getCode());
+        assertEquals(404,
+                assertThrows(PublicationException.class, () -> f.links.asset(7L, operation, token, 11L)).getCode());
+    }
+
     @Test void commonPageReadsFreezeTheSignVersionAndNeverExposeUnselectedAssets() {
         var f = new Fixture();
         f.row.topicKeywordsJson = "[\"七上\"]";
@@ -198,6 +222,7 @@ class PublicationMaterialLinkTest {
         final Publication row = new Publication();
         final List<PublicationBaiduFile> files = new ArrayList<>();
         final PublicationBaiduShare share = new PublicationBaiduShare();
+        final List<ProductFact> productFacts = new ArrayList<>();
         final Map<Long, KbAsset> ready = new HashMap<>();
         final Map<String, PublicationOperation> operations = new HashMap<>();
         final PublicationService publications;
@@ -250,7 +275,6 @@ class PublicationMaterialLinkTest {
 
         private void fixtureAssets() {
             var products = new ArrayList<PublicationProduct>();
-            var facts = new ArrayList<ProductFact>();
             for (int n = 1; n <= 3; n++) {
                 long assetId = 10 + n;
                 var kbAsset = fixtureAsset(assetId, "application/pdf", ("%PDF-1.7\nsynthetic" + n).getBytes(StandardCharsets.US_ASCII));
@@ -265,7 +289,7 @@ class PublicationMaterialLinkTest {
                 fact.rowVersion = 1L;
                 fact.assetId = assetId;
                 fact.sha256 = kbAsset.getSha256();
-                facts.add(fact);
+                productFacts.add(fact);
                 var mapping = new PublicationBaiduFile();
                 mapping.baiduShareId = 10L;
                 mapping.publicationProductId = product.id;
@@ -279,7 +303,7 @@ class PublicationMaterialLinkTest {
             when(mapper.products(7L)).thenReturn(products);
             when(mapper.productFacts(anyList())).thenAnswer(i -> {
                 List<Long> ids = i.getArgument(0);
-                return facts.stream().filter(f -> ids.contains(f.id)).toList();
+                return productFacts.stream().filter(f -> ids.contains(f.id)).toList();
             });
             fixtureAsset(14L, "image/jpeg", new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
             PublicationImage image = new PublicationImage();

@@ -306,6 +306,13 @@ public class KbReviewService {
         if (!failed.isEmpty()) { throw new ServiceException("以下题目尚不可正式使用：" + failed, 409); }
     }
 
+    /** Publication-only approval allows answers to be absent; a current standard approval is at least as strict. */
+    public static boolean allowsCatalogApprovalPolicy(String previous, String current) {
+        return ReviewPolicies.supported(previous) && ReviewPolicies.supported(current)
+                && (java.util.Objects.equals(previous, current)
+                    || (ReviewPolicies.PUBLICATION.equals(previous) && ReviewPolicies.STANDARD.equals(current)));
+    }
+
     public java.util.Map<Long,ReviewModels.ApprovalEvidence> freezeApprovals(List<Long> ids) {
         if (!gate.held()) { throw new IllegalStateException("Approval freeze requires the outer quality gate"); }
         var result=new java.util.HashMap<Long,ReviewModels.ApprovalEvidence>();

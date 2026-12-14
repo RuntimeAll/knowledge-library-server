@@ -67,6 +67,11 @@ q.item_locator AS itemLocator,q.answer_availability AS answerAvailability,q.answ
 <sql id="publicSaleFilter">publication_id=#{id} AND id=#{operationId} AND content_version=#{version} AND action='SALE' AND status='SUCCEEDED'</sql>
 <select id="publicSaleExists" resultType="boolean">SELECT EXISTS(SELECT 1 FROM kb_publication_operation WHERE <include refid="publicSaleFilter"/>)</select>
 <select id="publicSaleSnapshot" resultType="string">SELECT snapshot_json FROM kb_publication_operation WHERE <include refid="publicSaleFilter"/></select>
+<select id="catalogContinuity" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationOperation">
+ SELECT <include refid="colsPublicationOperation"/> FROM kb_publication_operation
+ WHERE publication_id=#{id} AND parent_operation_id=#{saleId} AND action='CATALOG_CONTINUITY' AND status='SUCCEEDED'
+ ORDER BY id DESC LIMIT 1
+</select>
 <select id="activeMaterialLink" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationOperation">
 SELECT <include refid="colsPublicationOperation"/> FROM kb_publication_operation
 WHERE publication_id=#{id} AND action='MATERIAL_LINK' AND status='SUCCEEDED' ORDER BY id DESC LIMIT 1
@@ -133,6 +138,43 @@ SELECT asset_id FROM kb_publication_image WHERE publication_id=#{query.publicati
 UNION SELECT p.asset_id FROM kb_product p JOIN products x ON x.id=p.id
 UNION SELECT a.asset_id FROM kb_source_asset a JOIN sources s ON s.id=a.source_id
 UNION SELECT a.asset_id FROM kb_question_asset a JOIN questions q ON q.id=a.question_id
+</select>
+<select id="catalogMediaFacts" resultType="string"><include refid="scopeCte"/>
+SELECT fact FROM (
+ SELECT CAST(JSON_ARRAY('PRODUCT',p.id,a.asset_id,a.status,a.purpose,a.content_type,a.file_size,a.sha256,
+     a.original_name,a.storage_provider,a.bucket_name,a.object_key) AS CHAR) AS fact
+ FROM kb_product p JOIN products x ON p.id=x.id LEFT JOIN kb_asset a ON a.asset_id=p.asset_id
+ UNION ALL
+ SELECT CAST(JSON_ARRAY('IMAGE',i.id,a.asset_id,a.status,a.purpose,a.content_type,a.file_size,a.sha256,
+     a.original_name,a.storage_provider,a.bucket_name,a.object_key) AS CHAR)
+ FROM kb_publication_image i LEFT JOIN kb_asset a ON a.asset_id=i.asset_id WHERE i.publication_id=#{query.publicationId}
+ UNION ALL
+ SELECT CAST(JSON_ARRAY('EVIDENCE',pp.id,a.asset_id,a.status,a.purpose,a.content_type,a.file_size,a.sha256,
+     a.original_name,a.storage_provider,a.bucket_name,a.object_key) AS CHAR)
+ FROM kb_publication_product pp LEFT JOIN kb_asset a ON a.asset_id=pp.evidence_asset_id
+ WHERE pp.publication_id=#{query.publicationId} AND pp.evidence_asset_id IS NOT NULL
+ UNION ALL
+ SELECT CAST(JSON_ARRAY('SOURCE',s.source_id,s.role,a.asset_id,a.status,a.purpose,a.content_type,a.file_size,a.sha256,
+     a.original_name,a.storage_provider,a.bucket_name,a.object_key) AS CHAR)
+ FROM kb_source_asset s JOIN sources x ON x.id=s.source_id LEFT JOIN kb_asset a ON a.asset_id=s.asset_id
+ UNION ALL
+ SELECT CAST(JSON_ARRAY('QUESTION',q.question_id,a.asset_id,a.status,a.purpose,a.content_type,a.file_size,a.sha256,
+     a.original_name,a.storage_provider,a.bucket_name,a.object_key) AS CHAR)
+ FROM kb_question_asset q JOIN questions x ON x.id=q.question_id LEFT JOIN kb_asset a ON a.asset_id=q.asset_id
+ UNION ALL
+ SELECT CAST(JSON_ARRAY('QUESTION_REVISION',q.id,SHA2(CAST(q.v2_record_json AS CHAR),256),
+     c.current_revision_id,c.content_hash) AS CHAR)
+ FROM kb_question q JOIN questions x ON x.id=q.id LEFT JOIN kb_question_content c ON c.public_question_id=q.id
+) facts ORDER BY fact
+</select>
+<select id="catalogKpSemantics" resultType="string"><include refid="scopeCte"/>
+SELECT fact FROM (
+ SELECT CAST(JSON_ARRAY('POINT', k.id, k.name, k.description, k.subject, k.remark) AS CHAR) AS fact
+ FROM kb_kp k JOIN points p ON p.id=k.id
+ UNION
+ SELECT CAST(JSON_ARRAY('EDGE', e.from_kp_id, e.to_kp_id, e.kind) AS CHAR)
+ FROM kb_kp_edge e WHERE e.from_kp_id IN (SELECT id FROM points) OR e.to_kp_id IN (SELECT id FROM points)
+) facts ORDER BY fact
 </select>
 <select id="dependencyFacts" resultType="string"><include refid="scopeCte"/>
 SELECT fact FROM (

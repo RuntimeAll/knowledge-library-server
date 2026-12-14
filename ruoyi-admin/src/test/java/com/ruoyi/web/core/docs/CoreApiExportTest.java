@@ -107,6 +107,7 @@ class CoreApiExportTest {
         assertFalse(document.contains("/pipeline/"));
         assertFalse(document.contains("/approve"));
         assertFalse(document.contains("/internal-contract-fixture"));
+        assertFalse(document.contains("/catalog-continuity/"));
         Path root = projectRoot();
         String digest = sourceDigest(root);
         Path output = root.resolve(".runtime/work/prd-009");
@@ -182,6 +183,9 @@ class CoreApiExportTest {
                 "GET /public/publications/material-links/{id}/{operationId}/{token}/materials",
                 "GET /public/publications/material-links/{id}/{operationId}/{token}/assets/{assetId}");
         assertTrue(exported.containsAll(expedited));
+        var continuityRoutes = Set.of("POST /knowledge/publications/{id}/catalog-continuity/baseline",
+                "POST /knowledge/publications/{id}/catalog-continuity/confirm");
+        assertTrue(exported.containsAll(continuityRoutes));
         var catalogueFollowups = Set.of("GET /knowledge/experiences/{id}/archived-sample", "PUT /knowledge/outline/coverage",
                 "GET /knowledge/product-library/{id}/versions/{versionId}/cover");
         assertTrue(exported.containsAll(catalogueFollowups));
@@ -203,7 +207,7 @@ class CoreApiExportTest {
         var intakeRoutes = Set.of("POST /knowledge/import/intake", "GET /knowledge/import/intake/environment",
                 "GET /knowledge/import/intake/source/{sourceId}/preflight", "GET /knowledge/import/intake/{batchId}");
         assertTrue(exported.containsAll(intakeRoutes));
-        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size()
+        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size(), exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
@@ -211,7 +215,8 @@ class CoreApiExportTest {
         assertTrue(exported.contains("POST /knowledge/client/tasks"));
         assertTrue(exported.contains("POST /knowledge/client/executions/claim"));
         assertTrue(exported.contains("GET /knowledge/experience-versions/options"));
-        assertEquals(27, exported.stream().filter(route -> route.contains("/publications") || route.equals("GET /p/{shareCode}")).count());
+        assertEquals(27 + continuityRoutes.size(),
+                exported.stream().filter(route -> route.contains("/publications") || route.equals("GET /p/{shareCode}")).count());
         assertTrue(exported.contains("POST /knowledge/question/{id}/approve"));
         assertFalse(exported.contains("GET /knowledge/question/list"));
         Path root = projectRoot();
@@ -345,6 +350,21 @@ class CoreApiExportTest {
         assertEquals("publication.materialLinkIssue", materialLink.path("post").path("operationId").asText());
         assertFalse(materialLink.path("post").path("security").isEmpty());
         assertFalse(materialLink.path("get").path("security").isEmpty());
+        String continuityPath = "/knowledge/publications/{id}/catalog-continuity/";
+        JsonNode baseline = spec.path("paths").path(continuityPath + "baseline").path("post");
+        JsonNode confirm = spec.path("paths").path(continuityPath + "confirm").path("post");
+        assertEquals("publication.catalogContinuityBaseline", baseline.path("operationId").asText());
+        assertEquals("publication.catalogContinuityConfirm", confirm.path("operationId").asText());
+        String permission = "@ss.hasPermi('knowledge:publication:check') && @ss.hasPermi('knowledge:publication:sale')";
+        for (JsonNode operation : List.of(baseline, confirm)) {
+            assertEquals(permission, operation.path("x-kb-permission-rule").asText());
+            assertTrue(operation.path("security").get(0).has("bearerAuth"));
+            assertTrue(operation.path("x-kb-business-errors").toString().contains("CATALOG_CONTINUITY_BLOCKED"));
+        }
+        String requestExample = "/requestBody/content/application~1json/example";
+        assertEquals("900041", baseline.at(requestExample + "/chapterIds/900031").asText());
+        assertEquals("5", baseline.at(requestExample + "/rowVersion").asText());
+        assertEquals("900101", confirm.at(requestExample + "/baselineId").asText());
         assertEquals("binary", spec.path("paths").path("/public/publications/material-links/{id}/{operationId}/{token}/assets/{assetId}")
                 .at("/get/responses/200/content/application~1octet-stream/schema/format").asText());
     }

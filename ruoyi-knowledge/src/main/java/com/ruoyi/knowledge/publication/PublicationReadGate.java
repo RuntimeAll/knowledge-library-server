@@ -36,7 +36,9 @@ public class PublicationReadGate {
         return evaluate(row, sale, service.support.decode(sale.snapshotJson, Snapshot.class), service.graph.read(row));
     }
     CheckResult evaluate(Publication row, PublicationOperation sale, Snapshot snapshot, Input input) {
-        OperationResult receipt = service.support.decode(sale.resultJson, OperationResult.class);
+        return evaluate(row, snapshot, input, service.support.decode(sale.resultJson, OperationResult.class));
+    }
+    CheckResult evaluate(Publication row, Snapshot snapshot, Input input, OperationResult receipt) {
         if (snapshot == null || snapshot.check() == null || receipt == null || receipt.questionResults == null) {
             throw PublicationSupport.fail(503, "DEPENDENCY_UNAVAILABLE", "发售证据暂不可核对");
         }
@@ -81,6 +83,23 @@ public class PublicationReadGate {
         result.status = result.blockingCount == 0 ? "PASSED" : "BLOCKED";
         result.dependencyHash = checks.dependency(row.id, input, result.items);
         return result;
+    }
+    boolean isCurrent(Publication row, PublicationOperation sale, Snapshot snapshot, Input input) {
+        if (snapshot == null || snapshot.check() == null) { return false; }
+        var checked = evaluate(row, sale, snapshot, input);
+        if ("PASSED".equals(checked.status) && Objects.equals(checked.dependencyHash, snapshot.check().dependencyHash)) {
+            return true;
+        }
+        var op = service.mapper.catalogContinuity(row.id, sale.id);
+        if (!PublicationCatalogContinuity.valid(op, row, sale, PublicationCatalogContinuity.ACCEPTED)) { return false; }
+        var accepted = service.support.decode(op.snapshotJson, PublicationCatalogContinuity.Accepted.class);
+        if (accepted == null || accepted.check() == null || accepted.receipt() == null
+                || accepted.check().dependencyHash == null || accepted.mediaHash() == null
+                || !accepted.mediaHash().equals(PublicationCatalogContinuity.mediaHash(service, row, accepted.check()))) {
+            return false;
+        }
+        var current = evaluate(row, new Snapshot(snapshot.publication(), accepted.check()), input, accepted.receipt());
+        return "PASSED".equals(current.status) && Objects.equals(current.dependencyHash, accepted.check().dependencyHash);
     }
     static boolean sameSaleDependencies(CheckResult current, CheckResult frozen) {
         if (!"PASSED".equals(current.status) || !Objects.equals(current.dependencyHash, frozen.dependencyHash)

@@ -66,6 +66,7 @@ public interface PublicationMapper {
     PublicationOperation getOperation(@Param("id") Long id, @Param("operationId") Long operationId);
     boolean publicSaleExists(@Param("id") Long id, @Param("operationId") Long operationId, @Param("version") Long version);
     String publicSaleSnapshot(@Param("id") Long id, @Param("operationId") Long operationId, @Param("version") Long version);
+    PublicationOperation catalogContinuity(@Param("id") Long id, @Param("saleId") Long saleId);
     PublicationOperation activeMaterialLink(@Param("id") Long id);
     int invalidateMaterialLinks(@Param("id") Long id, @Param("actor") String actor);
     PublicationOperation latestOperation(@Param("id") Long id);
@@ -80,6 +81,8 @@ public interface PublicationMapper {
     List<RelationFile> relationFiles(@Param("query") RelationQuery query);
     List<OutlineLocation> relationNodes(@Param("query") RelationQuery query);
     List<Long> allowedAssets(@Param("query") RelationQuery query);
+    List<String> catalogMediaFacts(@Param("query") RelationQuery query);
+    List<String> catalogKpSemantics(@Param("query") RelationQuery query);
     List<String> dependencyFacts(@Param("query") RelationQuery query);
     List<RelationLink> relationLinks(@Param("query") RelationQuery query);
     List<SourceEvidence> sourceEvidence(@Param("questionId") Long questionId);
