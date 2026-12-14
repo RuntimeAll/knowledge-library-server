@@ -170,12 +170,18 @@ public class PersonalQuestionService {
         requireVersion(current, version(edit.rowVersion()));
         var stored = mapper.copySnapshot(owner, id);
         long desired = version(edit.expectedContentRevisionId());
-        if (desired == 0) throw new ServiceException("expectedContentRevisionId 须为正整数", 400);
+        if (desired == 0) {
+            throw new ServiceException("expectedContentRevisionId 须为正整数", 400);
+        }
         QuestionRelationshipRevision.requireRevision(stored == null ? null : stored.revisionId(), desired);
         var snapshot = PersonalQuestionSnapshot.parse(stored.snapshot());
         QuestionRelationshipRevision.validateReferences(relationshipMapper, edit.metadata(), current.subject());
-        if (!QuestionRelationshipRevision.replace(snapshot, edit.metadata(), reason)) return copy(owner, current);
-        if (mapper.touchCopy(owner, id, current.rowVersion()) != 1) throw conflict();
+        if (!QuestionRelationshipRevision.replace(snapshot, edit.metadata(), reason)) {
+            return copy(owner, current);
+        }
+        if (mapper.touchCopy(owner, id, current.rowVersion()) != 1) {
+            throw conflict();
+        }
         long savedVersion = current.rowVersion() + 1;
         List<Long> assets = mapper.copyAssets(owner, List.of(id)).stream().map(AssetRef::assetId).toList();
         sharedContent.savePersonal(id, savedVersion, PersonalQuestionSnapshot.withIdentity(snapshot, id, savedVersion),

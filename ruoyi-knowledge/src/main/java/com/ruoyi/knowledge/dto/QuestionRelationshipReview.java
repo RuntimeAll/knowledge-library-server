@@ -13,16 +13,23 @@ public record QuestionRelationshipReview(boolean missingKp, boolean missingPrima
             "MISSING_CONTENT_REVISION", "NEEDS_REVIEW");
 
     public static void validateFilter(String filter) {
-        if (filter != null && !FILTERS.contains(filter))
+        if (filter != null && !FILTERS.contains(filter)) {
             throw new ServiceException("relationshipIssue 无效", 400);
+        }
     }
 
     public static QuestionRelationshipReview from(boolean missingKp, boolean hasPrimary, Long revision, String reason) {
         var reasons = new ArrayList<String>();
         boolean missingPrimary = !missingKp && !hasPrimary;
-        if (missingKp) reasons.add("MISSING_KP");
-        if (missingPrimary) reasons.add("MISSING_PRIMARY");
-        if (revision == null) reasons.add("MISSING_CONTENT_REVISION");
+        if (missingKp) {
+            reasons.add("MISSING_KP");
+        }
+        if (missingPrimary) {
+            reasons.add("MISSING_PRIMARY");
+        }
+        if (revision == null) {
+            reasons.add("MISSING_CONTENT_REVISION");
+        }
         return new QuestionRelationshipReview(missingKp, missingPrimary, !reasons.isEmpty(), revision == null,
                 List.copyOf(reasons), missingKp ? reason : null);
     }

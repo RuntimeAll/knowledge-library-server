@@ -43,8 +43,9 @@ public class KbKpServiceImpl implements IKbKpService {
     }
 
     public List<KbKp> list(KbKp query) {
-        if (query.getChapterIssue() != null && !Set.of("MISSING", "CONFLICT", "NEEDS_REVIEW").contains(query.getChapterIssue()))
+        if (query.getChapterIssue() != null && !Set.of("MISSING", "CONFLICT", "NEEDS_REVIEW").contains(query.getChapterIssue())) {
             throw new ServiceException("chapterIssue 无效", 400);
+        }
         if (Boolean.TRUE.equals(query.getMissingChapter()) && (query.getOutlineId() == null || query.getOutlineId() <= 0))
             throw new ServiceException("待挂章节查询须指定教材分册", 400);
         List<KbKp> page = mapper.selectList(query);
@@ -113,8 +114,9 @@ public class KbKpServiceImpl implements IKbKpService {
         mapper.lockGraph();
         validate(data);
         List<Long> matches = mapper.lockSameName(data.getSubject(), data.getName());
-        if (!matches.isEmpty())
+        if (!matches.isEmpty()) {
             throw new ServiceException("同学科已有同名考点 " + matches + "，请核对并复用或使用能区分概念的名称", 409);
+        }
         mapper.insert(data);
         saveOutlines(data);
         relations(data);
@@ -181,7 +183,9 @@ public class KbKpServiceImpl implements IKbKpService {
     }
 
     private void attachHierarchy(List<KbKp> items) {
-        if (items.isEmpty()) return;
+        if (items.isEmpty()) {
+            return;
+        }
         Map<Long, KbKpMapper.Position> positions = mapper.hierarchyForPage(items.stream().map(KbKp::getId).toList())
                 .stream().collect(Collectors.toMap(KbKpMapper.Position::id, position -> position));
         for (KbKp item : items) {

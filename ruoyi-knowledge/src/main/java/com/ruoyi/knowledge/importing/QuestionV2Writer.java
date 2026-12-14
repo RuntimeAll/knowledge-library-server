@@ -78,8 +78,9 @@ public class QuestionV2Writer {
         if (previous != null) return previous;
         String key = record.path("clientKey").asString();
         String intent = record.path("intent").asString();
-        if (QuestionRelationshipRevision.INTENT.equals(intent))
+        if (QuestionRelationshipRevision.INTENT.equals(intent)) {
             return reviseRelationships(batch, index, record, evidence, key);
+        }
         boolean update = "update".equals(intent);
         KbQuestion old = update ? questions.get(QuestionV2Validator.id(record.path("questionId"), false, key + ".questionId")) : null;
         if (update) {
@@ -208,26 +209,37 @@ public class QuestionV2Writer {
         long rowVersion = QuestionV2Validator.id(record.path("rowVersion"), true, key + ".rowVersion");
         long revision = QuestionV2Validator.id(record.path("expectedContentRevisionId"), false, key + ".expectedContentRevisionId");
         var current = persistence.lockPublicDraft(questionId);
-        if (current == null) throw new ServiceException(key + " 公共题不存在", 404);
-        if (!"DRAFT".equals(current.status())) throw new ServiceException(key + " 仅公共草稿允许直接修订关系", 409);
-        if (current.rowVersion() != rowVersion) throw new ServiceException(key + " 行版本已变化，请重新读取", 409);
+        if (current == null) {
+            throw new ServiceException(key + " 公共题不存在", 404);
+        }
+        if (!"DRAFT".equals(current.status())) {
+            throw new ServiceException(key + " 仅公共草稿允许直接修订关系", 409);
+        }
+        if (current.rowVersion() != rowVersion) {
+            throw new ServiceException(key + " 行版本已变化，请重新读取", 409);
+        }
         QuestionRelationshipRevision.requireRevision(current.revisionId(), revision);
         if (!(QuestionV2Validator.JSON.readTree(current.recordJson() == null ? "null" : current.recordJson())
-                instanceof ObjectNode canonical))
+                instanceof ObjectNode canonical)) {
             throw new ServiceException(key + " 缺少 V2 题元，须待核", 409);
+        }
         JsonNode links = record.path("metadata");
         QuestionRelationshipRevision.validateReferences(persistence, links, current.subject());
         if (QuestionRelationshipRevision.replace(canonical, links, evidence.path("missingKnowledgePointReason"))) {
-            if (current.difficultyCoefficient() != null)
+            if (current.difficultyCoefficient() != null) {
                 ((ObjectNode) canonical.path("metadata")).put("difficultyCoefficient",
                         new java.math.BigDecimal(current.difficultyCoefficient()));
+            }
             canonical.put("rowVersion", Long.toString(rowVersion + 1));
             canonical.put("status", current.status());
-            if (persistence.writePublicLinks(questionId, rowVersion, canonical.toString(), batch.getCreateBy()) != 1)
+            if (persistence.writePublicLinks(questionId, rowVersion, canonical.toString(), batch.getCreateBy()) != 1) {
                 throw new ServiceException(key + " 公共题版本已变化", 409);
+            }
             persistence.clearPublicPoints(questionId);
             List<Long> points = QuestionRelationshipRevision.points(links);
-            if (!points.isEmpty()) persistence.insertPublicPoints(questionId, points);
+            if (!points.isEmpty()) {
+                persistence.insertPublicPoints(questionId, points);
+            }
             shared.savePublic(questionId, rowVersion + 1, canonical, current.stemHash(),
                     persistence.publicAssets(questionId), batch.getCreateBy());
         }

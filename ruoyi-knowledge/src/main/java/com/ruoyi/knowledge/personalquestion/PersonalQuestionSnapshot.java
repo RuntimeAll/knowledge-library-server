@@ -44,7 +44,9 @@ final class PersonalQuestionSnapshot {
         ObjectNode record = parse(stored);
         String reason = record.path("sourceSnapshot").path("missingKnowledgePointReason").asString(null);
         record.retain(BODY);
-        if (reason != null) record.putObject("sourceSnapshot").put("missingKnowledgePointReason", reason);
+        if (reason != null) {
+            record.putObject("sourceSnapshot").put("missingKnowledgePointReason", reason);
+        }
         record.put("schemaVersion", "kb-question-records/v2");
         return record;
     }
