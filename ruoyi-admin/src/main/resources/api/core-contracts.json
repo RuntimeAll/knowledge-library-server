@@ -2175,6 +2175,139 @@
         "product.primaryProductId": "可选，仅请求：明确附属答案对应的当前题目文件product ID；保持旧文件ID和同角色历史。"
       }
     },
+    "question.intake": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "提交统一录题或关系修订",
+      "responsibility": "按实际录题信封版本解析。V2 reviseLinks 对系统管理员开放，对现有公共草稿用行版本和内容修订进行关系修订。返回逐题批次回执。",
+      "prdRefs": [
+        "PRD-109"
+      ],
+      "contractRefs": [
+        "docs/QUESTION-INTAKE.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:import:execute')",
+      "invocationRules": {
+        "pagination": "不分页。回执按原输入顺序记录逐题状态。",
+        "limits": "JSON 对象最大 4 MiB。V2 1 至 200 项。关系修订仅限系统管理员且要求 knowledge:question:edit。",
+        "idempotency": "按登录者和请求幂等键保存同批回执。同键换内容返回 409。",
+        "concurrency": "调用者通过当前题目详情取得双版本。状态和版本在逐题事务内复核。",
+        "partialSuccess": "业务 200 后仍须检查 data.batch 及 items，逐题冲突记 FAILED。",
+        "recovery": "重放原键原信封，或按原批次 ID 查回。出现版本冲突时重新读回后以新幂等键提交实际修订。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "JSON 无效或请求字段不符合信封",
+          "message": "录题参数无效",
+          "retryable": false,
+          "recovery": "核对信封版本及关系参数。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "缺少有效登录",
+          "message": "认证失败",
+          "retryable": false,
+          "recovery": "重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少录题权限、关系修订管理员权限或开发账号不适用",
+          "message": "账号无权录题或修订公共题",
+          "retryable": false,
+          "recovery": "查明本人现有操作权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "实例不一致或原幂等键已绑定其他内容",
+          "message": "实例或幂等键冲突",
+          "retryable": false,
+          "recovery": "读取实例标识及原键绑定的回执。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 413,
+          "condition": "超过 4 MiB",
+          "message": "录题信封超过 4MiB，请分批",
+          "retryable": false,
+          "recovery": "按原题位划分批次。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "当前存储未接入统一录题",
+          "message": "当前存储未接入统一录题",
+          "retryable": false,
+          "recovery": "核对当前实例配置。"
+        }
+      ],
+      "requestExample": {
+        "schemaVersion": "question-intake/v2",
+        "request": {
+          "schemaVersion": "kb-question-records/v2",
+          "idempotencyKey": "isolated-links-1",
+          "origin": "isolated-example",
+          "records": [
+            {
+              "clientKey": "sample-1",
+              "intent": "reviseLinks",
+              "questionId": "182",
+              "rowVersion": "0",
+              "expectedContentRevisionId": "201",
+              "metadata": {
+                "kpIds": [
+                  "301"
+                ],
+                "primaryKpId": "301",
+                "chapterRefs": [
+                  {
+                    "nodeId": "401",
+                    "role": "PRIMARY"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "intake": [
+          {
+            "clientKey": "sample-1"
+          }
+        ]
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "schemaVersion": "question-intake/v2",
+          "batch": {
+            "batchId": "22",
+            "status": "SUCCESS",
+            "successCount": 1,
+            "failureCount": 0
+          },
+          "intake": [
+            {
+              "clientKey": "sample-1"
+            }
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "公共草稿关系修订需要系统管理员权限"
+      },
+      "parameterDescriptions": {
+        "X-KB-Test-Run": "仅 LOCAL_FS 的已授权开发身份提交时必填。正式服务拒收该请求头。",
+        "data.schemaVersion": "本批请求信封版本。",
+        "data.batch": "原批次状态和逐题读回。",
+        "data.intake": "原题位和逐题证据。"
+      }
+    },
     "question.getImportIdentity": {
       "group": "question",
       "action": "READ",
@@ -4015,7 +4148,7 @@
       "responsibility": "查询同学科教材下的考点与章节归属；年级/学期来自教材，不作为考点独立分类。 支持跨教材缺章和双向关系冲突筛选。",
       "prdRefs": [
         "PRD-009",
-        "PRD-109-02"
+        "PRD-109"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md"
@@ -4142,7 +4275,7 @@
       "prdRefs": [
         "PRD-009",
         "PRD-010",
-        "PRD-109-02"
+        "PRD-109"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -10242,7 +10375,7 @@
       "responsibility": "考点必须挂同学科教材，单父嵌套和组合分别维护且防环。更新语义依赖会使相关正常题退草稿；考点本身没有年级字段。 新建关系若改变已有题目的考点依据，同事务退回相关正常题并返回affectedQuestionIds。 新建时在图谱事务内二次查同科同名，重复候选返回 409 并提供核对 ID。",
       "prdRefs": [
         "PRD-010",
-        "PRD-109-02"
+        "PRD-109"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -46164,7 +46297,7 @@
       "responsibility": "按标题、题干、学科和题型筛选当前账号的副本，按更新时间和 ID 倒序。 按关系待办筛选当前账号的副本，返回匹配总数。",
       "prdRefs": [
         "PRD-112",
-        "PRD-109-02"
+        "PRD-109"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46379,7 +46512,7 @@
       "responsibility": "读取本人副本题干、答案和解析，来源更新后副本内容保持独立。 返回本人副本当前修订与考点缺口。",
       "prdRefs": [
         "PRD-112",
-        "PRD-109-02"
+        "PRD-109"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46581,7 +46714,7 @@
       "responsibility": "校验本人归属与当前版本，更新后返回新的个人对象。",
       "prdRefs": [
         "PRD-112",
-        "PRD-109-02"
+        "PRD-109"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",
@@ -46698,7 +46831,7 @@
       "responsibility": "校验本人副本、双版本、同科考点和已确认教材后，原子替换考点集合、主考点与显式章节。保留题干、方法和个人副本的其余字段。",
       "prdRefs": [
         "PRD-112",
-        "PRD-109-02"
+        "PRD-109"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md#个人题库与收藏",

@@ -122,6 +122,14 @@ public class IsolatedApiApplication {
                 throw new IllegalStateException(exception);
             }
         });
+        // Include only the V2 intake profile's actual controller. Other profile-gated
+        // transports remain outside this export's existing registered baseline.
+        var intake = com.ruoyi.web.controller.knowledge.QuestionIntakeController.class;
+        var profileScanner = new ClassPathScanningCandidateComponentProvider(false);
+        environment.addActiveProfile("knowledge-v2");
+        profileScanner.setEnvironment(environment);
+        profileScanner.addIncludeFilter(new org.springframework.core.type.filter.AssignableTypeFilter(intake));
+        if (!profileScanner.findCandidateComponents(intake.getPackageName()).isEmpty()) types.add(intake);
         types.add(com.ruoyi.web.controller.system.SysDictDataController.class);
         return types;
     }

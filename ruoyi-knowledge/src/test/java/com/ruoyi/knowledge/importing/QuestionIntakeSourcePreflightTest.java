@@ -64,7 +64,7 @@ class QuestionIntakeSourcePreflightTest {
         when(sources.examPreflight(7L)).thenReturn(check);
         var result = service.get(11L);
         assertSame(batch, result.batch());
-        assertEquals(QuestionV2Validator.JSON.readTree(bytes).get("intake"), result.intake());
+        assertEquals(QuestionV2Validator.JSON.readTree(bytes).get("intake").valueStream().toList(), result.intake());
         assertEquals(check, result.sourcePreflight());
     }
 }

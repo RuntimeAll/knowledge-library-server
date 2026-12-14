@@ -10,6 +10,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.knowledge.importing.QuestionIntakeService;
 import com.ruoyi.knowledge.importing.QuestionV2Validator;
 import com.ruoyi.knowledge.storage.ObjectStorage;
+import com.ruoyi.web.core.docs.CoreApi;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
@@ -52,6 +53,8 @@ public class QuestionIntakeController extends BaseController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("@ss.hasPermi('knowledge:import:execute')")
     @Log(title = "知识库统一录题", businessType = BusinessType.IMPORT, isSaveRequestData = false, isSaveResponseData = false)
+    @CoreApi(value = "question.intake", response = QuestionIntakeService.Receipt.class,
+            published = false, streamedJsonRequest = true)
     public AjaxResult submit(HttpServletRequest request,
             @RequestHeader(value = "X-KB-Test-Run", required = false) String testRunId) throws IOException {
         boolean local = requireIntakeAccess();

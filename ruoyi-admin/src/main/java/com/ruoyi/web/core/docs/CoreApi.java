@@ -18,6 +18,8 @@ public @interface CoreApi {
     Shape shape() default Shape.DATA;
     String[] queryFields() default {};
     String mediaType() default "application/json";
+    /** JSON object consumed by a size-limited stream and validated by its versioned parser. */
+    boolean streamedJsonRequest() default false;
 
     enum Shape { DATA, PAGE, ARRAY, BINARY }
 }

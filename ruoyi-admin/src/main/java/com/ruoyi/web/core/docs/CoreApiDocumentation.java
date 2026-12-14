@@ -29,6 +29,7 @@ import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.multipart.MultipartFile;
@@ -91,15 +92,25 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
         ObjectSchema multipart = new ObjectSchema();
         List<String> requiredParts = new ArrayList<>();
         boolean hasFile = false;
+        if (api.streamedJsonRequest()) {
+            operation.setRequestBody(new io.swagger.v3.oas.models.parameters.RequestBody().required(true)
+                    .content(new Content().addMediaType("application/json", new MediaType()
+                            .schema(new ObjectSchema().additionalProperties(true)).example(contract.requestExample()))));
+        }
         for (java.lang.reflect.Parameter parameter : method.getParameters()) {
             PathVariable path = parameter.getAnnotation(PathVariable.class);
             RequestParam query = parameter.getAnnotation(RequestParam.class);
             RequestBody body = parameter.getAnnotation(RequestBody.class);
+            RequestHeader header = parameter.getAnnotation(RequestHeader.class);
             if (body != null) {
                 schemas.describe(parameter.getParameterizedType(), contract.parameterDescriptions(), "");
                 operation.setRequestBody(new io.swagger.v3.oas.models.parameters.RequestBody().required(body.required())
                         .content(new Content().addMediaType("application/json", new MediaType()
                                 .schema(schemas.resolve(parameter.getParameterizedType())).example(contract.requestExample()))));
+            } else if (header != null && api.streamedJsonRequest()) {
+                String name = name(header.name(), header.value(), parameter.getName());
+                parameters.add(parameter(name, "header", header.required(),
+                        scalar(parameter.getParameterizedType(), name), contract));
             } else if (path != null) {
                 String name = name(path.name(), path.value(), parameter.getName());
                 parameters.add(parameter(name, "path", true, scalar(parameter.getParameterizedType(), name), contract));

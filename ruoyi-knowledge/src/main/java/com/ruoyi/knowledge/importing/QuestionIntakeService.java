@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -44,7 +45,7 @@ public class QuestionIntakeService {
 
     private final IKbSourceService sources;
 
-    public record Receipt(String schemaVersion, KbImportBatch batch, JsonNode intake,
+    public record Receipt(String schemaVersion, KbImportBatch batch, List<JsonNode> intake,
                           KbExamSourcePreflight sourcePreflight) {}
 
     public QuestionIntakeService(QuestionIntakeValidator v1, QuestionV2Validator v2, IKbRecordImportService records,
@@ -92,13 +93,13 @@ public class QuestionIntakeService {
             String key = input.request().path("idempotencyKey").asString();
             Long sourceId = QuestionV2Validator.optionalId(input.request(), "sourceId");
             KbExamSourcePreflight check = sourceId == null ? null : sourcePreflight(sourceId);
-            return new Receipt(version, submitV2(input, key, content, runId), root.path("intake"), check);
+            return new Receipt(version, submitV2(input, key, content, runId), intakeEntries(root.path("intake")), check);
         }
         var envelope = v1.parse(bytes);
         v1.validate(envelope);
         String key = envelope.request().idempotencyKey();
         reserve(key, content, runId);
-        return new Receipt(version, records.importRecords(envelope.request(), runId), root.path("intake"), null);
+        return new Receipt(version, records.importRecords(envelope.request(), runId), intakeEntries(root.path("intake")), null);
     }
 
     public Receipt get(Long batchId) {
@@ -124,7 +125,11 @@ public class QuestionIntakeService {
     private Receipt receipt(String version, KbImportBatch batch, JsonNode intake) {
         KbExamSourcePreflight check = QuestionV2Validator.SCHEMA.equals(version) && batch.getSourceId() != null
                 ? sourcePreflight(batch.getSourceId()) : null;
-        return new Receipt(version, batch, intake, check);
+        return new Receipt(version, batch, intakeEntries(intake), check);
+    }
+
+    private static List<JsonNode> intakeEntries(JsonNode value) {
+        return value.isArray() ? value.valueStream().toList() : null;
     }
 
     private KbImportBatch submitV2(QuestionV2Validator.Input input, String key, byte[] content, String runId) {

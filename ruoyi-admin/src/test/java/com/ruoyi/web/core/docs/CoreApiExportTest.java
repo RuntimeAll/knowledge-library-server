@@ -190,8 +190,9 @@ class CoreApiExportTest {
                 "PUT /knowledge/personal-question/{copyId}");
         assertTrue(exported.containsAll(personalRoutes));
         assertTrue(exported.contains("GET /knowledge/question/textbook-directory"));
+        assertTrue(exported.contains("POST /knowledge/import/intake"));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size()
-                        + catalogueFollowups.size() + personalRoutes.size() + 1, exported.size());
+                        + catalogueFollowups.size() + personalRoutes.size() + 2, exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());
@@ -209,6 +210,12 @@ class CoreApiExportTest {
         Files.writeString(specification, io.swagger.v3.core.util.Json31.pretty(spec) + "\n");
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
         assertUniqueOperationParameters(exportedSpec);
+        var intake = exportedSpec.path("paths").path("/knowledge/import/intake").path("post");
+        assertEquals("question.intake", intake.path("operationId").asText());
+        assertEquals("reviseLinks", intake.at("/requestBody/content/application~1json/example/request/records/0/intent").asText());
+        assertTrue(java.util.stream.StreamSupport.stream(intake.path("parameters").spliterator(), false)
+                .anyMatch(parameter -> "X-KB-Test-Run".equals(parameter.path("name").asText())
+                        && "header".equals(parameter.path("in").asText())));
         assertBooleanQueryParameters(exportedSpec, false);
         assertInternalParameterShapes(exportedSpec);
         assertPublicationContracts(exportedSpec);
