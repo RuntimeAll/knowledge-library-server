@@ -188,7 +188,7 @@ public class KbSourceServiceImpl implements IKbSourceService {
         return values;
     }
 
-    @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "SOURCE")
+    @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "OCCURRENCE")
     @Transactional
     public KbOccurrence createOccurrence(KbOccurrence data) {
         // A caller-supplied ID must not exclude an existing position from the
@@ -197,12 +197,15 @@ public class KbSourceServiceImpl implements IKbSourceService {
         KbSource source = found(mapper.lockById(data.getSourceId()));
         KbQuestion q = found(questions.lockById(data.getQuestionId()));
         validateOccurrence(data, q, source);
+        // Updating the source row version also changes approval proofs for its existing questions.
+        boolean firstOccurrence = "ORIGINAL_ONLY".equals(source.getExtractionStatus())
+                && mapper.countOccurrences(source.getId()) == 0;
         occurrences.insert(data);
-        mapper.advanceExtraction(data.getSourceId(), data.getCreateBy());
+        if (firstOccurrence) mapper.advanceExtraction(data.getSourceId(), data.getCreateBy());
         return flags(found(occurrences.selectById(data.getId())));
     }
 
-    @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "SOURCE")
+    @com.ruoyi.knowledge.review.KbQualityWrite(dependency = "OCCURRENCE")
     @Transactional
     public KbOccurrence updateOccurrence(KbOccurrence data) {
         KbSource source = found(mapper.lockById(data.getSourceId()));

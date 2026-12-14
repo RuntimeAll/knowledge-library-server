@@ -44,6 +44,14 @@ public class KbReviewController extends BaseController {
     @CoreApi(value = "review.approveBatch", response = ReviewModels.BatchResult.class, published = false)
     public AjaxResult approveBatch(@Valid @RequestBody ReviewModels.BatchCommand command) { return success(service.approveBatch(command)); }
 
+    @PostMapping("/auto-approve-batch")
+    @PreAuthorize("@ss.hasPermi('knowledge:question:approve')")
+    @Log(title = "题目系统自动审校", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
+    @CoreApi(value = "review.autoApproveBatch", response = ReviewModels.AutoBatchResult.class, published = false)
+    public AjaxResult autoApproveBatch(@Valid @RequestBody ReviewModels.AutoBatchCommand command) {
+        return success(service.autoApproveBatch(command));
+    }
+
     @PostMapping("/{id}/return-to-draft")
     @PreAuthorize("@ss.hasPermi('knowledge:question:edit')")
     @Log(title = "题目退回", businessType = BusinessType.UPDATE)

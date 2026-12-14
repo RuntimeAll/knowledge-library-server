@@ -27,6 +27,7 @@ public interface KbTemplateArchivePreviewMapper {
               AND a.content_type = 'application/pdf'
               AND a.sha256 = JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json, '$.v2Archive.fileSha256'))
               <if test="templateVersionId != null">AND v.id = #{templateVersionId}</if>
+              <if test="productId != null">AND p.id = #{productId}</if>
             ORDER BY v.version_no DESC,
                      CASE profile.audience_role WHEN 'STUDENT' THEN 0 WHEN 'COMBINED' THEN 1 ELSE 2 END,
                      CASE WHEN profile.catalog_status = 'DRAFT' THEN 1 ELSE 0 END,
@@ -34,5 +35,6 @@ public interface KbTemplateArchivePreviewMapper {
             LIMIT 1
             </script>
             """)
-    File find(@Param("experienceId") long experienceId, @Param("templateVersionId") Long templateVersionId);
+    File find(@Param("experienceId") long experienceId, @Param("templateVersionId") Long templateVersionId,
+            @Param("productId") Long productId);
 }

@@ -6,16 +6,20 @@ import static com.ruoyi.knowledge.service.impl.KnowledgeRules.text;
 import static com.ruoyi.knowledge.service.impl.KnowledgeRules.unreferenced;
 import static com.ruoyi.knowledge.service.impl.KnowledgeRules.version;
 
+import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONWriter;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.catalog.*;
 import com.ruoyi.knowledge.domain.KbMaterial;
 import com.ruoyi.knowledge.domain.KbProduct;
+import com.ruoyi.knowledge.layout.KbSourceTemplateArchive;
 import com.ruoyi.knowledge.mapper.KbMaterialMapper;
 import com.ruoyi.knowledge.mapper.KbProductMapper;
 import com.ruoyi.knowledge.service.IKbCatalogService;
 import com.ruoyi.knowledge.service.IKbMaterialService;
 import com.ruoyi.knowledge.service.IKbProductService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.domain.KbAsset;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -105,7 +109,13 @@ public class KbProductServiceImpl implements IKbProductService {
     @com.ruoyi.knowledge.review.KbQualityWrite
     @Transactional
     public KbProduct create(KbProduct data) {
-        return create(data, true);
+        return create(data, true, null);
+    }
+
+    @com.ruoyi.knowledge.review.KbQualityWrite
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public KbProduct create(KbProduct data, KbSourceTemplateArchive sourceTemplateArchive) {
+        return create(data, true, sourceTemplateArchive);
     }
 
     @com.ruoyi.knowledge.review.KbQualityWrite
@@ -114,10 +124,10 @@ public class KbProductServiceImpl implements IKbProductService {
         if (data.getPrimaryProductId() != null) {
             throw new ServiceException("完整配套登记不能自动建立单件关联", 400);
         }
-        return create(data, false);
+        return create(data, false, null);
     }
 
-    private KbProduct create(KbProduct data, boolean registerStandalone) {
+    private KbProduct create(KbProduct data, boolean registerStandalone, KbSourceTemplateArchive archive) {
         if (data.getRenderJobId() != null || data.getRenderOutputKey() != null)
             throw new ServiceException("生成依据只允许由后台任务归档", 403);
         data.setTitle(text(data.getTitle(), "成品标题", 300));
@@ -172,8 +182,17 @@ public class KbProductServiceImpl implements IKbProductService {
             if (!java.util.Objects.equals(audienceRole(previous), audienceRole(data)))
                 throw new ServiceException("不同使用角色必须分别建立成品版本链", 409);
         }
-        validate(data);
-        data.setSnapshotJson(productSnapshot(data, material));
+        KbAsset asset = validate(data);
+        if (archive != null) {
+            archive.verifyFile(asset, audienceRole(data));
+            if ("INLINE_ANSWER".equals(archive.role()) != (data.getPrimaryProductId() != null)) {
+                throw new ServiceException("源模板原位答案须关联主成品，学生版须单独登记", 400);
+            }
+        }
+        if (data.getPrimaryProductId() != null) {
+            verifyPairedSourceTemplate(data.getPrimaryProductId(), archive);
+        }
+        data.setSnapshotJson(productSnapshot(data, material, archive));
         if (data.getPreviousProductId() != null) {
             KbProduct previous = found(mapper.selectById(data.getPreviousProductId()));
             data.setRootProductId(previous.getRootProductId());
@@ -196,20 +215,35 @@ public class KbProductServiceImpl implements IKbProductService {
         return created;
     }
 
-    private String productSnapshot(KbProduct data, KbMaterial material) {
-        return                 com.alibaba.fastjson2.JSON.toJSONString(
-                        new KbProductCatalogSnapshot(
-                                "kb-product-snapshot/v2",
-                                data.getMaterialId(),
-                                material == null ? null : material.getRowVersion(),
-                                material == null ? null : material.getTitle(),
-                                data.getProfile(),
-                                data.getOutlineScopes(),
-                                data.getDeclaredKpIds(),
-                                data.getRegions(),
-                                data.getQuestionRefs(),
-                                data.getReferenceSources()),
-                        com.alibaba.fastjson2.JSONWriter.Feature.WriteLongAsString);
+    private void verifyPairedSourceTemplate(Long primaryProductId, KbSourceTemplateArchive answer) {
+        KbProduct primary = found(mapper.selectById(primaryProductId));
+        KbSourceTemplateArchive main = KbSourceTemplateArchive.readSnapshot(primary.getSnapshotJson());
+        if ((main == null && answer != null) || (main != null && !main.sameSource(answer))) {
+            throw new ServiceException("主文件与配套答案须绑定同一源模板版本及源文件", 409);
+        }
+        if (main != null && (!"STUDENT".equals(main.role()) || !"INLINE_ANSWER".equals(answer.role())
+                || main.fileSha256().equals(answer.fileSha256()))) {
+            throw new ServiceException("配套登记须使用学生版和原位答案版两份独立PDF", 409);
+        }
+    }
+
+    private String productSnapshot(KbProduct data, KbMaterial material, KbSourceTemplateArchive archive) {
+        var catalogSnapshot = new KbProductCatalogSnapshot(
+                "kb-product-snapshot/v2",
+                data.getMaterialId(),
+                material == null ? null : material.getRowVersion(),
+                material == null ? null : material.getTitle(),
+                data.getProfile(),
+                data.getOutlineScopes(),
+                data.getDeclaredKpIds(),
+                data.getRegions(),
+                data.getQuestionRefs(),
+                data.getReferenceSources());
+        String serialized = JSON.toJSONString(catalogSnapshot, JSONWriter.Feature.WriteLongAsString);
+        if (archive == null) return serialized;
+        var stored = JSON.parseObject(serialized);
+        stored.put("v2Archive", archive);
+        return JSON.toJSONString(stored, JSONWriter.Feature.WriteLongAsString);
     }
 
     @com.ruoyi.knowledge.review.KbQualityWrite
@@ -265,10 +299,11 @@ public class KbProductServiceImpl implements IKbProductService {
         }
     }
 
-    private void validate(KbProduct data) {
+    private KbAsset validate(KbProduct data) {
         data.setTitle(text(data.getTitle(), "成品标题", 300));
-        assets.requireOriginal(data.getAssetId());
+        KbAsset asset = assets.requireOriginal(data.getAssetId());
         if (data.getMaterialId() != null) found(materials.lockById(data.getMaterialId()));
+        return asset;
     }
 
     private static String audienceRole(KbProduct data) {

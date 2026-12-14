@@ -322,6 +322,12 @@ public final class CoreApiSchemas {
         } else if (name.equals("KbAgentProductRequest")) {
             model.setRequired(List.of("externalKey", "product"));
             model.setAdditionalProperties(false);
+        } else if (bean == com.ruoyi.knowledge.layout.KbSourceTemplateArchive.class) {
+            model.setRequired(List.of("templateRef", "sourceAssetId", "sourceSha256", "fileSha256", "role"));
+            model.setAdditionalProperties(false);
+        } else if (bean == com.ruoyi.knowledge.layout.KbSourceTemplateArchive.TemplateRef.class) {
+            model.setRequired(List.of("templateId", "templateVersionId", "versionNo", "definitionHash"));
+            model.setAdditionalProperties(false);
         }
         patchRequestBoundary(bean, model);
     }
@@ -361,7 +367,7 @@ public final class CoreApiSchemas {
             // saveSource/saveProduct treat precisely these null aggregate overrides as not supplied.
             case "KbAgentSourceRequest" -> List.of("profile", "outlineScopes", "declaredKpIds", "regions", "examDetail");
             case "KbAgentProductRequest" -> List.of("profile", "outlineScopes", "declaredKpIds", "regions",
-                    "questionRefs", "referenceSources", "expectedMaterialRowVersion");
+                    "questionRefs", "referenceSources", "expectedMaterialRowVersion", "sourceTemplateArchive");
             case "KbTemplateOrganization" -> List.of("repeatHeadingPerSection");
             default -> List.of();
         };

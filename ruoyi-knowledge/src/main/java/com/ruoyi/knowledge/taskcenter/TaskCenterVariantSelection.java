@@ -87,9 +87,10 @@ public class TaskCenterVariantSelection {
                     && rowVersion.equals(String.valueOf(q.getRowVersion())) && stemHash.equals(q.getStemHash())
                     && "READY".equals(ready.status()) && ready.eligible() && rowVersion.equals(ready.rowVersion())
                     && contentHash.equals(ready.contentHash()) && contentHash.equals(ready.approvalBasisHash())
-                    && approval != null && "APPROVE".equals(approval.action()) && "CONFIRMED".equals(approval.outcome())
+                    && approval != null && KbReviewService.isApprovalAction(approval.action())
+                    && "CONFIRMED".equals(approval.outcome())
                     && "READY".equals(approval.currentStatus()) && rowVersion.equals(approval.currentRowVersion()),
-                    "母题内容、版本或独立批准已变化，请重新核对", 409);
+                    "母题内容、版本或正式资格已变化，请重新核对", 409);
             check(sources.occurrences(id, null).stream().anyMatch(occurrence ->
                     Long.valueOf(row.occurrenceId()).equals(occurrence.getId()) && "VERIFIED".equals(occurrence.getMatchStatus())
                     && stemHash.equals(occurrence.getMatchedStemHash())),

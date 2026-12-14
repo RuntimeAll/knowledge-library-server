@@ -104,6 +104,7 @@
                 <when test="approvalDriven">AND kb_question.status='READY' AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.approvalFactsMatch"/></when>
                 <when test="purpose == 'NORMAL'">AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.teacherEligible"/></when>
             </choose>
+            <if test="purpose == 'NORMAL'">AND <include refid="currentChapterEligible"/></if>
             <if test="ids != null">AND kb_question.id IN <foreach collection="ids" item="qid" open="(" close=")" separator=",">#{qid}</foreach></if>
             <if test="title != null and title != ''">AND title LIKE CONCAT('%', #{title}, '%')</if>
             <if test="query != null and query != ''">
@@ -329,6 +330,22 @@
     </sql>
     <sql id="confirmedQuestionTextbook">
         o.catalog_kind='TEXTBOOK' AND o.status='CONFIRMED' AND o.subject=kb_question.subject
+    </sql>
+    <sql id="currentChapterEligible">
+        <!-- The live CHAPTER check is required even when the saved approval facts still match. -->
+        <include refid="hasRelationshipPoint"/>
+        AND NOT EXISTS (
+            SELECT 1 FROM kb_question_kp question_point
+            WHERE question_point.question_id=kb_question.id
+              AND NOT EXISTS (
+                SELECT 1 FROM kb_kp point
+                JOIN kb_kp_outline binding ON binding.kp_id=point.id
+                JOIN kb_outline o ON o.id=binding.outline_id AND <include refid="confirmedQuestionTextbook"/>
+                JOIN kb_outline_node node ON node.outline_id=o.id
+                JOIN kb_outline_node_kp node_point ON node_point.node_id=node.id AND node_point.kp_id=point.id
+                WHERE point.id=question_point.kp_id AND point.subject=kb_question.subject
+            )
+        )
     </sql>
     <sql id="effectiveChapterRows">
         SELECT refs.seq, refs.outline_node_id AS node_id

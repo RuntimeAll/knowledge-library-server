@@ -16,9 +16,16 @@ public class KbTemplateArchivePreviewService {
     }
 
     public File find(long experienceId, Long templateVersionId) {
+        return find(experienceId, templateVersionId, null);
+    }
+
+    public File find(long experienceId, Long templateVersionId, Long productId) {
         if (experienceId < 1 || (templateVersionId != null && templateVersionId < 1)) {
             throw new ServiceException("模板编号与选填版本编号必须为正整数", 400);
         }
-        return mapper.find(experienceId, templateVersionId);
+        if (productId != null && productId < 1) {
+            throw new ServiceException("选填成品编号必须为正整数", 400);
+        }
+        return mapper.find(experienceId, templateVersionId, productId);
     }
 }

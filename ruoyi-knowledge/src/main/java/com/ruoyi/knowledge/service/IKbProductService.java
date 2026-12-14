@@ -1,6 +1,7 @@
 package com.ruoyi.knowledge.service;
 
 import com.ruoyi.knowledge.domain.KbProduct;
+import com.ruoyi.knowledge.layout.KbSourceTemplateArchive;
 
 import java.util.List;
 
@@ -12,6 +13,7 @@ public interface IKbProductService {
     KbProduct get(Long id);
 
     KbProduct create(KbProduct data);
+    KbProduct create(KbProduct data, KbSourceTemplateArchive sourceTemplateArchive);
 
     /** Used only inside a guarded transaction that registers the complete work version. */
     KbProduct createForComposition(KbProduct data);

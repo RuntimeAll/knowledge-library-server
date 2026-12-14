@@ -5,6 +5,8 @@ import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.domain.*;
 import com.ruoyi.knowledge.dto.KbAgentProductRequest;
 import com.ruoyi.knowledge.dto.KbAgentSourceRequest;
+import com.ruoyi.knowledge.layout.IKbExperienceService;
+import com.ruoyi.knowledge.layout.KbSourceTemplateArchive;
 import com.ruoyi.knowledge.mapper.KbAgentSubmissionMapper;
 import com.ruoyi.knowledge.service.*;
 
@@ -21,14 +23,19 @@ public class KbAgentIngestionServiceImpl implements IKbAgentIngestionService {
     private final KbAgentSubmissionMapper submissions;
     private final IKbSourceService sources;
     private final IKbProductService products;
+    private final IKbExperienceService experiences;
+
+    private record SourceTemplateProduct(KbProduct product, KbSourceTemplateArchive sourceTemplateArchive) {}
 
     public KbAgentIngestionServiceImpl(
             KbAgentSubmissionMapper submissions,
             IKbSourceService sources,
-            IKbProductService products) {
+            IKbProductService products,
+            IKbExperienceService experiences) {
         this.submissions = submissions;
         this.sources = sources;
         this.products = products;
+        this.experiences = experiences;
     }
 
     public KbSource findSource(String key, String actor) {
@@ -78,10 +85,19 @@ public class KbAgentIngestionServiceImpl implements IKbAgentIngestionService {
         if (request.expectedMaterialRowVersion() != null)
             input.setExpectedMaterialRowVersion(request.expectedMaterialRowVersion());
         if (input.getId() != null) throw new ServiceException("新成品或新版本不能指定已有成品ID", 400);
-        KbAgentSubmission prior = claim(actor, "PRODUCT", request.externalKey(), input);
+        KbSourceTemplateArchive archive = request.sourceTemplateArchive();
+        Long templateVersionId = archive == null ? null : archive.validatedVersionId();
+        Object payload = archive == null ? input : new SourceTemplateProduct(input, archive);
+        KbAgentSubmission prior = claim(actor, "PRODUCT", request.externalKey(), payload);
         if (prior.getResourceId() != null) return products.get(prior.getResourceId());
         input.setCreateBy(actor);
-        KbProduct saved = products.create(input);
+        KbProduct saved;
+        if (archive == null) {
+            saved = products.create(input);
+        } else {
+            archive.verifyVersion(experiences.usableVersion(templateVersionId));
+            saved = products.create(input, archive);
+        }
         KnowledgeRules.changed(
                 submissions.complete(actor, "PRODUCT", request.externalKey(), saved.getId()));
         return saved;

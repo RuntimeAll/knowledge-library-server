@@ -41,9 +41,10 @@ public class KbExperienceController extends BaseController {
     @GetMapping("/experiences/{id}/archived-sample")
     @PreAuthorize("@ss.hasPermi('knowledge:experience:query') and @ss.hasPermi('knowledge:product:query') and @ss.hasPermi('knowledge:asset:download')")
     @CoreApi(value="experience.archivedSample", response=KbTemplateArchivePreviewService.File.class,
-            published=false, queryFields={"templateVersionId"})
-    public AjaxResult archivedSample(@PathVariable Long id, @RequestParam(required = false) Long templateVersionId) {
-        return success(archivedSamples.find(id, templateVersionId));
+            published=false, queryFields={"templateVersionId", "productId"})
+    public AjaxResult archivedSample(@PathVariable Long id, @RequestParam(required = false) Long templateVersionId,
+            @RequestParam(required = false) Long productId) {
+        return success(archivedSamples.find(id, templateVersionId, productId));
     }
 
     @PostMapping("/experiences")

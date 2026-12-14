@@ -1885,7 +1885,7 @@
       "group": "product",
       "action": "WRITE",
       "summary": "幂等归档成品原件",
-      "responsibility": "为已上传文件建立成品及独立版本链，冻结实际题单、参考来源和生成专项事实。未知题单可UNKNOWN归档；文件或题单变更需新成品版本，不改历史原字节。 显式题单或专项题单归档前统一验证当前完整批准资格；UNKNOWN无题单仍可归档。 PRD-012：成品与完整题单归档后可作为发布资料引用；可用性接受有效 PRD010 或受控 PRD012 批准，不能只看 READY。 PRD-015-03：旧product为不可变文件版本；主内容归档自动登记主成品，primaryProductId可明确答案父题目，未配对答案不生成独立主入口。",
+      "responsibility": "为已上传文件建立成品及独立版本链，冻结实际题单、参考来源和生成专项事实。未知题单可UNKNOWN归档；文件或题单变更需新成品版本，不改历史原字节。 显式题单或专项题单归档前统一验证当前完整批准资格；UNKNOWN无题单仍可归档。 PRD-012：成品与完整题单归档后可作为发布资料引用；可用性接受有效 PRD010 或受控 PRD012 批准，不能只看 READY。 PRD-015-03：旧product为不可变文件版本；主内容归档自动登记主成品，primaryProductId可明确答案父题目，未配对答案不生成独立主入口。可冻结本机出件使用的已发布源模板版本、入口文件及成品摘要。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
@@ -1896,7 +1896,8 @@
         "docs/CATALOG-INTAKE.md",
         "docs/QUESTION-QUALITY.md",
         ".prd_ccw/PRD-012/PRD-012-01-发布台融入知识库/对接接口/发布台接口契约.md",
-        "docs/PRODUCT-LIBRARY.md"
+        "docs/PRODUCT-LIBRARY.md",
+        "docs/MATERIAL-TEMPLATES.md"
       ],
       "permissionRule": "@ss.hasPermi('knowledge:product:add') and @ss.hasPermi('knowledge:product:query')",
       "invocationRules": {
@@ -1905,7 +1906,7 @@
         "idempotency": "同账号、同操作类型、同externalKey且聚合内容一致复用原记录；同键改内容返回409。业务与提交回执在同一事务。",
         "concurrency": "幂等提交回执与业务同事务；题单版本/哈希及可选专项版本在归档时核对；previousProductId所属版本链加锁，同角色才可续链。",
         "partialSuccess": "单个聚合登记事务；文件上传是之前的独立步骤，登记失败不会自动删除已上传资产。",
-        "recovery": "提交响应未知先按本人externalKey查询；已成功则复用id，确需新版本用新键，不随机换键重试同一事实。"
+        "recovery": "提交响应未知先按本人externalKey查询；已成功则复用id及snapshotJson中的源模板绑定，确需新版本用新键。"
       },
       "businessErrors": [
         {
@@ -1971,6 +1972,38 @@
           "message": "成品题目指纹已变化",
           "retryable": false,
           "recovery": "重新核对题干和已生成文件，必要时新建正确成品。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "源模板归档结构、摘要或角色值无效",
+          "message": "源模板归档须提供完整版本、源文件和成品摘要及文件角色",
+          "retryable": false,
+          "recovery": "从本机成品、发布版本及其入口资源重新核对字段。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "源模板发布版本、入口资源、成品摘要、角色或双册绑定与实际记录不符",
+          "message": "源模板版本与正式已发布定义不符",
+          "retryable": false,
+          "recovery": "核对原版模板、主文件和配套答案的实际资产及完整文件摘要。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "Agent归档请求包含未定义字段或JSON结构不符合契约",
+          "message": "Agent登记的JSON字段或结构不符合接口定义",
+          "retryable": false,
+          "recovery": "按当前字段模型提交归档请求。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "主文件和配套答案的角色不匹配或两个PDF字节完全相同",
+          "message": "配套登记须使用学生版和原位答案版两份独立PDF",
+          "retryable": false,
+          "recovery": "核对学生卷和原位答案卷各自的实际文件及摘要。"
         },
         {
           "httpStatus": 200,
@@ -2068,6 +2101,16 @@
         "product.renderJobId": "后台生成回执字段，普通归档不得提交。",
         "product.renderOutputKey": "后台生成回执字段，普通归档不得提交。",
         "product.snapshotJson": "由服务端创建冻结快照，客户端不自行填写。",
+        "sourceTemplateArchive": "可选，本机PDF所用的源模板与实际文件证据。已发布版本、入口资源、成品角色和摘要全部匹配后，写入snapshotJson.v2Archive。省略或显式null时沿用普通归档。",
+        "sourceTemplateArchive.templateRef": "同一已发布源模板的目录ID、版本记录ID、版次及定义摘要。",
+        "sourceTemplateArchive.templateRef.templateId": "源模板目录ID，字符串。",
+        "sourceTemplateArchive.templateRef.templateVersionId": "源模板版本记录ID，字符串。",
+        "sourceTemplateArchive.templateRef.versionNo": "源模板版次，正整数。",
+        "sourceTemplateArchive.templateRef.definitionHash": "已发布定义的64位小写十六进制SHA-256。",
+        "sourceTemplateArchive.sourceAssetId": "版本主入口资源的实际资产ID，字符串。",
+        "sourceTemplateArchive.sourceSha256": "版本主入口资源的64位小写十六进制SHA-256。",
+        "sourceTemplateArchive.fileSha256": "该成品PDF原字节的64位小写十六进制SHA-256。",
+        "sourceTemplateArchive.role": "STUDENT或INLINE_ANSWER，须与成品分类的audienceRole一致。",
         "code": "业务结果码；成功200，须与HTTP状态分别判断。",
         "msg": "本次操作说明；程序分支使用稳定业务码，不解析自然语言消息。",
         "data": "本次业务结果，字段结构由Java类型生成。",
@@ -2092,7 +2135,7 @@
         "data.rootProductId": "该版本链根成品ID。",
         "data.versionNo": "当前链内版本序号，数字。",
         "data.matchedProductId": "当前查询命中的实际成品版本ID。",
-        "data.snapshotJson": "创建时冻结的资料/题单/参考来源快照字符串，不是完整历史正文库。",
+        "data.snapshotJson": "创建时冻结的资料、题单和参考来源快照字符串。带本机源模板证据时，v2Archive保存核验一致的sourceTemplateArchive。",
         "data.renderJobId": "后台生成任务ID（若为生成产物）。",
         "data.renderOutputKey": "后台冻结输出角色键（若有）。",
         "data.questionRefs": "文件实际对应的冻结有序题单。",
@@ -6423,6 +6466,82 @@
         "publicationContext": "可选发布上下文；仅已有题分支。无此字段保持原普通审批政策，不接受客户端 policyVersion。",
         "publicationContext.publicationId": "真实准备中发布资料 ID 字符串，题目必须在完整题单中。",
         "publicationContext.expectedRowVersion": "发布资料当前 rowVersion 字符串，版本变化拒绝。"
+      }
+    },
+    "review.autoApproveBatch": {
+      "group": "review",
+      "action": "REVIEW",
+      "summary": "资料账号批量系统审校新题",
+      "responsibility": "只有服务器配置的资料账号可以对指定版本的公共 V2 新题逐项预检或核验并转正。系统保留审校动作、发起账号及证据摘要。",
+      "prdRefs": ["PRD-109-01", "PRD-012-02"],
+      "contractRefs": ["docs/QUESTION-QUALITY.md"],
+      "permissionRule": "@ss.hasPermi('knowledge:question:approve')",
+      "invocationRules": {
+        "pagination": "批次逐项返回结果。",
+        "limits": "每批1至50个不同题目。行版本、内容修订和完整摘要必填。",
+        "idempotency": "批次键和题目决定操作键，提交后只能重放同一题项和证据；不同请求产生冲突。",
+        "concurrency": "逐项在质量门闩与题目行锁内重新核验后提交。",
+        "partialSuccess": "读取逐项 status。已成功项可复用，锁定后的资格回退会阻止旧回执再生效。",
+        "recovery": "RETRY 使用原请求。OPERATION_ABORTED 须重新核对当前版本并使用新批次键。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200, "code": 400, "condition": "批次形状、题目身份、版本或摘要格式不合规",
+          "message": "自动审校须提供批次键、清单摘要和1至50个版本与证据齐全的不同题目",
+          "retryable": false, "recovery": "修正批次并重新预检。"
+        },
+        {
+          "httpStatus": 200, "code": 403, "condition": "当前账号或批准权限不符合入口要求",
+          "message": "系统自动审校只开放给有题目批准权限的资料账号",
+          "retryable": false, "recovery": "核对当前登录身份和已分配权限。"
+        },
+        {
+          "httpStatus": 200, "code": 503, "condition": "自动审校或质量审批当前不可用",
+          "message": "系统自动审校暂不可用",
+          "retryable": true, "recovery": "保留原请求，服务恢复后重试。"
+        }
+      ],
+      "requestExample": {
+        "dryRun": true,
+        "batchKey": "docs:material:1",
+        "batchSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "items": [{
+          "questionId": "900040", "clientKey": "docs:q1", "rowVersion": "0", "contentRevisionId": "501",
+          "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "submissionSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "solutionSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }]
+      },
+      "successExample": {
+        "code": 200, "msg": "操作成功",
+        "data": {"items": [{
+          "questionId": "900040", "clientKey": "docs:q1", "status": "READY_TO_APPROVE",
+          "previousRowVersion": "0", "rowVersion": "0", "contentRevisionId": "501",
+          "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "operationId": "auto-review:0000000000000000000000000000000000000000000000000000000000000000",
+          "checks": [{"code": "ANSWER", "message": "练习须有完整答案", "passed": true}]
+        }]}
+      },
+      "failureExample": {"code": 403, "msg": "系统自动审校只开放给有题目批准权限的资料账号"},
+      "parameterDescriptions": {
+        "dryRun": "true 只读预检，false 逐项执行。",
+        "batchKey": "冻结清单稳定业务键，最多128字符。",
+        "batchSha256": "冻结清单文件的小写十六进制 SHA-256。",
+        "items": "指定公共题目和证据的有序清单。",
+        "items.questionId": "公共题号，十进制字符串。",
+        "items.clientKey": "首次成功创建或派生时的外部键。",
+        "items.rowVersion": "输入所冻结的题目行版本。",
+        "items.contentRevisionId": "输入所冻结的共享内容修订号。",
+        "items.contentHash": "题目详情或就绪检查提供的内容和依赖摘要。",
+        "items.submissionSha256": "提交文件摘要，由 CLI 核对文件和真实提交。",
+        "items.solutionSha256": "同版独立解题文件摘要，由 CLI 核对文件和逐题结果。",
+        "data.items": "逐题诊断及当前可读版本，按输入顺序。",
+        "data.items[].status": "READY_TO_APPROVE、APPROVED、ALREADY_APPROVED、ALREADY_READY、BLOCKED 或 RETRY。",
+        "data.items[].reasonCode": "阻断与重试原因。资格检查失败时为首项失败检查编码。",
+        "data.items[].previousRowVersion": "请求中的行版本。",
+        "data.items[].rowVersion": "当前行版本。实际转正后加一。",
+        "data.items[].contentRevisionId": "当前共享内容修订号。",
+        "data.items[].contentHash": "当前完整内容及依赖摘要。"
       }
     },
     "review.approveBatch": {
@@ -21781,7 +21900,7 @@
       "group": "experience",
       "action": "READ",
       "summary": "读取已归档的模板题目样例",
-      "responsibility": "依据冻结的模板编号、版本编号、版本序号、定义 SHA-256 与原件 SHA-256 查找一份仍可读的成品 PDF。精确版本优先学生版，缺学生版再取带题目的原位答案版。",
+      "responsibility": "依据冻结的模板编号、版本编号、版本序号、定义 SHA-256 与原件 SHA-256 查找一份仍可读的成品 PDF。可按实际成品版本编号核对单件。未指定成品时，仍按原有目录与版本顺序优先学生版。",
       "prdRefs": [
         "PRD-108-04"
       ],
@@ -21790,7 +21909,7 @@
       ],
       "permissionRule": "@ss.hasPermi('knowledge:experience:query') and @ss.hasPermi('knowledge:product:query') and @ss.hasPermi('knowledge:asset:download')",
       "invocationRules": {
-        "limits": "最多返回一个冻结文件。指定模板版本时必须属于对应目录，省略时选取该目录有可读归档样例的最新版本。",
+        "limits": "最多返回一个冻结文件。指定模板版本时必须属于对应目录，省略时选取该目录有可读归档样例的最新版本。指定productId时须同时匹配目录及可选版本，否则返回空数据。",
         "idempotency": "只读。相同参数可重复查询，不写入成品或触发生成。",
         "concurrency": "每次读取当前可取用的资产，前端读取内容时再次校验文件 SHA-256。",
         "partialSuccess": "未发现精确匹配且可取用的归档 PDF 时成功返回空数据。",
@@ -21804,6 +21923,14 @@
           "message": "模板编号与选填版本编号必须为正整数",
           "retryable": false,
           "recovery": "使用正整数编号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "选填成品编号小于1",
+          "message": "选填成品编号必须为正整数",
+          "retryable": false,
+          "recovery": "使用当前实际成品版本的正整数编号。"
         },
         {
           "httpStatus": 200,
@@ -21828,11 +21955,13 @@
       },
       "parameterDescriptions": {
         "id": "模板目录编号。",
-        "templateVersionId": "精确模板版本编号，可省略。"
+        "templateVersionId": "精确模板版本编号，可省略。",
+        "productId": "精确成品版本编号，可省略。用于从模板反查指定的学生版或原位答案版。"
       },
       "requestExample": {
         "id": "26",
-        "templateVersionId": "29"
+        "templateVersionId": "29",
+        "productId": "18"
       },
       "successExample": {
         "code": 200,

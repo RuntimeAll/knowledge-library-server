@@ -2,23 +2,29 @@ package com.ruoyi.knowledge.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.knowledge.domain.KbOccurrence;
 import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
+import com.ruoyi.knowledge.domain.KbSource;
 import com.ruoyi.knowledge.mapper.KbOutlineMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import com.ruoyi.knowledge.mapper.KbReviewMapper;
 import com.ruoyi.knowledge.service.impl.KbOutlineServiceImpl;
+import com.ruoyi.knowledge.service.impl.KbSourceServiceImpl;
 import java.util.List;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.Signature;
@@ -123,6 +129,105 @@ class KbQualityWriteAspectTest {
         request.setGrade("G7");
         request.setRowVersion(1L);
         assertFalse(KbOutlineVerification.completes(current, request));
+    }
+
+    @Test
+    void addingAnOccurrenceUsesOnlyTheInsertedIdEvenIfTheCallerSuppliesASiblingId() throws Throwable {
+        KbOccurrence request = occurrence(19L, 41L);
+        KbOccurrence saved = occurrence(20L, 41L);
+        ProceedingJoinPoint invocation = sourceInvocation("createOccurrence", request);
+        when(invocation.proceed()).thenReturn(saved);
+        when(reviews.impacted("OCCURRENCE", 20L, 1001)).thenReturn(List.of(41L, 42L, 43L));
+
+        assertEquals(saved, aspect.write(invocation, sourceQualityWrite("createOccurrence", KbOccurrence.class)));
+        var ordered = inOrder(invocation, reviews);
+        ordered.verify(invocation).proceed();
+        ordered.verify(reviews).impacted("OCCURRENCE", 20L, 1001);
+        ordered.verify(reviews).draft(eq(List.of(41L, 42L, 43L)), anyString());
+        verify(reviews, never()).impacted(eq("OCCURRENCE"), eq(19L), anyInt());
+        verify(reviews, never()).impacted(eq("SOURCE"), anyLong(), anyInt());
+    }
+
+    @Test
+    void updatingAnOccurrenceUsesBothPersistedScopesAndDeduplicatesSharedDescendants() throws Throwable {
+        KbOccurrence request = occurrence(20L, 51L);
+        ProceedingJoinPoint invocation = sourceInvocation("updateOccurrence", request);
+        when(invocation.proceed()).thenReturn(request);
+        when(reviews.impacted("OCCURRENCE", 20L, 1001))
+                .thenReturn(List.of(41L, 43L), List.of(43L, 51L));
+
+        aspect.write(invocation, sourceQualityWrite("updateOccurrence", KbOccurrence.class));
+
+        var ordered = inOrder(invocation, reviews);
+        ordered.verify(reviews).impacted("OCCURRENCE", 20L, 1001);
+        ordered.verify(invocation).proceed();
+        ordered.verify(reviews).impacted("OCCURRENCE", 20L, 1001);
+        ordered.verify(reviews).draft(eq(List.of(41L, 43L, 51L)), anyString());
+        verify(reviews, never()).impacted(eq("SOURCE"), anyLong(), anyInt());
+        verify(reviews, never()).impacted(eq("QUESTION"), anyLong(), anyInt());
+    }
+
+    @Test
+    void refusedOccurrenceRebindingDoesNotDraftEitherTree() throws Throwable {
+        KbOccurrence request = occurrence(20L, 51L);
+        ProceedingJoinPoint invocation = sourceInvocation("updateOccurrence", request);
+        when(invocation.proceed()).thenThrow(new ServiceException("出处不能改挂到另一来源或题目", 400));
+        when(reviews.impacted("OCCURRENCE", 20L, 1001)).thenReturn(List.of(41L, 43L));
+
+        var error = assertThrows(ServiceException.class, () ->
+                aspect.write(invocation, sourceQualityWrite("updateOccurrence", KbOccurrence.class)));
+
+        assertEquals(400, error.getCode());
+        verify(reviews).impacted("OCCURRENCE", 20L, 1001);
+        verify(reviews, never()).draft(anyList(), anyString());
+    }
+
+    @Test
+    void deletingAnOccurrenceStillProtectsItsReviewedDescendants() throws Throwable {
+        ProceedingJoinPoint invocation = sourceInvocation("deleteOccurrence", 20L);
+        when(reviews.impacted("OCCURRENCE", 20L, 1001)).thenReturn(List.of(41L, 42L));
+        when(reviews.readyIds(List.of(41L, 42L))).thenReturn(List.of(42L));
+
+        var error = assertThrows(ServiceException.class, () ->
+                aspect.write(invocation, sourceQualityWrite("deleteOccurrence", Long.class)));
+
+        assertEquals(409, error.getCode());
+        verify(invocation, never()).proceed();
+        verify(reviews, never()).draft(anyList(), anyString());
+    }
+
+    @Test
+    void editingSourceItselfStillDraftsEveryDependentTree() throws Throwable {
+        KbSource source = new KbSource();
+        source.setId(1784L);
+        ProceedingJoinPoint invocation = sourceInvocation("update", source);
+        when(invocation.proceed()).thenReturn(source);
+        when(reviews.impacted("SOURCE", 1784L, 1001)).thenReturn(List.of(41L, 42L, 61L, 62L));
+
+        aspect.write(invocation, sourceQualityWrite("update", KbSource.class));
+
+        verify(reviews).draft(eq(List.of(41L, 42L, 61L, 62L)), anyString());
+    }
+
+    private static KbOccurrence occurrence(long id, long questionId) {
+        var occurrence = new KbOccurrence();
+        occurrence.setId(id);
+        occurrence.setSourceId(1784L);
+        occurrence.setQuestionId(questionId);
+        return occurrence;
+    }
+
+    private static KbQualityWrite sourceQualityWrite(String method, Class<?> parameter) throws Exception {
+        return KbSourceServiceImpl.class.getMethod(method, parameter).getAnnotation(KbQualityWrite.class);
+    }
+
+    private static ProceedingJoinPoint sourceInvocation(String method, Object input) {
+        var invocation = mock(ProceedingJoinPoint.class);
+        var signature = mock(Signature.class);
+        when(signature.getName()).thenReturn(method);
+        when(invocation.getSignature()).thenReturn(signature);
+        when(invocation.getArgs()).thenReturn(new Object[]{input});
+        return invocation;
     }
 
     private KbOutline updateOutline(KbOutline outline) throws Throwable {

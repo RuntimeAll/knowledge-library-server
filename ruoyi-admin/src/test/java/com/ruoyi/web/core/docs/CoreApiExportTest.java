@@ -207,8 +207,11 @@ class CoreApiExportTest {
         var intakeRoutes = Set.of("POST /knowledge/import/intake", "GET /knowledge/import/intake/environment",
                 "GET /knowledge/import/intake/source/{sourceId}/preflight", "GET /knowledge/import/intake/{batchId}");
         assertTrue(exported.containsAll(intakeRoutes));
+        var automaticReviewRoutes = Set.of("POST /knowledge/question/auto-approve-batch");
+        assertTrue(exported.containsAll(automaticReviewRoutes));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + continuityRoutes.size()
-                        + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size(), exported.size());
+                        + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
+                        + automaticReviewRoutes.size(), exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());
@@ -234,6 +237,9 @@ class CoreApiExportTest {
         assertTrue(environment.path("security").isArray());
         assertEquals(0, environment.path("security").size());
         assertEquals("reviseLinks", intake.at("/requestBody/content/application~1json/example/request/records/0/intent").asText());
+        var autoReview = exportedSpec.path("paths").path("/knowledge/question/auto-approve-batch").path("post");
+        assertEquals("review.autoApproveBatch", autoReview.path("operationId").asText());
+        assertTrue(autoReview.at("/requestBody/content/application~1json/example/dryRun").asBoolean());
         assertTrue(java.util.stream.StreamSupport.stream(intake.path("parameters").spliterator(), false)
                 .anyMatch(parameter -> "X-KB-Test-Run".equals(parameter.path("name").asText())
                         && "header".equals(parameter.path("in").asText())));
@@ -600,7 +606,8 @@ class CoreApiExportTest {
             var body = (com.fasterxml.jackson.databind.node.ObjectNode) json.valueToTree(contracts.require(id).requestExample());
             List<String> fields = kind.equals("source")
                     ? List.of("profile", "outlineScopes", "declaredKpIds", "regions", "examDetail")
-                    : List.of("profile", "outlineScopes", "declaredKpIds", "regions", "questionRefs", "referenceSources", "expectedMaterialRowVersion");
+                    : List.of("profile", "outlineScopes", "declaredKpIds", "regions", "questionRefs", "referenceSources",
+                            "expectedMaterialRowVersion", "sourceTemplateArchive");
             String modelName = "com.ruoyi.knowledge.dto.KbAgent" + (kind.equals("source") ? "Source" : "Product") + "Request";
             JsonNode model = models.path(modelName);
             for (String field : fields) {
@@ -624,6 +631,41 @@ class CoreApiExportTest {
         assertNotNull(product.getValue().product());
         assertNull(product.getValue().questionRefs());
         assertNull(product.getValue().expectedMaterialRowVersion());
+        assertNull(product.getValue().sourceTemplateArchive());
+    }
+
+    @Test
+    void sourceTemplateArchiveHasTypedFieldsAndRejectsUnknownVersionMembers() throws Exception {
+        authenticate(Set.of("knowledge:product:add", "knowledge:product:query"));
+        JsonNode models = json.readTree(mvc.perform(get("/v3/api-docs/core")).andReturn().getResponse().getContentAsString())
+                .at("/components/schemas");
+        String archiveName = "com.ruoyi.knowledge.layout.KbSourceTemplateArchive";
+        JsonNode templateArchive = models.path(archiveName);
+        assertFalse(templateArchive.path("additionalProperties").asBoolean(true));
+        assertTrue(templateArchive.path("required").toString().contains("fileSha256"));
+        JsonNode templateReference = models.path(archiveName + ".TemplateRef");
+        assertFalse(templateReference.path("additionalProperties").asBoolean(true));
+        assertTrue(templateReference.path("required").toString().contains("templateVersionId"));
+        var body = (com.fasterxml.jackson.databind.node.ObjectNode) json.valueToTree(
+                new CoreApiContracts().require("product.archive").requestExample());
+        var archive = body.putObject("sourceTemplateArchive")
+                .put("role", "STUDENT").put("sourceAssetId", "70521")
+                .put("sourceSha256", "a".repeat(64)).put("fileSha256", "b".repeat(64));
+        var reference = archive.putObject("templateRef").put("templateId", "39").put("templateVersionId", "66")
+                .put("versionNo", 1).put("definitionHash", "c".repeat(64));
+        mvc.perform(post("/knowledge/agent/product").header("Authorization", "Bearer isolated")
+                        .contentType("application/json").content(body.toString()))
+                .andExpect(jsonPath("$.code").value(200));
+        var product = org.mockito.ArgumentCaptor.forClass(com.ruoyi.knowledge.dto.KbAgentProductRequest.class);
+        verify(ingestion).saveProduct(product.capture(), anyString());
+        assertEquals("66", product.getValue().sourceTemplateArchive().templateRef().templateVersionId());
+        assertEquals("b".repeat(64), product.getValue().sourceTemplateArchive().fileSha256());
+
+        reference.put("claimedRenderJobId", "1");
+        mvc.perform(post("/knowledge/agent/product").header("Authorization", "Bearer isolated")
+                        .contentType("application/json").content(body.toString()))
+                .andExpect(jsonPath("$.code").value(400));
+        verifyNoMoreInteractions(ingestion);
     }
 
     @Test

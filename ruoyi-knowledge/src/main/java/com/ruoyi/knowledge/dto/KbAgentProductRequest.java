@@ -2,6 +2,7 @@ package com.ruoyi.knowledge.dto;
 
 import com.ruoyi.knowledge.catalog.*;
 import com.ruoyi.knowledge.domain.KbProduct;
+import com.ruoyi.knowledge.layout.KbSourceTemplateArchive;
 
 import java.util.List;
 
@@ -14,9 +15,10 @@ public record KbAgentProductRequest(
         List<KbRegionLink> regions,
         List<KbProductQuestionRef> questionRefs,
         List<KbProductReferenceSource> referenceSources,
-        Long expectedMaterialRowVersion) {
+        Long expectedMaterialRowVersion,
+        KbSourceTemplateArchive sourceTemplateArchive) {
     public KbAgentProductRequest(String externalKey, KbProduct product) {
-        this(externalKey, product, null, null, null, null, null, null, null);
+        this(externalKey, product, null, null, null, null, null, null, null, null);
     }
 
     @com.fasterxml.jackson.annotation.JsonAnySetter

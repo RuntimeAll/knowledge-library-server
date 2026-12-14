@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper">
+    <select id="hasCommittedIntake" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM kb_import_identity identity_row
+            JOIN kb_question question ON question.id=identity_row.question_id
+            JOIN kb_import_batch batch ON batch.create_by=identity_row.create_by
+            JOIN kb_import_item item ON item.batch_id=batch.batch_id
+                AND item.question_id=question.id AND item.client_key=identity_row.client_key
+            JOIN kb_asset input ON input.asset_id=batch.input_asset_id
+            WHERE identity_row.create_by=#{actor} AND identity_row.client_key=#{clientKey}
+                AND CAST(identity_row.create_by AS BINARY)=CAST(#{actor} AS BINARY)
+                AND CAST(identity_row.client_key AS BINARY)=CAST(#{clientKey} AS BINARY)
+                AND CAST(question.create_by AS BINARY)=CAST(#{actor} AS BINARY)
+                AND CAST(batch.create_by AS BINARY)=CAST(#{actor} AS BINARY)
+                AND CAST(item.client_key AS BINARY)=CAST(#{clientKey} AS BINARY)
+                AND CAST(input.create_by AS BINARY)=CAST(#{actor} AS BINARY)
+                AND question.id=#{questionId}
+                AND question.create_time &gt;= #{notBefore} AND batch.create_time &gt;= #{notBefore}
+                AND batch.input_ready=TRUE AND batch.status IN ('SUCCESS','PARTIAL')
+                AND input.purpose='IMPORT_INTAKE' AND input.status='READY'
+                AND input.test_run_id &lt;=> batch.test_run_id
+                AND input.external_key=CONCAT('kb-intake:',SHA2(batch.idempotency_key,256))
+                AND item.status='SUCCESS'
+                AND ((item.intent='derive' AND question.creation_kind='DERIVED')
+                    OR (item.intent='create' AND question.creation_kind IN ('AUTHORED','EXTRACTED')))
+        )
+    </select>
+    <sql id="examNeedsVerification">
+        source.source_kind='EXAM'
+        AND COALESCE(detail.paper_nature,'UNKNOWN') NOT IN ('SIMULATED','RECONSTRUCTED','COMPILED')
+    </sql>
+    <select id="sourceEvidence" resultType="com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper$SourceEvidence">
+        SELECT
+            (occurrence.match_status='REJECTED' OR COALESCE(exam.authenticity_status='REJECTED',FALSE)) AS rejected,
+            (<include refid="examNeedsVerification"/>
+                AND (verified.source_id IS NULL OR occurrence.match_status&lt;&gt;'VERIFIED'
+                    OR NOT (occurrence.matched_stem_hash &lt;=> question.stem_hash)
+                    OR (NULLIF(TRIM(occurrence.question_no),'') IS NULL AND occurrence.page_from IS NULL)
+                    OR (occurrence.evidence_asset_id IS NOT NULL AND evidence.asset_id IS NULL))
+            ) AS missingExamEvidence
+        FROM kb_question_source occurrence
+        JOIN kb_question question ON question.id=occurrence.question_id
+        JOIN kb_source source ON source.id=occurrence.source_id
+        LEFT JOIN kb_exam_source exam ON exam.source_id=source.id
+        LEFT JOIN kb_exam_source_detail detail ON detail.source_id=exam.source_id
+        LEFT JOIN kb_verified_exam_source verified ON verified.source_id=exam.source_id AND verified.subject=question.subject
+        LEFT JOIN kb_asset evidence ON evidence.asset_id=occurrence.evidence_asset_id AND evidence.status='READY'
+        WHERE occurrence.question_id=#{questionId}
+    </select>
+    <select id="declaredSource" resultType="com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper$DeclaredSource">
+        SELECT COALESCE(exam.authenticity_status='REJECTED',FALSE) AS rejected,
+            EXISTS(
+                SELECT 1 FROM kb_source_asset attachment
+                LEFT JOIN kb_asset asset ON asset.asset_id=attachment.asset_id AND asset.status='READY'
+                WHERE attachment.source_id=source.id AND asset.asset_id IS NULL
+            ) AS invalidAttachments,
+            (<include refid="examNeedsVerification"/> AND NOT EXISTS(
+                SELECT 1 FROM kb_question_source occurrence
+                WHERE occurrence.question_id=#{questionId} AND occurrence.source_id=source.id
+            )) AS missingExamOccurrence
+        FROM kb_source source
+        LEFT JOIN kb_exam_source exam ON exam.source_id=source.id
+        LEFT JOIN kb_exam_source_detail detail ON detail.source_id=exam.source_id
+        WHERE source.id=#{sourceId}
+    </select>
+    <select id="hasPriorExactStem" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM kb_question
+            WHERE stem_hash=#{stemHash} AND subject=#{subject} AND id&lt;&gt;#{questionId}
+                AND (status='READY' OR (status='DRAFT' AND id&lt;#{questionId}))
+        )
+    </select>
+    <select id="currentRevisionExistedAt" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM kb_question_content content
+            JOIN kb_question_content_revision revision
+                ON revision.id=content.current_revision_id AND revision.content_id=content.id
+            WHERE content.public_question_id=#{questionId} AND revision.id=#{revisionId}
+                AND revision.observed_row_version&lt;=#{rowVersion}
+        )
+    </select>
+</mapper>

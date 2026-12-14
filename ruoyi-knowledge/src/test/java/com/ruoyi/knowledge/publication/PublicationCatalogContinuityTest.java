@@ -19,6 +19,7 @@ import com.ruoyi.knowledge.review.KbReviewGate;
 import com.ruoyi.knowledge.review.KbReviewLedger;
 import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.review.ReviewModels.ApprovalEvidence;
+import com.ruoyi.knowledge.review.ReviewModels.Evidence;
 import com.ruoyi.knowledge.review.ReviewModels.Fact;
 import java.util.HashMap;
 import java.util.List;
@@ -94,6 +95,23 @@ class PublicationCatalogContinuityTest {
         var wrong = new Begin("bad-baseline", 3L, 2L, 75L, 82L, Map.of("7501", "8201", "7502", "8202"), "目录证据");
         assertThrows(PublicationException.class, () -> f.continuity.begin(f.row.id, wrong));
         verify(f.mapper, never()).insertPublicationOperation(any());
+    }
+
+    @Test void aNewSystemReceiptCanKeepContinuityButChangedLineageCannot() {
+        var frozenBinding = new Evidence("BINDING", "original binding", "original hash");
+        var originalReceipt = new Evidence("AUTO_BATCH", "old batch", "old digest");
+        var updatedReceipt = new Evidence("AUTO_BATCH", "new batch", "new digest");
+        var baseline = basis("PRD010-QUALITY-1", List.of(frozenBinding, originalReceipt));
+        assertTrue(PublicationCatalogContinuity.sameBasis(baseline,
+                basis("PRD109-AUTO-QUALITY-1", List.of(frozenBinding, updatedReceipt))));
+        assertFalse(PublicationCatalogContinuity.sameBasis(baseline,
+                basis("PRD109-AUTO-QUALITY-1", List.of(updatedReceipt))));
+    }
+
+    private static PublicationCatalogContinuity.Basis basis(String policy, List<Evidence> evidence) {
+        var anchor = new PublicationCatalogContinuity.Anchor("content", policy, List.of("fact"), null, evidence);
+        return new PublicationCatalogContinuity.Basis("input", List.of(), List.of(), List.of(), List.of(),
+                "media", Map.of(42L, anchor));
     }
 
     private static class Fixture {

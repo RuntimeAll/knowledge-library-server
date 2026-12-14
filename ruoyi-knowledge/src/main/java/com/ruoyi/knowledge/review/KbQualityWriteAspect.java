@@ -62,8 +62,13 @@ public class KbQualityWriteAspect {
                 Object input = invocation.getArgs()[0];
                 String method = invocation.getSignature().getName();
                 var dependency = dependencyImpact(command.dependency(), method, input);
-                List<Long> before = dependency.changedPoints() == null
-                        ? impact(dependency.scope(), input) : impactedPoints(dependency.changedPoints());
+                // A new occurrence gets its identity from the insert, never the caller.
+                boolean newOccurrence = "OCCURRENCE".equals(dependency.scope()) && "createOccurrence".equals(method);
+                List<Long> before = List.of();
+                if (!newOccurrence) {
+                    before = dependency.changedPoints() == null
+                            ? impact(dependency.scope(), input) : impactedPoints(dependency.changedPoints());
+                }
                 if (method.startsWith("delete") && !before.isEmpty()) {
                     List<Long> ready = mapper.readyIds(before);
                     if (!ready.isEmpty()) { throw new ServiceException("Deletion would invalidate reviewed questions: " + ready, 409); }
@@ -73,7 +78,8 @@ public class KbQualityWriteAspect {
                 catch (RuntimeException | Error error) { throw error; }
                 catch (Throwable error) { throw new IllegalStateException("Quality mutation failed", error); }
                 if (questionId != null && java.util.Objects.equals(previousVersion, mapper.questionVersion(questionId))) { return result; }
-                List<Long> after = dependency.changedPoints() == null ? impact(dependency.scope(), input) : List.of();
+                List<Long> after = dependency.changedPoints() == null
+                        ? impact(dependency.scope(), newOccurrence ? result : input) : List.of();
                 List<Long> affected = java.util.stream.Stream.concat(before.stream(), after.stream()).distinct().sorted().toList();
                 if (affected.size() > MAX_IMPACT) { throw new ServiceException("依赖影响超过1000题，请提交精确治理计划", 409); }
                 if (!affected.isEmpty()) { mapper.draft(affected, actor()); }
@@ -132,7 +138,7 @@ public class KbQualityWriteAspect {
         else if (input instanceof KbKp value) { id = value.getId(); }
         else if (input instanceof KbOutline value) { id = value.getId(); }
         else if (input instanceof KbOutlineNode value) { id = value.getOutlineId(); kind = "OUTLINE"; }
-        else if (input instanceof KbOccurrence value) { id = value.getSourceId(); kind = "SOURCE"; }
+        else if (input instanceof KbOccurrence value) { id = value.getId(); }
         else if (input instanceof Long value) { id = value; }
         else { throw new IllegalStateException("Unsupported quality dependency argument"); }
         if ("NODE".equals(kind)) {

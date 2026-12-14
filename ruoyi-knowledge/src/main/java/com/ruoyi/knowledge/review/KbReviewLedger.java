@@ -204,10 +204,12 @@ public class KbReviewLedger implements AutoCloseable {
     private void validatePrepared(ReviewModels.Prepared value) {
         if (value == null || value.before()==null || value.after()==null || value.actor()==null || value.actor().isBlank()
                 || value.requestHash()==null || !value.requestHash().matches("[0-9a-f]{64}") || value.reason()==null
-                || (value.policyVersion()==null || value.policyVersion().isBlank()) || !List.of("APPROVE","RETURN_TO_DRAFT","SOFT_DELETE","RESTORE").contains(value.action())
+                || (value.policyVersion()==null || value.policyVersion().isBlank())
+                || !List.of("APPROVE", KbAutomaticReviewBatch.ACTION, "RETURN_TO_DRAFT", "SOFT_DELETE", "RESTORE").contains(value.action())
                 || !value.before().questionId().equals(value.after().questionId())
                 || Long.parseLong(value.after().rowVersion()) != Long.parseLong(value.before().rowVersion()) + 1
-                || value.before().facts()==null || value.after().facts()==null) { throw unavailable(); }
+                || value.before().facts()==null || value.after().facts()==null
+                || !KbAutomaticReviewBatch.validLedgerEntry(value)) { throw unavailable(); }
     }
 
     public static String hash(byte[] bytes) {

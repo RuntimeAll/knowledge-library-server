@@ -28,6 +28,17 @@ public final class ReviewModels {
     public record BatchResult(List<ItemResult> items) { }
     public record ItemResult(String questionId, String operationId, String outcome, Receipt receipt,
             String errorCode, String message, boolean retryable, String nextAction) { }
+    public record AutoBatchCommand(@NotNull Boolean dryRun, @NotBlank @Size(max = 128) String batchKey,
+            @NotBlank @Size(min = 64, max = 64) String batchSha256,
+            @NotNull @Size(min = 1, max = 50) List<AutoBatchItem> items) { }
+    public record AutoBatchItem(@JsonFormat(shape = JsonFormat.Shape.STRING) Long questionId,
+            String clientKey, @JsonFormat(shape = JsonFormat.Shape.STRING) Long rowVersion,
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Long contentRevisionId,
+            String contentHash, String submissionSha256, String solutionSha256) { }
+    public record AutoBatchResult(List<AutoItemResult> items) { }
+    public record AutoItemResult(String questionId, String clientKey, String status, String reasonCode,
+            String message, String previousRowVersion, String rowVersion, String contentRevisionId,
+            String contentHash, String operationId, List<Check> checks) { }
     public record Check(String code, String message, boolean passed) { }
     public record Impact(long materialCount, long productCount, long childCount) { }
     public record Readiness(String questionId, String rowVersion, String status, boolean eligible,

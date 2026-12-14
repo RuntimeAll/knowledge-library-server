@@ -112,10 +112,11 @@ final class KbReviewLineage {
     }
 
     private boolean validEvidence(ReviewModels.Prepared prepared, Traversal traversal, int depth) {
-        if (prepared == null || depth > MAX_DEPTH) { return false; }
+        if (prepared == null || depth > MAX_DEPTH || !KbAutomaticReviewBatch.validLedgerEntry(prepared)) { return false; }
         if (prepared.granularityExceptionId() != null && ledger.exception(prepared.granularityExceptionId()) == null)
             { return false; }
         for (ReviewModels.Evidence evidence : prepared.evidence() == null ? List.<ReviewModels.Evidence>of() : prepared.evidence()) {
+            if (KbAutomaticReviewBatch.isAutomaticEvidence(evidence)) { continue; }
             Object value;
             if ("EXCEPTION".equals(evidence.kind())) { value = ledger.exception(evidence.identity()); }
             else if ("BINDING".equals(evidence.kind())) {
@@ -198,7 +199,7 @@ final class KbReviewLineage {
     }
 
     private boolean confirmedApproval(ReviewModels.Prepared value) {
-        return value != null && "APPROVE".equals(value.action()) && ReviewPolicies.supported(value.policyVersion())
+        return value != null && KbReviewService.isApprovalAction(value.action()) && ReviewPolicies.supported(value.policyVersion())
                 && "READY".equals(value.after().status()) && confirmed(value);
     }
 

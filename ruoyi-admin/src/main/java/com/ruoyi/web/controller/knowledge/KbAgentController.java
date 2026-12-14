@@ -8,6 +8,7 @@ import com.ruoyi.knowledge.dto.KbAgentProductRequest;
 import com.ruoyi.knowledge.dto.KbAgentSourceRequest;
 import com.ruoyi.knowledge.service.IKbAgentIngestionService;
 
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -50,5 +51,10 @@ public class KbAgentController extends BaseController {
     @com.ruoyi.web.core.docs.CoreApi(value = "product.archive", response = com.ruoyi.knowledge.domain.KbProduct.class)
     public AjaxResult product(@RequestBody KbAgentProductRequest request) {
         return success(service.saveProduct(request, getUsername()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public AjaxResult invalidJson() {
+        return AjaxResult.error(400, "Agent登记的JSON字段或结构不符合接口定义");
     }
 }

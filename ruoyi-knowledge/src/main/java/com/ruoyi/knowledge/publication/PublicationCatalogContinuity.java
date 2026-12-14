@@ -240,7 +240,8 @@ public class PublicationCatalogContinuity {
             Anchor current = after.questions().get(e.getKey());
             return old.contentHash().equals(current.contentHash()) && old.facts().equals(current.facts())
                     && Objects.equals(old.granularityExceptionId(), current.granularityExceptionId())
-                    && old.evidence().equals(current.evidence())
+                    && KbReviewService.qualificationEvidence(old.evidence())
+                            .equals(KbReviewService.qualificationEvidence(current.evidence()))
                     && KbReviewService.allowsCatalogApprovalPolicy(old.policyVersion(), current.policyVersion());
         });
     }
