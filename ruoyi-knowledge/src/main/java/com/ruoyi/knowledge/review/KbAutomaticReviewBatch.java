@@ -59,6 +59,16 @@ final class KbAutomaticReviewBatch {
                         && command.batchKey().equals(value.identity()) && !command.batchSha256().equals(value.hash()));
     }
 
+    static boolean reusesEarlierRevisionEvidence(ReviewModels.Prepared prepared, AutoBatchItem item) {
+        if (!ACTION.equals(prepared.action()) || !item.questionId().toString().equals(prepared.after().questionId())
+                || prepared.evidence() == null) { return false; }
+        boolean sameRevision = prepared.evidence().stream().anyMatch(value -> "AUTO_SOLUTION".equals(value.kind())
+                && item.contentRevisionId().toString().equals(value.identity()));
+        return !sameRevision && prepared.evidence().stream().anyMatch(value ->
+                ("AUTO_SOLUTION".equals(value.kind()) && item.solutionSha256().equals(value.hash()))
+                || ("AUTO_SUBMISSION".equals(value.kind()) && item.submissionSha256().equals(value.hash())));
+    }
+
     static boolean validLedgerEntry(ReviewModels.Prepared prepared) {
         var evidence = prepared.evidence() == null ? List.<Evidence>of() : prepared.evidence();
         List<Evidence> automatic = evidence.stream().filter(KbAutomaticReviewBatch::isAutomaticEvidence).toList();

@@ -81,4 +81,52 @@
                 AND revision.observed_row_version&lt;=#{rowVersion}
         )
     </select>
+    <select id="sharedRevisionChain" resultType="com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper$SharedRevision">
+        SELECT revision.id AS revisionId, revision.observed_row_version AS observedRowVersion,
+            revision.snapshot_json AS snapshotJson, revision.create_by AS createBy
+        FROM kb_question_content content
+        JOIN kb_question_content_revision revision ON revision.content_id=content.id
+        WHERE content.public_question_id=#{questionId}
+            AND revision.observed_row_version BETWEEN (
+                SELECT MAX(anchor.observed_row_version)
+                FROM kb_question_content_revision anchor
+                WHERE anchor.content_id=content.id AND anchor.observed_row_version&lt;=#{baseVersion}
+            ) AND #{rowVersion}
+        ORDER BY revision.observed_row_version
+        LIMIT #{limit}
+    </select>
+    <select id="committedUpdates" resultType="com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper$UpdateReceipt">
+        SELECT batch.batch_id AS batchId, item.item_id AS itemId, item.item_order AS itemOrder,
+            item.client_key AS clientKey, batch.idempotency_key AS idempotencyKey, input.asset_id AS assetId,
+            input.file_size AS fileSize, input.sha256 AS assetSha256, batch.request_fingerprint AS requestFingerprint,
+            batch.test_run_id AS testRunId
+        FROM kb_import_batch batch
+        JOIN kb_import_item item ON item.batch_id=batch.batch_id
+        JOIN kb_question question ON question.id=item.question_id
+        JOIN kb_asset input ON input.asset_id=batch.input_asset_id
+        WHERE batch.create_by=#{actor}
+            AND CAST(batch.create_by AS BINARY)=CAST(#{actor} AS BINARY)
+            AND CAST(question.create_by AS BINARY)=CAST(#{actor} AS BINARY)
+            AND CAST(input.create_by AS BINARY)=CAST(#{actor} AS BINARY)
+            AND item.question_id=#{questionId} AND item.intent='update' AND item.status='SUCCESS'
+            AND item.item_order&gt;=0 AND item.item_order&lt;batch.total_count
+            AND question.create_time&gt;=#{notBefore} AND batch.create_time&gt;=#{notBefore}
+            AND batch.input_ready=TRUE AND batch.status IN ('SUCCESS','PARTIAL')
+            AND input.purpose='IMPORT_INTAKE' AND input.status='READY' AND input.file_size BETWEEN 1 AND 4194304
+            AND input.test_run_id &lt;=> batch.test_run_id
+            AND CAST(input.external_key AS BINARY)=CAST(CONCAT('kb-intake:',SHA2(batch.idempotency_key,256)) AS BINARY)
+            AND REGEXP_LIKE(input.sha256,'^[0-9a-f]{64}$','c')
+            AND REGEXP_LIKE(batch.request_fingerprint,'^[0-9a-f]{64}$','c')
+            <choose>
+                <when test="clientKeys != null and !clientKeys.isEmpty()">
+                    AND CAST(item.client_key AS BINARY) IN
+                    <foreach collection="clientKeys" item="key" open="(" separator="," close=")">
+                        CAST(#{key} AS BINARY)
+                    </foreach>
+                </when>
+                <otherwise>AND 1=0</otherwise>
+            </choose>
+        ORDER BY item.item_id DESC
+        LIMIT #{limit}
+    </select>
 </mapper>

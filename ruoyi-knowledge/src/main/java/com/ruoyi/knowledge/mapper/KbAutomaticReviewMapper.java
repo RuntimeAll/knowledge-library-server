@@ -7,6 +7,9 @@ import org.apache.ibatis.annotations.Param;
 public interface KbAutomaticReviewMapper {
     record SourceEvidence(boolean rejected, boolean missingExamEvidence) {}
     record DeclaredSource(boolean rejected, boolean invalidAttachments, boolean missingExamOccurrence) {}
+    record SharedRevision(long revisionId, long observedRowVersion, String snapshotJson, String createBy) {}
+    record UpdateReceipt(long batchId, long itemId, int itemOrder, String clientKey, String idempotencyKey,
+            long assetId, long fileSize, String assetSha256, String requestFingerprint, String testRunId) {}
 
     boolean hasCommittedIntake(@Param("questionId") long questionId, @Param("actor") String actor,
             @Param("clientKey") String clientKey, @Param("notBefore") LocalDate notBefore);
@@ -20,4 +23,11 @@ public interface KbAutomaticReviewMapper {
 
     boolean currentRevisionExistedAt(@Param("questionId") long questionId, @Param("revisionId") long revisionId,
             @Param("rowVersion") long rowVersion);
+
+    List<SharedRevision> sharedRevisionChain(@Param("questionId") long questionId,
+            @Param("baseVersion") long baseVersion, @Param("rowVersion") long rowVersion, @Param("limit") int limit);
+
+    List<UpdateReceipt> committedUpdates(@Param("questionId") long questionId, @Param("actor") String actor,
+            @Param("clientKeys") List<String> clientKeys, @Param("notBefore") LocalDate notBefore,
+            @Param("limit") int limit);
 }

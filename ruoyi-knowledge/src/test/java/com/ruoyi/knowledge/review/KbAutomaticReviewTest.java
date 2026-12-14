@@ -286,6 +286,40 @@ class KbAutomaticReviewTest {
         verify(mapper, never()).changeState(QUESTION_ID, 2L, "READY", SYSTEM_ACTOR);
     }
 
+    @Test void aVerifiedOwnUpdateCanBeRecheckedAndPublishedWithNewEvidence() {
+        approveManually();
+        advanceToRevisedDraft();
+        var revision = currentItem();
+        when(qualification.verifiedUpdateItems(revision, "yumi-materials", 1L, true)).thenReturn(List.of(991L));
+
+        var result = singleResult(new ReviewModels.AutoBatchCommand(false, BATCH_KEY + ":update", BATCH_HASH,
+                List.of(revision)));
+        assertEquals("APPROVED", result.status(), result.toString());
+        assertEquals("4", result.rowVersion());
+        assertTrue(ledger.prepared(result.operationId()).reason().contains("991"));
+        assertTrue(reviews.readiness(QUESTION_ID).eligible());
+    }
+
+    @Test void sameVersionEvidenceFromAnEarlierSystemReviewIsRejectedAfterUpdate() {
+        assertEquals("APPROVED", singleResult(batch(false, currentItem())).status());
+        advanceToRevisedDraft();
+        var revision = currentItem();
+        when(qualification.verifiedUpdateItems(revision, "yumi-materials", 1L, true)).thenReturn(List.of(991L));
+
+        var result = singleResult(new ReviewModels.AutoBatchCommand(false, BATCH_KEY + ":update", BATCH_HASH,
+                List.of(revision)));
+        assertEquals("STALE_EVIDENCE", result.reasonCode(), result.toString());
+        assertEquals("DRAFT", question.getStatus());
+    }
+
+    private void advanceToRevisedDraft() {
+        question.setStatus("DRAFT");
+        question.setRowVersion(3L);
+        question.setContentRevisionId(202L);
+        question.setAnalysisHtml("<p>把两个加数相加。</p>");
+        when(qualification.currentContentRevisionId(QUESTION_ID)).thenReturn(202L);
+    }
+
     @Test void withdrawnApprovalIsNotRevivedByReplayOrNewEvidence() {
         var command = batch(false, currentItem());
         assertEquals("APPROVED", singleResult(command).status());

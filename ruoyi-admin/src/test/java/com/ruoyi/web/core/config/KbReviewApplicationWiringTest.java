@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.mock;
 
 import com.ruoyi.framework.config.ApplicationConfig;
+import com.ruoyi.knowledge.importing.QuestionIntakeRevisionProof;
 import com.ruoyi.knowledge.importing.QuestionSharedContentService;
 import com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper;
 import com.ruoyi.knowledge.mapper.KbReviewMapper;
@@ -40,6 +41,7 @@ class KbReviewApplicationWiringTest {
             context.registerBean(KbReviewProofs.class,() -> mock(KbReviewProofs.class));
             context.registerBean(KbManualGranularityReview.class,() -> mock(KbManualGranularityReview.class));
             context.registerBean(QuestionSharedContentService.class,() -> mock(QuestionSharedContentService.class));
+            context.registerBean(QuestionIntakeRevisionProof.class,() -> mock(QuestionIntakeRevisionProof.class));
             context.registerBean(KnowledgeDictionary.class,() -> mock(KnowledgeDictionary.class));
             context.refresh();
             assertNotNull(context.getBean(KbReviewMapper.class));

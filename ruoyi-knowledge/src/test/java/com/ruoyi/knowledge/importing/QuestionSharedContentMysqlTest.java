@@ -17,6 +17,7 @@ import com.ruoyi.knowledge.importing.domain.KbImportBatch;
 import com.ruoyi.knowledge.importing.mapper.KbImportMapper;
 import com.ruoyi.knowledge.importing.mapper.QuestionSharedContentMapper;
 import com.ruoyi.knowledge.importing.mapper.QuestionV2Mapper;
+import com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper;
 import com.ruoyi.knowledge.mapper.KbKpMapper;
 import com.ruoyi.knowledge.mapper.KbOccurrenceMapper;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
@@ -25,6 +26,8 @@ import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import com.ruoyi.knowledge.mapper.KbReviewMapper;
 import com.ruoyi.knowledge.review.KbQualityWrite;
 import com.ruoyi.knowledge.review.KbQualityWriteAspect;
+import com.ruoyi.knowledge.review.KbAutomaticReviewQualification;
+import com.ruoyi.knowledge.review.KbCandidateProxy;
 import com.ruoyi.knowledge.review.KbReviewGate;
 import com.ruoyi.knowledge.review.KbReviewLedger;
 import com.ruoyi.knowledge.review.KbQuestionFingerprint;
@@ -33,12 +36,18 @@ import com.ruoyi.knowledge.service.impl.KbOutlineServiceImpl;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.Signature;
 import com.ruoyi.knowledge.review.KbReviewService;
+import com.ruoyi.knowledge.review.KbReviewProofs;
+import com.ruoyi.knowledge.review.ReviewModels;
 import com.ruoyi.knowledge.service.IKbKpService;
 import com.ruoyi.knowledge.service.IKbSourceService;
 import com.ruoyi.knowledge.service.impl.KbQuestionServiceImpl;
 import com.ruoyi.knowledge.service.impl.KnowledgeDictionary;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.KbAssetServiceImpl;
+import com.ruoyi.knowledge.storage.KbStorageProperties;
+import com.ruoyi.knowledge.storage.LocalObjectStorage;
 import com.ruoyi.knowledge.storage.domain.KbAsset;
+import com.ruoyi.knowledge.storage.mapper.KbAssetMapper;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -53,8 +62,10 @@ import org.apache.ibatis.scripting.defaults.DefaultParameterHandler;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
@@ -66,6 +77,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -86,6 +99,7 @@ class QuestionSharedContentMysqlTest {
     private QuestionV2Writer writer;
     private KbQuestionServiceImpl service;
     private KbImportBatch batch;
+    @TempDir Path lifecycleDirectory;
 
     @Test
     void installsWithoutBackfillAndKeepsSameQuestionVersionsAcrossWritesAndQueries() throws Exception {
@@ -207,6 +221,275 @@ class QuestionSharedContentMysqlTest {
         assertKpDiagnosticsAndConcurrentCreate();
         assertChapterBindingApprovalIsolation();
         assertLegacyApprovalStampCompatibility();
+        assertOfficialRevisionReviewLifecycle();
+    }
+
+    private void assertOfficialRevisionReviewLifecycle() throws Exception {
+        jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES(51200,'修订自动审校夹具考点','MATH')");
+        jdbc.update("INSERT INTO kb_kp_outline(kp_id,outline_id) VALUES(51200,20)");
+        jdbc.update("INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES(21,51200)");
+
+        var transactions = new DataSourceTransactionManager(jdbc.getDataSource());
+        var properties = new KbStorageProperties();
+        properties.setBucket("lifecycle-fixture");
+        var objects = new LocalObjectStorage(lifecycleDirectory.toRealPath().resolve("objects").toString(), properties);
+        var assets = new KbAssetServiceImpl(session.getMapper(KbAssetMapper.class), objects, properties, transactions);
+        var codec = new KbHtmlCodec();
+        var reviewMapper = session.getMapper(KbReviewMapper.class);
+        var autoMapper = session.getMapper(KbAutomaticReviewMapper.class);
+        var importMapper = session.getMapper(KbImportMapper.class);
+        var gate = new KbReviewGate();
+        var shared = new QuestionSharedContentService(content);
+        var validator = new QuestionV2Validator();
+        var sources = mock(IKbSourceService.class);
+        var dictionary = mock(KnowledgeDictionary.class);
+        var ledgerDir = Files.createDirectory(lifecycleDirectory.resolve("ledger"));
+        var lease = new KbImportLeaseManager(importMapper);
+        try (var ledger = new KbReviewLedger(ledgerDir.toString())) {
+            var proofs = new KbReviewProofs(ledger, gate, reviewMapper, questions,
+                    mock(KbCandidateProxy.class), new KbRecordHtmlConverter(), codec);
+            var reviews = new KbReviewService(ledger, gate, questions, reviewMapper, dictionary, proofs, transactions, true);
+            var revisionProof = new QuestionIntakeRevisionProof(autoMapper, assets, validator, codec);
+            var qualification = new KbAutomaticReviewQualification(autoMapper, shared,
+                    jdbc.queryForObject("SELECT DATE_FORMAT(CURRENT_DATE(),'%Y-%m-%d')", String.class), revisionProof);
+            var inject = KbReviewService.class.getDeclaredMethod(
+                    "setAutomaticReviewQualification", KbAutomaticReviewQualification.class);
+            inject.setAccessible(true);
+            inject.invoke(reviews, qualification);
+            var lifecycleQuestions = new KbQuestionServiceImpl(questions, points, mock(IKbKpService.class),
+                    assets, mock(KbOccurrenceMapper.class), dictionary, reviews, shared);
+            var lifecycleWriter = transactionalFixture(new QuestionV2Writer(importMapper, revisions, lifecycleQuestions,
+                    sources, assets, codec, shared), transactions, QuestionV2Writer.class);
+            var lifecycleWorker = transactionalFixture(new KbImportItemWorker(lifecycleQuestions, sources, importMapper, codec),
+                    transactions, KbImportItemWorker.class);
+            var imports = new KbImportServiceImpl(importMapper, codec, null, lifecycleWorker, assets, sources, lease);
+            var intake = new QuestionIntakeService(null, validator, null, imports, assets, importMapper, lease,
+                    lifecycleWorker, lifecycleWriter, sources);
+            assertRevisedQuestionReapproval(intake, reviews, reviewMapper, gate, ledger);
+            assertRevisedBeforeFirstApproval(intake, reviews);
+            assertRevisedDerivationKeepsFrozenParent(intake, reviews, reviewMapper, ledger);
+            assertRevisedWithdrawalStaysBlocked(intake, reviews);
+            assertForeignOrUnprovenRevisionStaysBlocked(intake, reviews, reviewMapper, lifecycleQuestions);
+        } finally {
+            lease.close();
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void assertRevisedQuestionReapproval(QuestionIntakeService intake, KbReviewService reviews,
+            KbReviewMapper reviewMapper, KbReviewGate gate, KbReviewLedger ledger) {
+        var key = "lifecycle:approved";
+        var id = createLifecycleQuestion(intake, key, "已审校试题补充解法", true);
+        manuallyApproveLifecycle(reviews, id);
+        var original = autoItem(reviews, id, key);
+        assertEquals(1, reviewMapper.draft(List.of(id), ACTOR));
+        assertEquals(2L, questions.selectById(id).getRowVersion());
+        assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:official-revision",
+                lifecycleUpdate(id, key, 2, "<p>先列算式，再核对得数。</p>")).batch().getStatus());
+        var revised = autoItem(reviews, id, key);
+        assertEquals(3L, revised.rowVersion());
+        assertNotEquals(original.contentRevisionId(), revised.contentRevisionId());
+        assertEquals("VERSION_MISMATCH", autoReview(reviews, "lifecycle:stale", original, false).reasonCode());
+        var preview = autoReview(reviews, "lifecycle:official-auto", revised, true);
+        assertEquals("READY_TO_APPROVE", preview.status(), preview.toString());
+        assertEquals("DRAFT", questions.selectById(id).getStatus());
+        assertNull(ledger.prepared(preview.operationId()));
+        var committed = autoReview(reviews, "lifecycle:official-auto", revised, false);
+        assertEquals("APPROVED", committed.status(), committed.toString());
+        assertEquals("4", committed.rowVersion());
+        assertEquals("ALREADY_APPROVED", autoReview(reviews, "lifecycle:official-auto", revised, false).status());
+        assertEquals(List.of(id), reviewMapper.teacherUsableIds(List.of(id), reviews.approvalJson(), false));
+        gate.enter();
+        try {
+            assertEquals(committed.operationId(),
+                    reviews.freezeParent(id, 4L, null, committed.contentHash()).approvalOperationId());
+        } finally {
+            gate.leave();
+        }
+        assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:second-official-revision",
+                lifecycleUpdate(id, key, 4, "<p>以另一种方式再次解释。</p>")).batch().getStatus());
+        var newRevision = autoItem(reviews, id, key);
+        var reusedEvidence = autoReview(reviews, "lifecycle:reused-evidence", newRevision, false);
+        assertEquals("STALE_EVIDENCE", reusedEvidence.reasonCode(), reusedEvidence.toString());
+        var fresh = new ReviewModels.AutoBatchItem(id, key, newRevision.rowVersion(), newRevision.contentRevisionId(),
+                newRevision.contentHash(), "d".repeat(64), "e".repeat(64));
+        assertEquals("6", autoReview(reviews, "lifecycle:second-official-auto", fresh, false).rowVersion());
+    }
+
+    private void assertRevisedBeforeFirstApproval(QuestionIntakeService intake, KbReviewService reviews) {
+        var key = "lifecycle:new-entry";
+        var id = createLifecycleQuestion(intake, key, "第一次审校前补解析");
+        var update = lifecycleUpdate(id, key, 0, "<p>第二种算法同样得到 14。</p>");
+        assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:first-update", update).batch().getStatus());
+        var revised = autoItem(reviews, id, key);
+        assertEquals(1L, revised.rowVersion());
+        assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:additional-receipt",
+                update.deepCopy().put("rowVersion", "1")).batch().getStatus());
+        assertEquals(revised, autoItem(reviews, id, key), "no-op receipt cannot replace the actual revision");
+        var result = autoReview(reviews, "lifecycle:first-auto", revised, false);
+        assertEquals("APPROVED", result.status(), result.toString());
+        assertEquals("2", result.rowVersion());
+    }
+
+    private void assertRevisedDerivationKeepsFrozenParent(QuestionIntakeService intake, KbReviewService reviews,
+            KbReviewMapper reviewMapper, KbReviewLedger ledger) {
+        var parentKey = "lifecycle:derived-parent";
+        var parentId = createLifecycleQuestion(intake, parentKey, "变式使用已经转正的母题");
+        var parent = autoReview(reviews, "lifecycle:parent-auto", autoItem(reviews, parentId, parentKey), false);
+        assertEquals("APPROVED", parent.status(), parent.toString());
+        var deriveKey = "lifecycle:derived-origin";
+        var derived = json("""
+            {"intent":"derive","creationKind":"DERIVED","stem":"应用同一算法的另一道题",
+             "stemHtml":"<p>应用同一算法的另一道题</p>","answerHtml":"<p>18</p>",
+             "derivation":{"operation":"CHANGE_VALUES","changeNote":"替换题面数据","preservedNote":"保留求解方法"},
+             "metadata":{"subject":"MATH","questionType":"FILL","contentKind":"EXERCISE","kpIds":["51200"]}}
+            """).put("clientKey", deriveKey).put("parentId", Long.toString(parentId))
+                .put("expectedParentRowVersion", parent.rowVersion()).put("expectedParentContentHash", parent.contentHash());
+        var created = submitLifecycle(intake, "lifecycle:derive", derived).batch();
+        assertEquals("SUCCESS", created.getStatus(), created.getItems().get(0).getMessage());
+        var childId = created.getItems().get(0).getQuestionId();
+        var updateKey = "lifecycle:derived-update";
+        var revised = submitLifecycle(intake, "lifecycle:derived-revision",
+                lifecycleUpdate(childId, updateKey, 0, "<p>沿母题方法复核得到 18。</p>")).batch();
+        assertEquals("SUCCESS", revised.getStatus(), revised.getItems().get(0).getMessage());
+
+        var wrong = autoReview(reviews, "lifecycle:derived-wrong-origin", autoItem(reviews, childId, updateKey), true);
+        assertEquals("AUTO_INTAKE_ORIGIN", wrong.reasonCode(), wrong.toString());
+        var item = autoItem(reviews, childId, deriveKey);
+        var preview = autoReview(reviews, "lifecycle:derived-auto", item, true);
+        assertEquals("READY_TO_APPROVE", preview.status(), preview.toString());
+        assertTrue(preview.checks().stream().anyMatch(check -> "ORIGIN".equals(check.code()) && check.passed()));
+        var approved = autoReview(reviews, "lifecycle:derived-auto", item, false);
+        assertEquals("APPROVED", approved.status(), approved.toString());
+        assertEquals("2", approved.rowVersion());
+        assertEquals(List.of(parentId, childId),
+                reviewMapper.teacherUsableIds(List.of(parentId, childId), reviews.approvalJson(), false));
+        assertTrue(ledger.prepared(approved.operationId()).evidence().stream()
+                .anyMatch(value -> "BINDING".equals(value.kind())));
+    }
+
+    private void assertRevisedWithdrawalStaysBlocked(QuestionIntakeService intake, KbReviewService reviews) {
+        var key = "lifecycle:explicit-withdrawal";
+        var id = createLifecycleQuestion(intake, key, "明确治理后仍需保持禁用");
+        manuallyApproveLifecycle(reviews, id);
+        reviews.act(id, "RETURN_TO_DRAFT",
+                new ReviewModels.Command("lifecycle:confirmed-withdrawal", 1L, "明确停用", false, "STOP_USE"));
+        assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:withdrawal-update",
+                lifecycleUpdate(id, key, 2, "<p>最新版解法不覆盖已确认停用。</p>")).batch().getStatus());
+        var result = autoReview(reviews, "lifecycle:withdrawal-auto", autoItem(reviews, id, key), false);
+        assertEquals("LIFECYCLE_BLOCKED", result.reasonCode(), result.toString());
+        assertFalse(reviews.readiness(id).eligible());
+    }
+
+    private void assertForeignOrUnprovenRevisionStaysBlocked(QuestionIntakeService intake, KbReviewService reviews,
+            KbReviewMapper reviewMapper, KbQuestionServiceImpl lifecycleQuestions) {
+        var key = "lifecycle:foreign-revision";
+        var id = createLifecycleQuestion(intake, key, "原录本人但修订来自其他工位");
+        manuallyApproveLifecycle(reviews, id);
+        assertEquals(1, reviewMapper.draft(List.of(id), ACTOR));
+        loginLifecycle(233L, "third-party-fixture");
+        assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:other-actor",
+                lifecycleUpdate(id, key, 2, "<p>另一工位的实质修改。</p>")).batch().getStatus());
+        loginLifecycle(132L, ACTOR);
+        var foreign = autoReview(reviews, "lifecycle:foreign-auto", autoItem(reviews, id, key), false);
+        assertEquals("BLOCKED", foreign.status(), foreign.toString());
+        assertFalse(reviews.readiness(id).eligible());
+
+        var noOpKey = "lifecycle:no-op-unproven";
+        var noOpId = createLifecycleQuestion(intake, noOpKey, "非录题器修订不得借其他回执");
+        manuallyApproveLifecycle(reviews, noOpId);
+        assertEquals(1, reviewMapper.draft(List.of(noOpId), ACTOR));
+        assertEquals("FAILED", submitLifecycle(intake, "lifecycle:failed-revision",
+                lifecycleUpdate(noOpId, noOpKey, 1, "<p>用过期版本的失败修订。</p>")).batch().getStatus());
+        var metadataEdit = new KbQuestion();
+        metadataEdit.setId(noOpId);
+        metadataEdit.setRowVersion(2L);
+        metadataEdit.setDifficultyCoefficient(new BigDecimal("0.73"));
+        metadataEdit.setUpdateBy(ACTOR);
+        tx.execute(status -> lifecycleQuestions.updateDifficultyMetadata(metadataEdit, false));
+        var current = autoItem(reviews, noOpId, noOpKey);
+        assertEquals(3L, current.rowVersion());
+        assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:no-op-receipt",
+                lifecycleUpdate(noOpId, noOpKey, 3, "<p>原来的解法。</p>")).batch().getStatus());
+        assertEquals(current, autoItem(reviews, noOpId, noOpKey));
+        var unproven = autoReview(reviews, "lifecycle:unproven-auto", current, false);
+        assertEquals("BLOCKED", unproven.status(), unproven.toString());
+        assertFalse(reviews.readiness(noOpId).eligible());
+    }
+
+    private long createLifecycleQuestion(QuestionIntakeService intake, String key, String stem) {
+        return createLifecycleQuestion(intake, key, stem, false);
+    }
+
+    private long createLifecycleQuestion(QuestionIntakeService intake, String key, String stem, boolean extracted) {
+        loginLifecycle(132L, ACTOR);
+        var record = json("""
+            {"intent":"create","creationKind":"AUTHORED","authorshipNote":"离线教学样例",
+             "answerHtml":"<p>14</p>","analysisHtml":"<p>原来的解法。</p>",
+             "metadata":{"subject":"MATH","questionType":"FILL","contentKind":"EXERCISE","kpIds":["51200"]}}
+            """).put("clientKey", key).put("stem", stem).put("stemHtml", "<p>" + stem + "</p>");
+        if (extracted) {
+            record.put("creationKind", "EXTRACTED");
+            record.remove("authorshipNote");
+        }
+        var result = submitLifecycle(intake, key + ":create", record).batch();
+        assertEquals("SUCCESS", result.getStatus(), result.getItems().get(0).getMessage());
+        return result.getItems().get(0).getQuestionId();
+    }
+
+    private QuestionIntakeService.Receipt submitLifecycle(QuestionIntakeService intake, String batchKey, ObjectNode record) {
+        var request = json("""
+            {"schemaVersion":"question-intake/v2","request":{"schemaVersion":"kb-question-records/v2"},"intake":[]}
+            """);
+        var body = (ObjectNode) request.path("request");
+        body.put("idempotencyKey", batchKey);
+        body.put("origin", session.getMapper(KbImportMapper.class).selectInstanceId());
+        body.putArray("records").add(record);
+        var evidence = request.putArray("intake").addObject().put("clientKey", record.path("clientKey").asString());
+        if ("EXTRACTED".equals(record.path("creationKind").asString())) {
+            evidence.put("sourceHasFigure", false)
+                    .putObject("sourceRef").put("input", "local-fixture.pdf").put("locator", "第 1 页第 1 题");
+        }
+        return intake.submit(QuestionV2Validator.JSON.writeValueAsBytes(request), null);
+    }
+
+    private static ObjectNode lifecycleUpdate(long id, String key, long rowVersion, String analysisHtml) {
+        return json("{}").put("intent", "update").put("clientKey", key).put("questionId", Long.toString(id))
+                .put("rowVersion", Long.toString(rowVersion)).put("analysisHtml", analysisHtml);
+    }
+
+    private void manuallyApproveLifecycle(KbReviewService reviews, long id) {
+        loginLifecycle(231L, "fixture-reviewer");
+        reviews.act(id, "APPROVE",
+                new ReviewModels.Command("lifecycle:human:" + id, 0L, "基准审校", true, null,
+                        reviews.readiness(id).contentHash()));
+        loginLifecycle(132L, ACTOR);
+    }
+
+    private ReviewModels.AutoBatchItem autoItem(KbReviewService reviews, long id, String key) {
+        var value = questions.selectById(id);
+        return new ReviewModels.AutoBatchItem(id, key, value.getRowVersion(), value.getContentRevisionId(),
+                reviews.readiness(id).contentHash(), "b".repeat(64), "c".repeat(64));
+    }
+
+    private static ReviewModels.AutoItemResult autoReview(KbReviewService reviews, String key,
+            ReviewModels.AutoBatchItem item, boolean dryRun) {
+        return reviews.autoApproveBatch(new ReviewModels.AutoBatchCommand(dryRun, key, "a".repeat(64),
+                List.of(item))).items().get(0);
+    }
+
+    private static void loginLifecycle(long id, String name) {
+        var user = new com.ruoyi.common.core.domain.entity.SysUser(id);
+        user.setUserName(name);
+        var login = new LoginUser(id, null, user, Set.of("knowledge:question:approve", "knowledge:question:edit"));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null, List.of()));
+    }
+
+    private static <T> T transactionalFixture(T target, DataSourceTransactionManager manager, Class<T> type) {
+        var factory = new ProxyFactory(target);
+        factory.setProxyTargetClass(true);
+        factory.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+        return type.cast(factory.getProxy());
     }
 
     private void assertRelationshipRevisions(long id) {
@@ -981,7 +1264,7 @@ class QuestionSharedContentMysqlTest {
         jdbc = new JdbcTemplate(data);
         tx = new TransactionTemplate(new DataSourceTransactionManager(data));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()", Integer.class));
-        for (String sql : List.of("ry_20260417.sql", "knowledge-assets.sql", "knowledge.sql", "knowledge-import-resume.sql",
+        for (String sql : List.of("ry_20260417.sql", "knowledge-assets.sql", "knowledge-upload-recovery.sql", "knowledge.sql", "knowledge-import-resume.sql",
                 "knowledge-content-classification.sql", "knowledge-question-layout.sql", "knowledge-layout-experience.sql",
                 "knowledge-kp-hierarchy.sql",
                 "knowledge-textbook-dictionaries.sql", "knowledge-kp-textbook-bindings.sql", "knowledge-catalog.sql",
@@ -1027,7 +1310,9 @@ class QuestionSharedContentMysqlTest {
                 new ClassPathResource("mapper/knowledge/KbKpMapper.xml"),
                 new ClassPathResource("mapper/knowledge/PersonalQuestionMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbReviewMapper.xml"),
+                new ClassPathResource("mapper/knowledge/KbAutomaticReviewMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbImportMapper.xml"),
+                new ClassPathResource("mapper/knowledge/KbAssetMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbOutlineMapper.xml"),
                 new ClassPathResource("mapper/knowledge/KbOutlineNodeMapper.xml"));
         var interceptor = new PageInterceptor();

@@ -262,18 +262,9 @@ public class KbReviewService {
         var results = new ArrayList<AutoItemResult>();
         for (AutoBatchItem item : command.items()) {
             String operationId = KbAutomaticReviewBatch.operationId(command, item);
-            gate.enter();
             try {
-                if (command.dryRun()) {
-                    assertResolved();
-                    results.add(evaluateAuto(command, item, actor, requestor, operationId, current(item.questionId(), false)));
-                } else {
-                    recover();
-                    var result = transaction.execute(status ->
-                            evaluateAuto(command, item, actor, requestor, operationId, current(item.questionId(), true)));
-                    if ("APPROVED".equals(result.status())) { ledger.finish(operationId, "CONFIRMED"); }
-                    results.add(result);
-                }
+                VerifiedRevision verified = verifyAutomaticRevision(item, actor, operationId, command.dryRun());
+                results.add(reviewAutoItem(command, item, actor, requestor, operationId, verified));
             } catch (ServiceException failure) {
                 boolean retryable = Integer.valueOf(503).equals(failure.getCode());
                 String reason = retryable ? "REVIEW_UNAVAILABLE" : Integer.valueOf(404).equals(failure.getCode())
@@ -283,13 +274,56 @@ public class KbReviewService {
             } catch (TransientDataAccessException | TransactionException failure) {
                 results.add(autoResult(item, operationId, "RETRY", "REVIEW_PENDING",
                         "审校结果待核，请使用原请求重试", null, null, null, List.of()));
-            } finally { gate.leave(); }
+            }
         }
         return new AutoBatchResult(List.copyOf(results));
     }
 
+    private AutoItemResult reviewAutoItem(AutoBatchCommand command, AutoBatchItem item, String actor,
+            String requestor, String operationId, VerifiedRevision verified) {
+        gate.enter();
+        try {
+            if (command.dryRun()) {
+                assertResolved();
+                return evaluateAuto(command, item, actor, requestor, operationId,
+                        current(item.questionId(), false), verified);
+            }
+            recover();
+            var result = transaction.execute(status -> evaluateAuto(command, item, actor, requestor,
+                    operationId, current(item.questionId(), true), verified));
+            if ("APPROVED".equals(result.status())) { ledger.finish(operationId, "CONFIRMED"); }
+            return result;
+        } finally { gate.leave(); }
+    }
+
+    private record VerifiedRevision(String priorApprovalId, List<Long> updateItems) { }
+
+    private VerifiedRevision verifyAutomaticRevision(AutoBatchItem item, String actor, String operationId, boolean dryRun) {
+        if (item.rowVersion() == 0) { return null; }
+        ReviewModels.Prepared approved;
+        long anchorVersion;
+        gate.enter();
+        try {
+            if (dryRun) { assertResolved(); } else { recover(); }
+            var question = questions.selectById(item.questionId());
+            if (question == null || !"DRAFT".equals(question.getStatus())
+                    || !Objects.equals(question.getRowVersion(), item.rowVersion()) || !actor.equals(question.getCreateBy())
+                    || !Objects.equals(question.getContentRevisionId(), item.contentRevisionId())
+                    || ledger.prepared(operationId) != null || explicitlyGoverned(item.questionId())) { return null; }
+            approved = approval(item.questionId());
+            anchorVersion = approved == null ? 0 : Long.parseLong(approved.after().rowVersion());
+            if (automaticQualification.currentRevisionExistedAt(item.questionId(), item.contentRevisionId(), anchorVersion)) {
+                return null;
+            }
+        } finally { gate.leave(); }
+        // Archival objects are read before the row lock. Their immutable revision and approval anchor
+        // are checked again when the result is used, along with the fresh question and dependencies.
+        List<Long> updates = automaticQualification.verifiedUpdateItems(item, actor, anchorVersion, approved != null);
+        return updates.isEmpty() ? null : new VerifiedRevision(approved == null ? null : approved.operationId(), updates);
+    }
+
     private AutoItemResult evaluateAuto(AutoBatchCommand command, AutoBatchItem item, String actor, String requestor,
-            String operationId, KbQuestion question) {
+            String operationId, KbQuestion question, VerifiedRevision verified) {
         Long revision = automaticQualification.currentContentRevisionId(item.questionId());
         String hash = proofs.basis(question);
         Long version = question.getRowVersion();
@@ -326,9 +360,16 @@ public class KbReviewService {
                 return autoResult(item, approved.operationId(), "ALREADY_READY", null, null, version, revision, hash, List.of());
             }
         }
-        if (!"DRAFT".equals(question.getStatus()) || !allowsAutomaticDraft(question, revision)) {
+        if (!"DRAFT".equals(question.getStatus()) || !allowsAutomaticDraft(question, revision, verified)) {
             return autoResult(item, operationId, "BLOCKED", "LIFECYCLE_BLOCKED",
-                    "当前草稿有显式治理记录，或与上一正式版本的内容及依据不同", version, revision, hash, List.of());
+                    "当前草稿有显式治理记录，或缺少与现行共享修订一致的正式录题更新链", version, revision, hash, List.of());
+        }
+        if (verified != null && ledger.operations().stream()
+                .anyMatch(operation -> KbAutomaticReviewBatch.reusesEarlierRevisionEvidence(operation, item)
+                        && "CONFIRMED".equals(ledger.terminal(operation.operationId()).outcome()))) {
+            return autoResult(item, operationId, "BLOCKED", "STALE_EVIDENCE",
+                    "提交或解题证据已用于此题的另一共享修订，请重新采集当前版本证据",
+                    version, revision, hash, List.of());
         }
         var checks = new ArrayList<>(automaticQualification.checks(question, actor, item.clientKey()));
         checks.addAll(checks(question, ReviewPolicies.AUTOMATIC));
@@ -340,20 +381,22 @@ public class KbReviewService {
         if (command.dryRun()) {
             return autoResult(item, operationId, "READY_TO_APPROVE", null, null, version, revision, hash, checks);
         }
-        writeAutomaticApproval(command, item, question, requestor, operationId, requestHash);
+        writeAutomaticApproval(command, item, question, requestor, operationId, requestHash, verified);
         return autoResult(item, operationId, "APPROVED", null, null, version + 1, revision, hash, checks);
     }
 
     private void writeAutomaticApproval(AutoBatchCommand command, AutoBatchItem item, KbQuestion question,
-            String requestor, String operationId, String requestHash) {
+            String requestor, String operationId, String requestHash, VerifiedRevision verified) {
         var before = snapshot(question);
         var after = new ReviewModels.Snapshot(before.questionId(), Long.toString(question.getRowVersion() + 1),
                 "READY", before.contentHash(), before.facts());
         var exception = proofs.matching(question);
         var evidence = new ArrayList<>(proofs.evidence(question, exception));
         evidence.addAll(KbAutomaticReviewBatch.evidence(command, item, requestor));
+        String reason = verified == null ? "按当前资料制作规则进行系统自动审校"
+                : "按当前资料制作规则进行系统自动审校，正式 V2 修订回执：" + verified.updateItems();
         ledger.prepare(new ReviewModels.Prepared(operationId, requestHash, KbAutomaticReviewBatch.ACTION,
-                KbAutomaticReviewBatch.SYSTEM_ACTOR, "按当前资料制作规则进行系统自动审校", ReviewPolicies.AUTOMATIC,
+                KbAutomaticReviewBatch.SYSTEM_ACTOR, reason, ReviewPolicies.AUTOMATIC,
                 before, after, exception == null ? null : exception.exceptionId(), null, List.of(), List.of(),
                 List.copyOf(evidence)));
         if (mapper.changeState(question.getId(), question.getRowVersion(), "READY", KbAutomaticReviewBatch.SYSTEM_ACTOR) != 1) {
@@ -361,18 +404,24 @@ public class KbReviewService {
         }
     }
 
-    private boolean allowsAutomaticDraft(KbQuestion question, long revisionId) {
-        String id = question.getId().toString();
-        boolean explicitlyGoverned = ledger.operations().stream().anyMatch(operation -> {
+    private boolean explicitlyGoverned(Long questionId) {
+        String id = questionId.toString();
+        return ledger.operations().stream().anyMatch(operation -> {
             if (isApprovalAction(operation.action())) { return false; }
             var terminal = ledger.terminal(operation.operationId());
             return terminal != null && "CONFIRMED".equals(terminal.outcome())
                     && (id.equals(operation.after().questionId()) || operation.affectedAfter() != null
                             && operation.affectedAfter().stream().anyMatch(affected -> id.equals(affected.questionId())));
         });
-        if (explicitlyGoverned) { return false; }
+    }
+
+    private boolean allowsAutomaticDraft(KbQuestion question, long revisionId, VerifiedRevision verified) {
+        if (explicitlyGoverned(question.getId())) { return false; }
         var approved = approval(question.getId());
-        if (approved == null) { return true; }
+        if (verified != null && Objects.equals(verified.priorApprovalId(), approved == null ? null : approved.operationId())) {
+            return true;
+        }
+        if (approved == null) { return question.getRowVersion() == 0; }
         // The dependency writer can demote the entire impact set, including rows with identical review facts.
         // Permit rechecking only its immediately following draft when the complete previous basis still matches.
         var previous = approved.after();

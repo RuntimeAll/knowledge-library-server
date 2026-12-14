@@ -66,10 +66,15 @@ public class QuestionSharedContentService {
         return save(null, copyId, rowVersion, canonical, stemHash, assetIds, actor);
     }
 
-    private Long save(Long publicId, Long personalId, long rowVersion, ObjectNode canonical, String stemHash,
-                      List<Long> assetIds, String actor) {
+    static ObjectNode snapshot(ObjectNode canonical) {
         ObjectNode snapshot = canonical.deepCopy();
         snapshot.remove(List.of("rowVersion", "status", "contentRevisionId"));
+        return snapshot;
+    }
+
+    private Long save(Long publicId, Long personalId, long rowVersion, ObjectNode canonical, String stemHash,
+                      List<Long> assetIds, String actor) {
+        ObjectNode snapshot = snapshot(canonical);
         List<Long> assets = assetIds.stream().distinct().sorted().toList();
         String hash = QuestionIntakeService.fingerprint(QuestionV2Validator.JSON.writeValueAsBytes(ordered(snapshot)));
         var head = publicId != null ? mapper.publicHead(publicId) : mapper.personalHead(personalId);

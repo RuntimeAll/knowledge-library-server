@@ -3,12 +3,14 @@ package com.ruoyi.knowledge.review;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.ruoyi.knowledge.domain.KbQuestion;
+import com.ruoyi.knowledge.importing.QuestionIntakeRevisionProof;
 import com.ruoyi.knowledge.importing.QuestionSharedContentService;
 import com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper;
 import com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper.DeclaredSource;
 import com.ruoyi.knowledge.review.ReviewModels.Check;
 import java.time.LocalDate;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -18,11 +20,19 @@ public class KbAutomaticReviewQualification {
     private final KbAutomaticReviewMapper mapper;
     private final QuestionSharedContentService shared;
     private final LocalDate notBefore;
+    private final QuestionIntakeRevisionProof revisionProof;
 
+    KbAutomaticReviewQualification(KbAutomaticReviewMapper mapper, QuestionSharedContentService shared, String notBefore) {
+        this(mapper, shared, notBefore, null);
+    }
+
+    @Autowired
     public KbAutomaticReviewQualification(KbAutomaticReviewMapper mapper, QuestionSharedContentService shared,
-            @Value("${knowledge.review.auto-approval-not-before:2026-12-14}") String notBefore) {
+            @Value("${knowledge.review.auto-approval-not-before:2026-12-14}") String notBefore,
+            QuestionIntakeRevisionProof revisionProof) {
         this.mapper = mapper;
         this.shared = shared;
+        this.revisionProof = revisionProof;
         // Both stored DATETIME values are compared with midnight in the database's recorded calendar.
         this.notBefore = LocalDate.parse(notBefore);
     }
@@ -33,6 +43,11 @@ public class KbAutomaticReviewQualification {
 
     boolean currentRevisionExistedAt(long questionId, long revisionId, long rowVersion) {
         return mapper.currentRevisionExistedAt(questionId, revisionId, rowVersion);
+    }
+
+    List<Long> verifiedUpdateItems(ReviewModels.AutoBatchItem item, String actor, long anchorVersion, boolean approved) {
+        return revisionProof == null ? List.of() : revisionProof.verifiedUpdateItems(
+                item.questionId(), actor, notBefore, anchorVersion, approved, item.rowVersion(), item.contentRevisionId());
     }
 
     List<Check> checks(KbQuestion question, String actor, String clientKey) {
