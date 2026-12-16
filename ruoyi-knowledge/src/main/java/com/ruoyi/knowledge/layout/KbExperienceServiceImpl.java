@@ -5,6 +5,7 @@ import static com.ruoyi.knowledge.service.impl.KnowledgeRules.*;
 import com.alibaba.fastjson2.JSON;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.knowledge.mapper.KbExperienceProductBindingMapper;
 import com.ruoyi.knowledge.mapper.KbLayoutMapper;
 import com.ruoyi.knowledge.service.impl.KnowledgeDictionary;
 import com.ruoyi.knowledge.storage.IKbAssetService;
@@ -21,14 +22,16 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
     private final IKbAssetService assets;
     private final KnowledgeDictionary dict;
     private final KbExperienceApplicabilityService applicability;
+    private final KbExperienceProductBindingMapper bindings;
 
     public KbExperienceServiceImpl(
             KbLayoutMapper mapper, IKbAssetService assets, KnowledgeDictionary dict,
-            KbExperienceApplicabilityService applicability) {
+            KbExperienceApplicabilityService applicability, KbExperienceProductBindingMapper bindings) {
         this.mapper = mapper;
         this.assets = assets;
         this.dict = dict;
         this.applicability = applicability;
+        this.bindings = bindings;
     }
 
     public List<KbExperience> list(KbExperience q) {
@@ -84,15 +87,23 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     @Transactional
     public void delete(Long[] ids) {
+        if (ids == null || ids.length == 0 || ids.length > 100 || Arrays.stream(ids).anyMatch(id -> id == null || id <= 0))
+            throw new ServiceException("请指定有效模板目录，每次最多删除100个", 400);
         var orderedIds = Arrays.stream(ids).distinct().sorted().toList();
         List<KbExperienceVersion> versions = new ArrayList<>();
         for (Long id : orderedIds) {
             found(mapper.lockExperience(id));
-            // 创建草稿先锁目录；发布、更新及单版删除锁版本。必须读加锁后的当前状态。
             versions.addAll(mapper.lockVersionsForDeletion(id));
         }
-        versions.forEach(this::requireDeletableDraft);
-        versions.forEach(v -> removeDraft(v.getId()));
+        // Both automatic provenance and manual links protect directory history even after a display exclusion.
+        for (Long id : orderedIds) {
+            unreferenced(bindings.boundDirectory(id), "模板仍有关联成品，请先核对绑定");
+            unreferenced(bindings.archivedDirectory(id), "模板仍被归档成品引用，可停用模板");
+            unreferenced(bindings.frozenClientDirectory(id), "模板仍被制作提交引用，可停用模板");
+        }
+        versions.forEach(this::requireUnusedVersion);
+        orderedIds.forEach(bindings::deleteExclusions);
+        versions.forEach(v -> removeVersion(v.getId(), true));
         orderedIds.forEach(id -> changed(mapper.deleteExperience(id)));
     }
 
@@ -139,6 +150,19 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
                 || !"ACTIVE".equals(get(v.getExperienceId()).getStatus()))
             throw new ServiceException("模板未发布或已停用", 409);
         return v;
+    }
+
+    /** Shares the directory lock with binding maintenance until the calling archival transaction commits. */
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public KbExperienceVersion usableVersionForArchive(Long catalogId, Long versionId) {
+        var catalog = found(mapper.lockExperience(catalogId));
+        var template = found(mapper.lockVersion(versionId));
+        if (!"ACTIVE".equals(catalog.getStatus()) || !"PUBLISHED".equals(template.getStatus())
+                || !Objects.equals(template.getExperienceId(), catalogId)) {
+            throw new ServiceException("模板版本未发布、已停用或不属于指定目录", 409);
+        }
+        return version(versionId);
     }
 
     private void prepare(KbExperienceVersion v, KbExperience experience) {
@@ -365,20 +389,25 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
     @Transactional
     public void deleteVersion(Long id) {
         requireDeletableDraft(found(mapper.lockVersion(id)));
-        removeDraft(id);
+        removeVersion(id, false);
     }
 
     private void requireDeletableDraft(KbExperienceVersion version) {
         if (!"DRAFT".equals(version.getStatus())) {
             throw new ServiceException("已发布模板版本不可删除；可停用模板目录或创建新版本", 409);
         }
+        requireUnusedVersion(version);
+        unreferenced(bindings.boundVersion(version.getId()), "模板版本仍有关联成品");
+    }
+
+    private void requireUnusedVersion(KbExperienceVersion version) {
         unreferenced(mapper.versionJobs(version.getId()), "模板版本仍被生成任务引用");
         unreferenced(mapper.versionSubmissions(version.getId()), "模板版本仍被制作提交引用");
     }
 
-    private void removeDraft(Long id) {
+    private void removeVersion(Long id, boolean directoryRemoval) {
         applicability.deleteForVersion(id);
         mapper.deleteVersionAssets(id);
-        changed(mapper.deleteVersion(id));
+        changed(directoryRemoval ? mapper.deleteUnusedDirectoryVersion(id) : mapper.deleteVersion(id));
     }
 }

@@ -124,6 +124,10 @@ public class KbExperienceApplicabilityService {
 
     public KbExperienceVersion requireLatest(String taskType, String exerciseTypeCode,
             Long experienceId, String subject, String textbookVersion, String grade, String term) {
+        // Task Center commits its frozen JSON in the same transaction as this lock.
+        var lockedCatalog = found(layouts.lockExperience(experienceId));
+        if (!"ACTIVE".equals(lockedCatalog.getStatus()))
+            throw new ServiceException("模板已停用，请改选或清空", 409);
         var versions = latest(taskType, exerciseTypeCode, experienceId, subject, textbookVersion, grade, term);
         if (versions.isEmpty()) { throw new ServiceException("模板已停用或没有适用发布版，请改选或清空", 409); }
         return requireApplicable(versions.get(0).getId(), taskType, exerciseTypeCode);

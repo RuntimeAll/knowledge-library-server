@@ -187,7 +187,10 @@ class CoreApiExportTest {
                 "POST /knowledge/publications/{id}/catalog-continuity/confirm");
         assertTrue(exported.containsAll(continuityRoutes));
         var catalogueFollowups = Set.of("GET /knowledge/experiences/{id}/archived-sample", "PUT /knowledge/outline/coverage",
-                "GET /knowledge/product-library/{id}/versions/{versionId}/cover");
+                "GET /knowledge/product-library/{id}/versions/{versionId}/cover",
+                "GET /knowledge/experiences/{id}/products",
+                "GET /knowledge/experiences/{id}/products/{productId}",
+                "PUT /knowledge/experiences/{id}/products/{productId}");
         assertTrue(exported.containsAll(catalogueFollowups));
         var personalRoutes = Set.of(
                 "DELETE /knowledge/personal-question/favorites/{publicId}",
@@ -243,6 +246,13 @@ class CoreApiExportTest {
         assertTrue(java.util.stream.StreamSupport.stream(intake.path("parameters").spliterator(), false)
                 .anyMatch(parameter -> "X-KB-Test-Run".equals(parameter.path("name").asText())
                         && "header".equals(parameter.path("in").asText())));
+        var templateProducts = exportedSpec.path("paths").path("/knowledge/experiences/{id}/products").path("get");
+        var templateProductParameters = new java.util.HashMap<String, JsonNode>();
+        templateProducts.path("parameters").forEach(value ->
+                templateProductParameters.put(value.path("name").asText(), value));
+        assertEquals(Set.of("id", "pageNum", "pageSize", "keyword", "templateVersionId"), templateProductParameters.keySet());
+        assertEquals(20, templateProductParameters.get("pageSize").at("/schema/default").asInt());
+        assertEquals(100, templateProductParameters.get("pageSize").at("/schema/maximum").asInt());
         assertBooleanQueryParameters(exportedSpec, false);
         assertInternalParameterShapes(exportedSpec);
         assertPublicationContracts(exportedSpec);
@@ -473,7 +483,8 @@ class CoreApiExportTest {
 
     private static Set<String> booleanQueryNames(java.lang.reflect.Method method, CoreApi marker) throws Exception {
         Set<String> names = new java.util.HashSet<>();
-        if (marker.shape() == CoreApi.Shape.PAGE && !marker.value().startsWith("publication.")) { names.add("reasonable"); }
+        if (marker.shape() == CoreApi.Shape.PAGE && !marker.value().startsWith("publication.")
+                && !"experience.products".equals(marker.value())) { names.add("reasonable"); }
         for (var parameter : method.getParameters()) {
             var query = parameter.getAnnotation(org.springframework.web.bind.annotation.RequestParam.class);
             if (query != null && (parameter.getType() == Boolean.class || parameter.getType() == boolean.class)) {

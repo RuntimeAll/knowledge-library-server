@@ -21299,7 +21299,7 @@
         "limits": "分类最多100个不重复精确组合；模板原有字段/资源/HTML/CSS上限保持，任务配置与模板定义分开。",
         "idempotency": "本组历史管理创建无操作键，不保证响应丢失后重复创建幂等；先列表/详情核对原版本。发布及更新按rowVersion和草稿状态控制。",
         "concurrency": "发布、更新及单个版本删除锁定该版本；目录删除锁定目录及其版本后核对当前状态。",
-        "partialSuccess": "目录必须没有版本或所有版本均为无引用的草稿；整批删除事务中任一版本不能删除则全部不删。",
+        "partialSuccess": "目录无成品绑定、无归档或制作历史引用时可删除，其内部草稿及已发布版本一并清理；整批操作原子执行。",
         "recovery": "已发布版本保留历史；通过目录停用停止推荐，或复制为草稿修订后发布新版。"
       },
       "businessErrors": [
@@ -21330,19 +21330,19 @@
         {
           "httpStatus": 200,
           "code": 409,
-          "condition": "版本不是草稿，或仍被生成任务或制作提交引用",
-          "message": "已发布模板版本不可删除；可停用模板目录或创建新版本",
+          "condition": "模板仍有关联成品、归档、生成任务或制作提交",
+          "message": "模板仍有关联成品或历史制作记录，可停用模板",
           "retryable": false,
           "recovery": "保留原版；可停用目录，或复制草稿修订并发布新版。受引用草稿须保持可追溯。"
         }
       ],
       "failureExample": {
         "code": 409,
-        "msg": "已发布模板版本不可删除；可停用模板目录或创建新版本"
+        "msg": "模板仍有关联成品或历史制作记录，可停用模板"
       },
       "parameterDescriptions": {
         "id": "稳定ID，跨端使用字符串；只有未被生成任务或制作提交引用的草稿版本可删除。",
-        "ids": "待删除的经验目录ID；任一目录含已发布版本或被引用草稿则整批拒绝。",
+        "ids": "待删除的模板目录ID，最多100个。任一目录有绑定或真实历史引用则整批拒绝。",
         "rowVersion": "当前读回的并发版本，字符串；更新或发布必须精确匹配。",
         "experienceId": "所属经验模板的稳定ID，版本创建后不可改挂。",
         "code": "经验稳定业务code，1至64字符；创建后不能变更。",
@@ -21976,6 +21976,271 @@
           "fileName": "参照物练习5份-学生版.pdf",
           "sha256": "22877a79b6c7771ee1be1751584d262079c25cbd2759db7bfcaae8f0d2585b90",
           "audienceRole": "STUDENT"
+        }
+      }
+    },
+    "experience.products": {
+      "group": "experience",
+      "action": "READ",
+      "summary": "分页查看模板关联成品",
+      "responsibility": "合并原生生成、客户端制作、冻结归档及管理员绑定。管理员的同目录同成品记录决定展示，已解绑的成品不显示，生成及归档证据不变。",
+      "prdRefs": [
+        "PRD-104-02"
+      ],
+      "contractRefs": [
+        "docs/MATERIAL-TEMPLATES.md#模板成品关联管理"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:experience:query') and @ss.hasPermi('knowledge:product:query')",
+      "invocationRules": {
+        "pagination": "服务端分页，默认20件，最大100件；每个目录内按成品编号降序并去重。",
+        "limits": "仅当前模板目录及可选的本目录版本；关键词最长120字。",
+        "idempotency": "读取不产生变更。",
+        "concurrency": "列表在同一只读事务内计算总数和页内容。",
+        "partialSuccess": "无成品时返回 total 为0的空列表。",
+        "recovery": "核对模板、版本或成品编号后重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "编号或绑定字段格式无效",
+          "message": "编号或绑定字段格式无效",
+          "retryable": false,
+          "recovery": "核对编号、分页和绑定字段。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "身份认证失败",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少相应动作权限",
+          "message": "缺少相应动作权限",
+          "retryable": false,
+          "recovery": "核对模板与成品动作权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "模板目录或成品不存在",
+          "message": "模板目录或成品不存在",
+          "retryable": false,
+          "recovery": "刷新目录或成品，确认当前编号。"
+        }
+      ],
+      "failureExample": {
+        "code": 404,
+        "msg": "模板目录或成品不存在"
+      },
+      "parameterDescriptions": {
+        "id": "模板目录编号。",
+        "productId": "成品稳定编号，跨端使用字符串。",
+        "templateVersionId": "可选，须为本目录有效版本。",
+        "keyword": "按标题包含或成品编号精确匹配。",
+        "pageNum": "默认1，须为正整数。",
+        "pageSize": "默认20，范围1–100。",
+        "rows[].productId": "成品实际版本对应的稳定编号。",
+        "rows[].assetId": "正式文件编号，下载仍要求资产权限。",
+        "rows[].source": "历史记录可返回 CLIENT、RENDER、ARCHIVE 或其组合，人工维护返回 MANUAL。",
+        "rows[].rowVersion": "无管理关联时为0，修改必须提交读回值。",
+        "rows[].templateVersionId": "目录级手工绑定为null。",
+        "rows[].publicationStatus": "ON_SALE、SOLD_HISTORY 或 NO_SALE_EVIDENCE。"
+      },
+      "requestExample": {
+        "id": "39",
+        "pageNum": 1,
+        "pageSize": 20
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "查询成功",
+        "total": 1,
+        "rows": [
+          {
+            "productId": "2570",
+            "title": "每日一练·学生卷",
+            "templateVersionId": "66",
+            "assetId": "71120",
+            "audienceRole": "STUDENT",
+            "publicationStatus": "ON_SALE",
+            "source": "ARCHIVE",
+            "rowVersion": 0,
+            "versionNo": 2,
+            "productVersionNo": 1,
+            "publishedInSale": true
+          }
+        ]
+      }
+    },
+    "experience.productBinding": {
+      "group": "experience",
+      "action": "READ",
+      "summary": "读取单件模板成品绑定状态",
+      "responsibility": "按目录和成品编号返回当前有效或已解绑状态，供首次绑定、变更和恢复。",
+      "prdRefs": [
+        "PRD-104-02"
+      ],
+      "contractRefs": [
+        "docs/MATERIAL-TEMPLATES.md#模板成品关联管理"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:experience:query') and @ss.hasPermi('knowledge:product:query')",
+      "invocationRules": {
+        "pagination": "读取一个目录与成品的关联，不分页。",
+        "limits": "仅当前模板目录及可选的本目录版本；关键词最长120字。",
+        "idempotency": "读取不产生变更。",
+        "concurrency": "列表在同一只读事务内计算总数和页内容。",
+        "partialSuccess": "未关联时正常返回 UNLINKED。",
+        "recovery": "核对模板、版本或成品编号后重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "编号或绑定字段格式无效",
+          "message": "编号或绑定字段格式无效",
+          "retryable": false,
+          "recovery": "核对编号、分页和绑定字段。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "身份认证失败",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少相应动作权限",
+          "message": "缺少相应动作权限",
+          "retryable": false,
+          "recovery": "核对模板与成品动作权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "模板目录或成品不存在",
+          "message": "模板目录或成品不存在",
+          "retryable": false,
+          "recovery": "刷新目录或成品，确认当前编号。"
+        }
+      ],
+      "failureExample": {
+        "code": 404,
+        "msg": "模板目录或成品不存在"
+      },
+      "parameterDescriptions": {
+        "id": "模板目录编号。",
+        "productId": "成品稳定编号，跨端使用字符串。",
+        "templateVersionId": "可空，仅本目录版本有效。",
+        "state": "BOUND、EXCLUDED 或 UNLINKED。",
+        "rowVersion": "0 表示没有管理行，之后逐次递增。"
+      },
+      "requestExample": {
+        "id": "39",
+        "productId": "2570"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "state": "EXCLUDED",
+          "rowVersion": 2,
+          "templateVersionId": null
+        }
+      }
+    },
+    "experience.putProductBinding": {
+      "group": "experience",
+      "action": "WRITE",
+      "summary": "保存模板成品绑定",
+      "responsibility": "补建、改版或从管理列表解绑；生成与归档事实保持原状。另一个目录可独立维护同一成品。",
+      "prdRefs": [
+        "PRD-104-02"
+      ],
+      "contractRefs": [
+        "docs/MATERIAL-TEMPLATES.md#模板成品关联管理"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:experience:edit') and @ss.hasPermi('knowledge:product:query')",
+      "invocationRules": {
+        "pagination": "单件关联，不分页。",
+        "limits": "仅存当前目录与真实成品的关系，显式版本必须属于当前目录。",
+        "idempotency": "带当前版本提交相同状态和版次不产生重复写入。",
+        "concurrency": "事务中锁模板目录及成品，按当前绑定行版本保存。",
+        "partialSuccess": "单件操作在同一事务提交，失败整体回滚。",
+        "recovery": "超时或发生版本冲突后，重新查回当前绑定状态再操作。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "编号或绑定字段格式无效",
+          "message": "编号或绑定字段格式无效",
+          "retryable": false,
+          "recovery": "核对编号、分页和绑定字段。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "身份认证失败",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少相应动作权限",
+          "message": "缺少相应动作权限",
+          "retryable": false,
+          "recovery": "核对模板与成品动作权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "模板目录或成品不存在",
+          "message": "模板目录或成品不存在",
+          "retryable": false,
+          "recovery": "刷新目录或成品，确认当前编号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "记录已变化，请重新读取后保存",
+          "message": "记录已变化，请重新读取后保存",
+          "retryable": false,
+          "recovery": "重新读取当前绑定状态。"
+        }
+      ],
+      "failureExample": {
+        "code": 409,
+        "msg": "记录已变化，请重新读取后保存"
+      },
+      "parameterDescriptions": {
+        "id": "模板目录编号。",
+        "productId": "成品稳定编号，跨端使用字符串。",
+        "templateVersionId": "可空，仅本目录版本有效。",
+        "state": "只接收 BOUND 或 EXCLUDED。EXCLUDED 时不提交模板版本。",
+        "rowVersion": "必须等于读回的版本，首次为0。"
+      },
+      "requestExample": {
+        "state": "BOUND",
+        "templateVersionId": "66",
+        "rowVersion": 0
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "state": "BOUND",
+          "rowVersion": 1,
+          "templateVersionId": "66"
         }
       }
     },

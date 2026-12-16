@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.mapper.KbExperienceProductBindingMapper">
+    <resultMap id="row" type="com.ruoyi.knowledge.layout.KbExperienceProductBindingService$Row">
+        <constructor>
+            <idArg column="product_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="template_version_id" javaType="java.lang.String"/>
+            <arg column="asset_id" javaType="java.lang.String"/>
+            <arg column="audience_role" javaType="java.lang.String"/>
+            <arg column="publication_status" javaType="java.lang.String"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="row_version" javaType="java.lang.Long"/>
+            <arg column="version_no" javaType="java.lang.Integer"/>
+            <arg column="product_version_no" javaType="java.lang.Integer"/>
+            <arg column="published_in_sale" javaType="java.lang.Boolean"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="manual" type="com.ruoyi.knowledge.layout.KbExperienceProductBindingService$Manual">
+        <constructor>
+            <arg column="state" javaType="java.lang.String"/>
+            <arg column="row_version" javaType="java.lang.Long"/>
+            <arg column="template_version_id" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+    <sql id="clientVersions">
+        SELECT rs.id AS result_set_id, v.id AS template_version_id, rs.product_version_id, rs.product_work_id
+        FROM kb_experience_version v
+        JOIN kb_client_submission s ON s.layout_version_id=v.id
+        JOIN kb_client_result_set rs ON rs.submission_id=s.id
+        WHERE v.experience_id=#{id}
+        UNION
+        SELECT rs.id, v.id, rs.product_version_id, rs.product_work_id
+        FROM kb_experience_version v
+        JOIN kb_client_submission s
+          ON JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.materialTemplateRef.versionId'))=CAST(v.id AS CHAR)
+         AND JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.materialTemplateSnapshot.experienceId'))=CAST(v.experience_id AS CHAR)
+        JOIN kb_client_result_set rs ON rs.submission_id=s.id
+        WHERE v.experience_id=#{id}
+    </sql>
+    <sql id="historicalEdges">
+        SELECT p.id AS product_id, v.id AS template_version_id, 'RENDER' AS source
+        FROM kb_experience_version v
+        JOIN kb_render_job j ON j.template_version_id=v.id
+        JOIN kb_product p ON p.render_job_id=j.id
+        WHERE v.experience_id=#{id}
+        UNION ALL
+        SELECT f.product_id, c.template_version_id, 'CLIENT'
+        FROM (<include refid="clientVersions"/>) c
+        JOIN kb_client_result_file f ON f.result_set_id=c.result_set_id
+        UNION ALL
+        SELECT m.product_id, c.template_version_id, 'CLIENT'
+        FROM (<include refid="clientVersions"/>) c
+        JOIN kb_product_work_version w ON w.id=c.product_version_id AND w.work_id=c.product_work_id
+        JOIN kb_product_work_member m ON m.version_id=w.id
+        UNION ALL
+        SELECT p.id, v.id, 'ARCHIVE'
+        FROM kb_experience_version v
+        JOIN kb_product p
+          ON JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.templateId'))=CAST(v.experience_id AS CHAR)
+         AND JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.definitionHash'))=v.definition_hash
+         AND (
+             JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.templateVersionId'))=CAST(v.id AS CHAR)
+             OR (JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.templateVersionId') IS NULL
+               AND JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.versionNo'))=CAST(v.version_no AS CHAR))
+         )
+        WHERE v.experience_id=#{id}
+    </sql>
+    <sql id="relation">
+        SELECT b.product_id, b.template_version_id, 'MANUAL' AS source, b.row_version
+        FROM kb_experience_product_binding b
+        WHERE b.experience_id=#{id} AND b.state='BOUND'
+        <if test="templateVersionId != null">AND b.template_version_id=#{templateVersionId}</if>
+        UNION ALL
+        SELECT auto.product_id, MAX(auto.template_version_id), GROUP_CONCAT(DISTINCT auto.source ORDER BY auto.source), 0
+        FROM (<include refid="historicalEdges"/>) auto
+        WHERE NOT EXISTS (
+          SELECT 1 FROM kb_experience_product_binding b
+          WHERE b.experience_id=#{id} AND b.product_id=auto.product_id
+        )
+        <if test="templateVersionId != null">AND auto.template_version_id=#{templateVersionId}</if>
+        GROUP BY auto.product_id
+    </sql>
+    <sql id="searchTerm">
+        <if test="keyword != ''">
+            AND (CAST(p.id AS CHAR)=#{keyword} OR LOCATE(#{keyword}, p.title)&gt;0)
+        </if>
+    </sql>
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM (<include refid="relation"/>) r
+        JOIN kb_product p ON p.id=r.product_id
+        WHERE 1=1 <include refid="searchTerm"/>
+    </select>
+    <sql id="onSale">
+        EXISTS (SELECT 1 FROM kb_publication_product pp JOIN kb_publication publication ON publication.id=pp.publication_id
+                WHERE pp.product_id=p.id AND publication.status='ON_SALE')
+    </sql>
+    <select id="list" resultMap="row">
+        SELECT CAST(p.id AS CHAR) AS product_id, p.title,
+               CAST(r.template_version_id AS CHAR) AS template_version_id,
+               CAST(p.asset_id AS CHAR) AS asset_id, COALESCE(personal.audience_role, root.audience_role) AS audience_role,
+               CASE WHEN <include refid="onSale"/> THEN 'ON_SALE'
+                    WHEN EXISTS (
+                    SELECT 1 FROM kb_publication_product pp
+                    JOIN kb_publication publication ON publication.id=pp.publication_id
+                    WHERE pp.product_id=p.id
+                      AND (publication.last_sale_operation_id IS NOT NULL OR publication.legacy_sale_status='SOLD')
+                    ) THEN 'SOLD_HISTORY' ELSE 'NO_SALE_EVIDENCE' END AS publication_status,
+               r.source, r.row_version, v.version_no, p.version_no AS product_version_no,
+               <include refid="onSale"/> AS published_in_sale
+        FROM (<include refid="relation"/>) r
+        JOIN kb_product p ON p.id=r.product_id
+        LEFT JOIN kb_experience_version v ON v.id=r.template_version_id
+        LEFT JOIN kb_product_profile personal ON personal.product_id=p.id
+        LEFT JOIN kb_product_profile root ON root.product_id=p.root_product_id
+        WHERE 1=1 <include refid="searchTerm"/>
+        <if test="productId != null">AND p.id=#{productId}</if>
+        ORDER BY p.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="product" resultType="long">
+        SELECT id FROM kb_product WHERE id=#{productId}
+    </select>
+    <select id="lockProduct" resultType="long">
+        SELECT id FROM kb_product WHERE id=#{productId} FOR UPDATE
+    </select>
+    <select id="manual" resultMap="manual">
+        SELECT state,row_version,template_version_id
+        FROM kb_experience_product_binding WHERE experience_id=#{id} AND product_id=#{productId}
+    </select>
+    <select id="lockManual" resultMap="manual">
+        SELECT state,row_version,template_version_id
+        FROM kb_experience_product_binding WHERE experience_id=#{id} AND product_id=#{productId} FOR UPDATE
+    </select>
+    <insert id="insert">
+        INSERT INTO kb_experience_product_binding
+          (experience_id,product_id,template_version_id,state,create_by,update_by)
+        VALUES (#{id},#{productId},#{versionId,jdbcType=BIGINT},#{state},#{actor},#{actor})
+    </insert>
+    <update id="update">
+        UPDATE kb_experience_product_binding
+        SET template_version_id=#{versionId,jdbcType=BIGINT}, state=#{state}, row_version=row_version+1,
+            update_by=#{actor}, update_time=CURRENT_TIMESTAMP
+        WHERE experience_id=#{id} AND product_id=#{productId} AND row_version=#{rowVersion}
+    </update>
+    <select id="boundDirectory" resultType="long">
+        SELECT EXISTS(SELECT 1 FROM kb_experience_product_binding WHERE experience_id=#{id} AND state='BOUND')
+    </select>
+    <select id="boundVersion" resultType="long">
+        SELECT EXISTS(SELECT 1 FROM kb_experience_product_binding WHERE template_version_id=#{versionId} AND state='BOUND')
+    </select>
+    <select id="archivedDirectory" resultType="long">
+        SELECT EXISTS(SELECT 1 FROM kb_product
+          WHERE JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.v2Archive.templateRef.templateId'))=CAST(#{id} AS CHAR))
+    </select>
+    <select id="frozenClientDirectory" resultType="long">
+        SELECT EXISTS(SELECT 1 FROM kb_client_submission
+          WHERE JSON_UNQUOTE(JSON_EXTRACT(config_json,'$.materialTemplateSnapshot.experienceId'))=CAST(#{id} AS CHAR))
+    </select>
+    <delete id="deleteExclusions">
+        DELETE FROM kb_experience_product_binding WHERE experience_id=#{id} AND state='EXCLUDED'
+    </delete>
+</mapper>

@@ -95,7 +95,8 @@ public class KbAgentIngestionServiceImpl implements IKbAgentIngestionService {
         if (archive == null) {
             saved = products.create(input);
         } else {
-            archive.verifyVersion(experiences.usableVersion(templateVersionId));
+            archive.verifyVersion(experiences.usableVersionForArchive(
+                    Long.valueOf(archive.templateRef().templateId()), templateVersionId));
             saved = products.create(input, archive);
         }
         KnowledgeRules.changed(

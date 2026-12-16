@@ -114,6 +114,7 @@
 <update id="updateVersion">UPDATE kb_experience_version SET schema_version=#{schemaVersion},field_schema_json=#{fieldSchemaJson},default_values_json=#{defaultValuesJson},definition_json=#{definitionJson},definition_hash=#{definitionHash},change_note=#{changeNote}<if test="v2DefinitionJson != null">,v2_definition_json=#{v2DefinitionJson}</if>,row_version=row_version+1,update_by=#{updateBy},update_time=NOW() WHERE id=#{id} AND status='DRAFT' AND row_version=#{rowVersion}</update>
 <update id="publishVersion">UPDATE kb_experience_version SET status='PUBLISHED',publish_by=#{publishBy},publish_time=NOW(),row_version=row_version+1,update_by=#{publishBy},update_time=NOW() WHERE id=#{id} AND status='DRAFT' AND row_version=#{rowVersion}</update>
 <delete id="deleteVersion">DELETE FROM kb_experience_version WHERE id=#{id} AND status='DRAFT'</delete>
+<delete id="deleteUnusedDirectoryVersion">DELETE FROM kb_experience_version WHERE id=#{id}</delete>
 <select id="versionAssets" resultMap="asset">SELECT va.*,a.sha256,a.content_type mime_type FROM kb_experience_version_asset va JOIN kb_asset a ON a.asset_id=va.asset_id WHERE version_id=#{id} ORDER BY resource_key</select>
 <insert id="insertVersionAsset">INSERT INTO kb_experience_version_asset(version_id,resource_key,asset_id,asset_role) VALUES(#{versionId},#{resourceKey},#{assetId},#{assetRole})</insert>
 <delete id="deleteVersionAssets">DELETE FROM kb_experience_version_asset WHERE version_id=#{id}</delete>

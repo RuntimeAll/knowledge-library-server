@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.knowledge.mapper.KbExperienceProductBindingMapper;
 import com.ruoyi.knowledge.mapper.KbLayoutMapper;
 import com.ruoyi.knowledge.service.impl.KnowledgeDictionary;
 import com.ruoyi.knowledge.storage.IKbAssetService;
@@ -137,7 +138,7 @@ class KbTemplateV2ContractTest {
         when(mapper.experience(3001L)).thenReturn(directory);
         when(mapper.publishVersion(draft)).thenReturn(1);
         var service = new KbExperienceServiceImpl(mapper, mock(IKbAssetService.class),
-                mock(KnowledgeDictionary.class), mock(KbExperienceApplicabilityService.class));
+                mock(KnowledgeDictionary.class), mock(KbExperienceApplicabilityService.class), mock(KbExperienceProductBindingMapper.class));
         assertEquals(409, assertThrows(ServiceException.class,
                 () -> service.publish(22L, 1L, "admin-test", "x")).getCode());
         verify(mapper, never()).publishVersion(any());
@@ -186,7 +187,7 @@ class KbTemplateV2ContractTest {
             return 1;
         }).when(mapper).insertVersion(any());
         var service = new KbExperienceServiceImpl(mapper, mock(IKbAssetService.class),
-                mock(KnowledgeDictionary.class), applicability);
+                mock(KnowledgeDictionary.class), applicability, mock(KbExperienceProductBindingMapper.class));
         try (var security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::getUsername).thenReturn("admin-test");
             KbExperienceVersion first = service.createVersion(3001L, createRequest(definition));

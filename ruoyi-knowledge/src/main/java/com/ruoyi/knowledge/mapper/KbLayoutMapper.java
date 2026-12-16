@@ -44,6 +44,7 @@ public interface KbLayoutMapper {
     int publishVersion(KbExperienceVersion row);
 
     int deleteVersion(Long id);
+    int deleteUnusedDirectoryVersion(Long id);
 
     List<KbLayoutAsset> versionAssets(Long id);
 

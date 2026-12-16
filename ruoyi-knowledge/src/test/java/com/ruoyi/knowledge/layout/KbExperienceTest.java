@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.knowledge.mapper.KbExperienceProductBindingMapper;
 import com.ruoyi.knowledge.mapper.KbLayoutMapper;
 import com.ruoyi.knowledge.service.impl.KnowledgeDictionary;
 import com.ruoyi.knowledge.storage.IKbAssetService;
@@ -26,7 +27,7 @@ class KbExperienceTest {
         var service =
                 new KbExperienceServiceImpl(
                         mapper, mock(IKbAssetService.class), mock(KnowledgeDictionary.class),
-                        mock(KbExperienceApplicabilityService.class));
+                        mock(KbExperienceApplicabilityService.class), mock(KbExperienceProductBindingMapper.class));
         assertEquals(
                 409,
                 assertThrows(ServiceException.class, () -> service.updateVersion(3L, input))
@@ -70,13 +71,14 @@ class KbExperienceTest {
     }
 
     @Test
-    void publishedVersionProtectsWholeDirectoryBatchBeforeAnyRemoval() {
+    void historicalVersionProtectsWholeDirectoryBatchBeforeAnyRemoval() {
         var mapper = mock(KbLayoutMapper.class);
         var applicability = mock(KbExperienceApplicabilityService.class);
         when(mapper.lockExperience(1L)).thenReturn(new KbExperience());
         when(mapper.lockExperience(2L)).thenReturn(new KbExperience());
         when(mapper.lockVersionsForDeletion(1L)).thenReturn(List.of(version(3L, "DRAFT")));
         when(mapper.lockVersionsForDeletion(2L)).thenReturn(List.of(version(4L, "PUBLISHED")));
+        when(mapper.versionJobs(4L)).thenReturn(1L);
 
         assertEquals(409, assertThrows(ServiceException.class,
                 () -> service(mapper, applicability).delete(new Long[] {2L, 1L})).getCode());
@@ -101,7 +103,7 @@ class KbExperienceTest {
         when(mapper.lockExperience(1L)).thenReturn(new KbExperience());
         when(mapper.lockVersionsForDeletion(1L)).thenReturn(List.of(version(4L, "DRAFT")));
         when(mapper.deleteVersion(3L)).thenReturn(1);
-        when(mapper.deleteVersion(4L)).thenReturn(1);
+        when(mapper.deleteUnusedDirectoryVersion(4L)).thenReturn(1);
         when(mapper.deleteExperience(1L)).thenReturn(1);
 
         service.deleteVersion(3L);
@@ -113,7 +115,40 @@ class KbExperienceTest {
         removal.verify(mapper).deleteVersion(3L);
         removal.verify(applicability).deleteForVersion(4L);
         removal.verify(mapper).deleteVersionAssets(4L);
-        removal.verify(mapper).deleteVersion(4L);
+        removal.verify(mapper).deleteUnusedDirectoryVersion(4L);
+        removal.verify(mapper).deleteExperience(1L);
+    }
+
+    @Test
+    void unboundPublishedDirectoryCanBeDeletedButManualAndHistoricalReferencesProtectIt() {
+        var mapper = mock(KbLayoutMapper.class);
+        var applicability = mock(KbExperienceApplicabilityService.class);
+        var bindings = mock(KbExperienceProductBindingMapper.class);
+        var service = new KbExperienceServiceImpl(mapper, mock(IKbAssetService.class),
+                mock(KnowledgeDictionary.class), applicability, bindings);
+        when(mapper.lockExperience(1L)).thenReturn(new KbExperience());
+        when(mapper.lockVersionsForDeletion(1L)).thenReturn(List.of(version(4L, "PUBLISHED")));
+        when(mapper.lockVersion(5L)).thenReturn(version(5L, "DRAFT"));
+        when(bindings.boundVersion(5L)).thenReturn(1L);
+        when(bindings.boundDirectory(1L)).thenReturn(1L, 0L, 0L, 0L);
+        when(bindings.archivedDirectory(1L)).thenReturn(1L, 0L, 0L);
+        when(bindings.frozenClientDirectory(1L)).thenReturn(1L, 0L);
+        when(mapper.deleteUnusedDirectoryVersion(4L)).thenReturn(1);
+        when(mapper.deleteExperience(1L)).thenReturn(1);
+
+        assertEquals(409, assertThrows(ServiceException.class, () -> service.deleteVersion(5L)).getCode());
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertEquals(409, assertThrows(ServiceException.class, () -> service.delete(new Long[] {1L})).getCode());
+        }
+        verify(bindings, never()).deleteExclusions(anyLong());
+        verify(mapper, never()).deleteUnusedDirectoryVersion(anyLong());
+
+        service.delete(new Long[] {1L});
+        var removal = inOrder(mapper, bindings, applicability);
+        removal.verify(bindings).deleteExclusions(1L);
+        removal.verify(applicability).deleteForVersion(4L);
+        removal.verify(mapper).deleteVersionAssets(4L);
+        removal.verify(mapper).deleteUnusedDirectoryVersion(4L);
         removal.verify(mapper).deleteExperience(1L);
     }
 
@@ -129,7 +164,7 @@ class KbExperienceTest {
         var service =
                 new KbExperienceServiceImpl(
                         mapper, mock(IKbAssetService.class), mock(KnowledgeDictionary.class),
-                        mock(KbExperienceApplicabilityService.class));
+                        mock(KbExperienceApplicabilityService.class), mock(KbExperienceProductBindingMapper.class));
         assertEquals(
                 409,
                 assertThrows(ServiceException.class, () -> service.updateVersion(3L, input))
@@ -146,6 +181,6 @@ class KbExperienceTest {
     private static KbExperienceServiceImpl service(
             KbLayoutMapper mapper, KbExperienceApplicabilityService applicability) {
         return new KbExperienceServiceImpl(
-                mapper, mock(IKbAssetService.class), mock(KnowledgeDictionary.class), applicability);
+                mapper, mock(IKbAssetService.class), mock(KnowledgeDictionary.class), applicability, mock(KbExperienceProductBindingMapper.class));
     }
 }

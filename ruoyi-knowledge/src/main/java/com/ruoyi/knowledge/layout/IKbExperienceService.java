@@ -25,6 +25,7 @@ public interface IKbExperienceService {
     KbExperienceVersion version(Long id);
 
     KbExperienceVersion usableVersion(Long id);
+    KbExperienceVersion usableVersionForArchive(Long catalogId, Long versionId);
 
     KbExperienceVersion createVersion(Long id, KbExperienceVersion data);
 

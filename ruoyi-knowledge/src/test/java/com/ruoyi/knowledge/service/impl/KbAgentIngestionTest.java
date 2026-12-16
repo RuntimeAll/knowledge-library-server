@@ -72,7 +72,7 @@ class KbAgentIngestionTest {
         var stored = new KbProduct();
         stored.setId(10L);
         var archive = archive("c".repeat(64));
-        when(experiences.usableVersion(66L)).thenReturn(sourceVersion());
+        when(experiences.usableVersionForArchive(39L, 66L)).thenReturn(sourceVersion());
         when(products.create(any(), eq(archive))).thenReturn(stored);
         when(products.get(10L)).thenReturn(stored);
 
@@ -81,7 +81,7 @@ class KbAgentIngestionTest {
         var altered = request(archive("d".repeat(64)));
         assertEquals(409, assertThrows(ServiceException.class, () -> service.saveProduct(altered, "agent")).getCode());
         assertEquals(409, assertThrows(ServiceException.class, () -> service.saveProduct(request("原版"), "agent")).getCode());
-        verify(experiences).usableVersion(66L);
+        verify(experiences).usableVersionForArchive(39L, 66L);
         verify(products).create(any(), eq(archive));
     }
 
@@ -99,7 +99,7 @@ class KbAgentIngestionTest {
         });
         when(mapper.lock("agent", "PRODUCT", "book-v1")).thenReturn(claim);
         var version = sourceVersion();
-        when(experiences.usableVersion(66L)).thenReturn(version);
+        when(experiences.usableVersionForArchive(39L, 66L)).thenReturn(version);
         version.setDefinitionHash("e".repeat(64));
         assertEquals(409, assertThrows(ServiceException.class, () -> service.saveProduct(request(archive), "agent")).getCode());
 

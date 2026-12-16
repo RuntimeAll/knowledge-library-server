@@ -9,6 +9,7 @@ import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.mapper.KbExperienceApplicabilityMapper;
+import com.ruoyi.knowledge.mapper.KbExperienceProductBindingMapper;
 import com.ruoyi.knowledge.mapper.KbLayoutMapper;
 import com.ruoyi.knowledge.service.impl.KnowledgeDictionary;
 import com.ruoyi.knowledge.storage.IKbAssetService;
@@ -222,7 +223,7 @@ class KbSourceTemplateTest {
                 when(assets.requireReady(id)).thenReturn(stored);
             }
             service = new KbExperienceServiceImpl(mapper, assets, dictionary,
-                    new KbExperienceApplicabilityService(combinations, mapper));
+                    new KbExperienceApplicabilityService(combinations, mapper), mock(KbExperienceProductBindingMapper.class));
         }
 
         void save(KbExperienceVersion version) { service.createVersion(2L, version); }

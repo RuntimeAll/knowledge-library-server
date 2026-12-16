@@ -139,7 +139,7 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
                     .content(new Content().addMediaType("multipart/form-data", new MediaType().schema(multipart).example(contract.requestExample()))));
         }
         if (api.shape() == CoreApi.Shape.PAGE) {
-            boolean explicitPaging = api.value().startsWith("publication.");
+            boolean explicitPaging = api.value().startsWith("publication.") || "experience.products".equals(api.value());
             addPaginationParameter(parameters, parameter("pageNum", "query", false, new IntegerSchema()._default(1), contract));
             addPaginationParameter(parameters, parameter("pageSize", "query", false, new IntegerSchema()._default(explicitPaging ? 20 : 10), contract));
             if (!explicitPaging) {
@@ -149,7 +149,8 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
                 addPaginationParameter(parameters, parameter("reasonable", "query", false, new BooleanSchema()._default(reasonable), contract));
             }
         }
-        if (Set.of("productLibrary.list", "productLibrary.knowledgePoints").contains(api.value()) || api.value().startsWith("taskCenter.")) {
+        if (Set.of("productLibrary.list", "productLibrary.knowledgePoints", "experience.products").contains(api.value())
+                || api.value().startsWith("taskCenter.")) {
             productLibraryPagination(parameters);
         }
         if ("productLibrary.knowledgePoints".equals(api.value())) {
