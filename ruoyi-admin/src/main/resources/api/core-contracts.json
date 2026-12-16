@@ -3331,30 +3331,30 @@
       "group": "question",
       "action": "READ",
       "summary": "读取教师题库的已确认教材目录",
-      "responsibility": "按学校学段、学科、教材版本、年级、学期定位唯一已确认教材并返回只读章节目录。空章可用于普通题库筛选，题目仍由普通检索独立验证可用资格。",
+      "responsibility": "按学科、学段、年级和册返回已确认教材目录。可按教材版本缩小范围，多个已确认教材时返回可选版次。选择目录编号后仍须匹配原查询范围。只反映草稿范围是否待确认，不返回草稿详情。",
       "prdRefs": [
         "PRD-112"
       ],
       "contractRefs": [
-        "docs/knowledge-api-contract.md"
+        "docs/knowledge-api-contract.md#教师教材目录"
       ],
       "permissionRule": "@ss.hasPermi('knowledge:question:list')",
       "invocationRules": {
         "pagination": "唯一确认册的章节目录一次返回，无分页。",
-        "limits": "须提供完整五项教材条件，同册匹配最多读取两条用于消歧。调用者不能按目录ID、维护状态或题目用途扩大范围。",
+        "limits": "学科、学段、年级和册必填，教材版本与目录编号选填。筛选只限同科同学段同册的已确认目录，若指定教材版本同步约束目录编号。",
         "idempotency": "只读，相同参数可重复查询。",
         "concurrency": "册与节点在同一个只读事务获取。",
-        "partialSuccess": "无匹配或有多个匹配时分别返回 NOT_FOUND、AMBIGUOUS，并保留空 nodes 和 null outline。",
-        "recovery": "条件不完整或格式无效时修正后重试。歧义需要维护人员确认教材记录。"
+        "partialSuccess": "多个确认册返回 AMBIGUOUS 及全部确认候选。无可用目录返回 NOT_FOUND 及原因。两种情况均为 null outline 和空 nodes。",
+        "recovery": "无效参数修正后重试。歧义时选一个候选 ID 后按同一条件查询。目录待核对时由维护人员核验后确认。"
       },
       "businessErrors": [
         {
           "httpStatus": 200,
           "code": 400,
-          "condition": "缺少五项教材条件之一或值不合法",
+          "condition": "缺少学科、学段、年级、册之一或条件值不合法",
           "message": "缺少条件或教材条件不合法",
           "retryable": false,
-          "recovery": "按题库支持的学科、学段、教材版本、年级和学期填写完整条件。"
+          "recovery": "填写四项必填条件。如指定教材编号，使用有效的正整数字符串。"
         },
         {
           "httpStatus": 200,
@@ -3380,7 +3380,9 @@
           "resolution": "MATCHED",
           "outline": {
             "id": "16",
-            "title": "浙教版数学七年级上册"
+            "title": "浙教版数学七年级上册",
+            "edition": "2024年版",
+            "textbookVersion": "ZHEJIAO"
           },
           "nodes": [
             {
@@ -3401,23 +3403,29 @@
         "stage": "JUNIOR",
         "textbookVersion": "ZHEJIAO",
         "grade": "G7",
-        "term": "FIRST"
+        "term": "FIRST",
+        "outlineId": "16"
       },
       "parameterDescriptions": {
         "subject": "必填。MATH 或 SCIENCE。",
         "stage": "必填。PRIMARY 或 JUNIOR。",
-        "textbookVersion": "必填。教材版本代码或受支持的别名，最大40字符。",
+        "textbookVersion": "选填。教材版本代码或受支持的别名。省略时在同年级、同册查询不同教材版本。",
         "grade": "必填。G1 至 G9，须属于本次学段。",
         "term": "必填。FIRST 或 SECOND。",
-        "data.resolution": "MATCHED 为唯一确认册，NOT_FOUND 为无匹配，AMBIGUOUS 为多个确认册。",
-        "data.outline": "唯一匹配册的摘要，未匹配或歧义时为 null。",
+        "data.resolution": "MATCHED 为匹配确认册，NOT_FOUND 为无可用目录，AMBIGUOUS 为多个确认册。",
+        "data.outline": "已选中确认册的摘要。未匹配或歧义时为 null。",
         "data.outline.id": "教材目录稳定ID，以十进制字符串返回。",
         "data.outline.title": "确认教材目录显示名称。",
         "data.nodes": "同册章节节点，未匹配或歧义时为空数组。",
         "data.nodes[].id": "节点稳定ID，以十进制字符串返回。",
         "data.nodes[].parentId": "同册父节点ID，顶级节点为 null。",
         "data.nodes[].title": "章节节点显示名称。",
-        "data.nodes[].sortOrder": "章节显示排序值，旧数据空值取 0。"
+        "data.nodes[].sortOrder": "章节显示排序值，旧数据空值取 0。",
+        "outlineId": "选填。已有确认目录的正整数编号字符串，仍须匹配全部已提供的筛选条件。",
+        "data.outline.edition": "已确认教材的版次说明。缺省时可省略。",
+        "data.outline.textbookVersion": "已确认教材的版本代码。",
+        "data.reason": "仅 NOT_FOUND。NO_TEXTBOOK 表示无可用教材与待确认记录；NO_CONFIRMED_TEXTBOOK 表示该范围教材尚未确认；OUTLINE_UNAVAILABLE 表示指定编号在当前范围不可用。",
+        "data.candidates": "仅歧义时返回已确认教材候选，含 ID、名称、版次和教材版本。"
       }
     },
     "question.list": {

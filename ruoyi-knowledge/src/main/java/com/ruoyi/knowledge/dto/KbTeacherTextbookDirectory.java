@@ -8,12 +8,20 @@ import java.util.List;
 public record KbTeacherTextbookDirectory(
         Resolution resolution,
         @JsonInclude(JsonInclude.Include.ALWAYS) Outline outline,
-        List<Node> nodes) {
+        List<Node> nodes,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UnavailableReason reason,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Outline> candidates) {
     public enum Resolution {
         MATCHED, NOT_FOUND, AMBIGUOUS
     }
 
-    public record Outline(String id, String title) {
+    public enum UnavailableReason {
+        NO_TEXTBOOK, NO_CONFIRMED_TEXTBOOK, OUTLINE_UNAVAILABLE
+    }
+
+    public record Outline(String id, String title,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String edition,
+                          String textbookVersion) {
     }
 
     public record Node(

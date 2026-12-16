@@ -13,6 +13,7 @@ public interface KbOutlineMapper {
     List<KbOutline> selectList(KbOutline query);
 
     List<KbOutline> selectConfirmedTeacherDirectory(KbOutline query);
+    boolean existsDraftTeacherDirectory(KbOutline query);
 
     long countMatchingTextbook(KbOutline entity);
 

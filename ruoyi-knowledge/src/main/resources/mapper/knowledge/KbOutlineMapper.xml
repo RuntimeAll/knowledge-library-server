@@ -66,17 +66,25 @@
         </where>
         ORDER BY o.id DESC
     </select>
+    <sql id="teacherDirectoryScope">
+        catalog_kind='TEXTBOOK' AND subject=#{subject} AND grade=#{grade} AND term=#{term}
+        <if test="textbookVersion != null">
+            AND CASE textbook_version
+                    WHEN '浙教版' THEN 'ZHEJIAO'
+                    WHEN '人教版' THEN 'RENJIAO'
+                    ELSE textbook_version
+                END = #{textbookVersion}
+        </if>
+    </sql>
     <select id="selectConfirmedTeacherDirectory" resultMap="result">
-        SELECT id, title FROM kb_outline
-        WHERE catalog_kind='TEXTBOOK' AND status='CONFIRMED'
-          AND subject=#{subject} AND grade=#{grade} AND term=#{term}
-          AND CASE textbook_version
-                  WHEN '浙教版' THEN 'ZHEJIAO'
-                  WHEN '人教版' THEN 'RENJIAO'
-                  ELSE textbook_version
-              END = #{textbookVersion}
+        SELECT id, title, textbook_version, edition FROM kb_outline
+        WHERE <include refid="teacherDirectoryScope"/> AND status='CONFIRMED'
+        <if test="id != null">AND id=#{id}</if>
         ORDER BY id
-        LIMIT 2
+    </select>
+    <select id="existsDraftTeacherDirectory" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM kb_outline
+                       WHERE <include refid="teacherDirectoryScope"/> AND status='DRAFT')
     </select>
     <select id="countMatchingTextbook" resultType="long">
         SELECT COUNT(*) FROM kb_outline

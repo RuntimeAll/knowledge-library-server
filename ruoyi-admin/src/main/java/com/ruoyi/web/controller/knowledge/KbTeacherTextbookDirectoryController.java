@@ -26,13 +26,14 @@ public class KbTeacherTextbookDirectoryController extends BaseController {
     @PreAuthorize("@ss.hasPermi('knowledge:question:list')")
     @GetMapping("/textbook-directory")
     @CoreApi(value = "question.textbookDirectory", response = KbTeacherTextbookDirectory.class, published = false,
-            queryFields = {"subject", "stage", "textbookVersion", "grade", "term"})
+            queryFields = {"subject", "stage", "textbookVersion", "grade", "term", "outlineId"})
     public AjaxResult textbookDirectory(@RequestParam(name = "subject") String subject,
                                          @RequestParam(name = "stage") String stage,
-                                         @RequestParam(name = "textbookVersion") String textbookVersion,
+                                         @RequestParam(name = "textbookVersion", required = false) String textbookVersion,
                                          @RequestParam(name = "grade") String grade,
-                                         @RequestParam(name = "term") String term) {
-        return success(service.get(subject, stage, textbookVersion, grade, term));
+                                         @RequestParam(name = "term") String term,
+                                         @RequestParam(name = "outlineId", required = false) String outlineId) {
+        return success(service.get(subject, stage, textbookVersion, grade, term, outlineId));
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)

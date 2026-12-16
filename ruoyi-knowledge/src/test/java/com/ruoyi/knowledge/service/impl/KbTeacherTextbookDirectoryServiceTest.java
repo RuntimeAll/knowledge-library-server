@@ -5,6 +5,7 @@ import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
 import com.ruoyi.knowledge.dto.KbTeacherTextbookDirectory;
 import com.ruoyi.knowledge.dto.KbTeacherTextbookDirectory.Resolution;
+import com.ruoyi.knowledge.dto.KbTeacherTextbookDirectory.UnavailableReason;
 import com.ruoyi.knowledge.mapper.KbOutlineMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 
@@ -34,10 +35,10 @@ class KbTeacherTextbookDirectoryServiceTest {
                 .thenReturn(List.of(chapter(27L, null, 1), chapter(31L, 27L, 2),
                         chapter(9007199254740993L, 31L, 3)));
 
-        var result = service.get(" MATH ", " JUNIOR ", "浙教版", " G7 ", " FIRST ");
+        var result = service.get(" MATH ", " JUNIOR ", "浙教版", " G7 ", " FIRST ", null);
 
         assertEquals(Resolution.MATCHED, result.resolution());
-        assertEquals(new KbTeacherTextbookDirectory.Outline("16", "确认教材 16"), result.outline());
+        assertEquals(new KbTeacherTextbookDirectory.Outline("16", "确认教材 16", "核对版次 16", "ZHEJIAO"), result.outline());
         assertEquals(List.of(
                 new KbTeacherTextbookDirectory.Node("27", null, "章节 27", 1),
                 new KbTeacherTextbookDirectory.Node("31", "27", "章节 31", 2),
@@ -57,7 +58,7 @@ class KbTeacherTextbookDirectoryServiceTest {
         when(outlines.selectConfirmedTeacherDirectory(any())).thenReturn(List.of(book(27L)));
         when(chapters.selectTeacherDirectoryNodes(27L)).thenReturn(List.of(chapter(353L, null, 5)));
 
-        var result = service.get("MATH", "JUNIOR", "ZHEJIAO", "G8", "FIRST");
+        var result = service.get("MATH", "JUNIOR", "ZHEJIAO", "G8", "FIRST", null);
 
         assertEquals(Resolution.MATCHED, result.resolution());
         assertEquals(List.of(new KbTeacherTextbookDirectory.Node("353", null, "章节 353", 5)), result.nodes());
@@ -66,31 +67,89 @@ class KbTeacherTextbookDirectoryServiceTest {
     }
 
     @Test
-    void missingAndAmbiguousBooksNeverReadNodes() {
-        when(outlines.selectConfirmedTeacherDirectory(any())).thenReturn(List.of(), List.of(book(16L), book(17L)));
+    void draftOnlyAndEmptyScopesAdvertiseNoPrivateBookInformation() {
+        when(outlines.existsDraftTeacherDirectory(any())).thenReturn(true, false);
 
-        assertEquals(new KbTeacherTextbookDirectory(Resolution.NOT_FOUND, null, List.of()),
-                service.get("MATH", "JUNIOR", "ZHEJIAO", "G7", "FIRST"));
-        assertEquals(new KbTeacherTextbookDirectory(Resolution.AMBIGUOUS, null, List.of()),
-                service.get("MATH", "JUNIOR", "ZHEJIAO", "G7", "FIRST"));
+        var pending = service.get("MATH", "PRIMARY", null, "G2", "FIRST", null);
+        assertEquals(Resolution.NOT_FOUND, pending.resolution());
+        assertEquals(UnavailableReason.NO_CONFIRMED_TEXTBOOK, pending.reason());
+        assertNull(pending.outline());
+        assertTrue(pending.candidates().isEmpty() && pending.nodes().isEmpty());
+
+        var absent = service.get("MATH", "PRIMARY", "RENJIAO", "G2", "FIRST", null);
+        assertEquals(UnavailableReason.NO_TEXTBOOK, absent.reason());
+        assertNull(absent.outline());
         verifyNoInteractions(chapters);
     }
 
     @Test
-    void rejectsMissingInputsAndKeepsValidButInconsistentStageOutOfTheDatabase() {
+    void allConfirmedCandidatesAreReturnedWithoutNodeLookups() {
+        var otherPublisher = book(18L);
+        otherPublisher.setTextbookVersion("RENJIAO");
+        when(outlines.selectConfirmedTeacherDirectory(any())).thenReturn(List.of(book(16L), book(17L), otherPublisher));
+
+        var result = service.get("MATH", "JUNIOR", null, "G7", "FIRST", null);
+
+        assertEquals(Resolution.AMBIGUOUS, result.resolution());
+        assertNull(result.outline());
+        assertNull(result.reason());
+        assertTrue(result.nodes().isEmpty());
+        assertEquals(List.of("16", "17", "18"), result.candidates().stream()
+                .map(KbTeacherTextbookDirectory.Outline::id).toList());
+        assertEquals("核对版次 16", result.candidates().get(0).edition());
+        assertEquals("RENJIAO", result.candidates().get(2).textbookVersion());
+        verify(outlines, never()).existsDraftTeacherDirectory(any());
+        verifyNoInteractions(chapters);
+    }
+
+    @Test
+    void explicitSelectionKeepsScopeAndReturnsOnlyThatBook() {
+        long id = 9007199254740993L;
+        when(outlines.selectConfirmedTeacherDirectory(any())).thenReturn(List.of(book(id)));
+        var result = service.get("MATH", "JUNIOR", "浙教版", "G7", "FIRST", Long.toString(id));
+
+        assertEquals(Resolution.MATCHED, result.resolution());
+        assertEquals(Long.toString(id), result.outline().id());
+        assertTrue(result.candidates().isEmpty());
+        var query = ArgumentCaptor.forClass(KbOutline.class);
+        verify(outlines).selectConfirmedTeacherDirectory(query.capture());
+        assertEquals(id, query.getValue().getId());
+        assertEquals(List.of("MATH", "ZHEJIAO", "G7", "FIRST"), List.of(query.getValue().getSubject(),
+                query.getValue().getTextbookVersion(), query.getValue().getGrade(), query.getValue().getTerm()));
+        verify(chapters).selectTeacherDirectoryNodes(id);
+        verifyNoMoreInteractions(outlines, chapters);
+    }
+
+    @Test
+    void inaccessibleExplicitIdDoesNotProbeDraftsOrReadNodes() {
+        var result = service.get("MATH", "PRIMARY", "RENJIAO", "G2", "FIRST", "25");
+        assertEquals(Resolution.NOT_FOUND, result.resolution());
+        assertEquals(UnavailableReason.OUTLINE_UNAVAILABLE, result.reason());
+        assertNull(result.outline());
+        assertTrue(result.candidates().isEmpty() && result.nodes().isEmpty());
+        verify(outlines, never()).existsDraftTeacherDirectory(any());
+        verifyNoInteractions(chapters);
+    }
+
+    @Test
+    void rejectsInvalidInputsAndKeepsInconsistentStageOutOfTheDatabase() {
+        for (String id : List.of("", "0", "01", "-1", "9223372036854775808")) {
+            assertEquals(400, assertThrows(ServiceException.class,
+                    () -> service.get("MATH", "JUNIOR", "ZHEJIAO", "G7", "FIRST", id)).getCode());
+        }
         assertEquals(400, assertThrows(ServiceException.class,
-                () -> service.get("MATH", "JUNIOR", null, "G7", "FIRST")).getCode());
+                () -> service.get("MATH", "JUNIOR", "ZHEJIAO", "G10", "FIRST", null)).getCode());
         assertEquals(400, assertThrows(ServiceException.class,
-                () -> service.get("MATH", "JUNIOR", "ZHEJIAO", "G10", "FIRST")).getCode());
+                () -> service.get("MATH", "ALL", "ZHEJIAO", "G7", "FIRST", null)).getCode());
         assertEquals(400, assertThrows(ServiceException.class,
-                () -> service.get("MATH", "ALL", "ZHEJIAO", "G7", "FIRST")).getCode());
-        assertEquals(new KbTeacherTextbookDirectory(Resolution.NOT_FOUND, null, List.of()),
-                service.get("MATH", "PRIMARY", "ZHEJIAO", "G7", "FIRST"));
+                () -> service.get("MATH", "JUNIOR", " ", "G7", "FIRST", null)).getCode());
+        var mismatch = service.get("MATH", "PRIMARY", "ZHEJIAO", "G7", "FIRST", null);
+        assertEquals(UnavailableReason.NO_TEXTBOOK, mismatch.reason());
         verifyNoInteractions(outlines, chapters);
     }
 
     @Test
-    void mapperBoundsMatchesAndProjectsOnlyTheNavigationFieldsWithinOneBook() throws Exception {
+    void mapperEnforcesConfirmedScopeAndProjectsOnlyNavigationFields() throws Exception {
         var configuration = new Configuration();
         for (String name : List.of("KbOutlineMapper", "KbOutlineNodeMapper")) {
             String resource = "mapper/knowledge/" + name + ".xml";
@@ -100,13 +159,28 @@ class KbTeacherTextbookDirectoryServiceTest {
             }
         }
 
-        BoundSql outlinesSql = configuration.getMappedStatement(
+        var scope = new KbOutline();
+        scope.setId(16L);
+        scope.setTextbookVersion("ZHEJIAO");
+        BoundSql selected = configuration.getMappedStatement(
+                KbOutlineMapper.class.getName() + ".selectConfirmedTeacherDirectory").getBoundSql(scope);
+        assertEquals("SELECT id, title, textbook_version, edition FROM kb_outline "
+                + "WHERE catalog_kind='TEXTBOOK' AND subject=? AND grade=? AND term=? "
+                + "AND CASE textbook_version WHEN '浙教版' THEN 'ZHEJIAO' WHEN '人教版' THEN 'RENJIAO' "
+                + "ELSE textbook_version END = ? AND status='CONFIRMED' AND id=? ORDER BY id", sql(selected));
+        assertEquals(List.of("subject", "grade", "term", "textbookVersion", "id"),
+                selected.getParameterMappings().stream().map(ParameterMapping::getProperty).toList());
+
+        BoundSql unscopedVersion = configuration.getMappedStatement(
                 KbOutlineMapper.class.getName() + ".selectConfirmedTeacherDirectory").getBoundSql(new KbOutline());
-        assertEquals("SELECT id, title FROM kb_outline WHERE catalog_kind='TEXTBOOK' AND status='CONFIRMED' "
-                + "AND subject=? AND grade=? AND term=? AND CASE textbook_version WHEN '浙教版' THEN 'ZHEJIAO' "
-                + "WHEN '人教版' THEN 'RENJIAO' ELSE textbook_version END = ? ORDER BY id LIMIT 2", sql(outlinesSql));
+        assertFalse(sql(unscopedVersion).contains("CASE"));
+        assertFalse(sql(unscopedVersion).contains("LIMIT"));
+        BoundSql drafts = configuration.getMappedStatement(
+                KbOutlineMapper.class.getName() + ".existsDraftTeacherDirectory").getBoundSql(scope);
+        assertTrue(sql(drafts).startsWith("SELECT EXISTS (SELECT 1 FROM kb_outline"));
+        assertTrue(sql(drafts).contains("status='DRAFT'"));
         assertEquals(List.of("subject", "grade", "term", "textbookVersion"),
-                outlinesSql.getParameterMappings().stream().map(ParameterMapping::getProperty).toList());
+                drafts.getParameterMappings().stream().map(ParameterMapping::getProperty).toList());
 
         BoundSql chaptersSql = configuration.getMappedStatement(
                 KbOutlineNodeMapper.class.getName() + ".selectTeacherDirectoryNodes").getBoundSql(Map.of("outlineId", 16L));
@@ -125,6 +199,8 @@ class KbTeacherTextbookDirectoryServiceTest {
         var book = new KbOutline();
         book.setId(id);
         book.setTitle("确认教材 " + id);
+        book.setTextbookVersion("浙教版");
+        book.setEdition("核对版次 " + id);
         return book;
     }
 
