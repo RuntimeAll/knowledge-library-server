@@ -27,7 +27,7 @@ public final class ProductLibraryRows {
         public long productId;
         public Integer pageCount;
         public long assetId, size;
-        public String fileName, contentType, sha256, assetStatus;
+        public String fileName, contentType, sha256, assetStatus, catalogStatus;
     }
     public record CoverSource(long assetId, String contentType, long size, String sha256) { }
     public static final class Relation {

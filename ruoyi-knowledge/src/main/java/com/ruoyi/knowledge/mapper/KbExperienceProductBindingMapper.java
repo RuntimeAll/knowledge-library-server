@@ -12,6 +12,7 @@ public interface KbExperienceProductBindingMapper {
                    @Param("offset") long offset, @Param("limit") int limit);
     Long product(@Param("productId") long productId);
     Long lockProduct(@Param("productId") long productId);
+    String productCatalogStatus(@Param("productId") long productId);
     Manual manual(@Param("id") long id, @Param("productId") long productId);
     Manual lockManual(@Param("id") long id, @Param("productId") long productId);
     int insert(@Param("id") long id, @Param("productId") long productId, @Param("versionId") Long versionId,

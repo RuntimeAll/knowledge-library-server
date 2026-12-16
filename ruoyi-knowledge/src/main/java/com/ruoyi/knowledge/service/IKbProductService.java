@@ -22,5 +22,11 @@ public interface IKbProductService {
 
     void delete(Long[] ids);
 
+    Removal removeFromLibrary(Long id, Long rowVersion, String actor);
+
+    enum RemovalMode { DELETED, RETIRED }
+
+    record Removal(RemovalMode mode) {}
+
     List<KbProduct> versions(Long id);
 }

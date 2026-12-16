@@ -29,7 +29,10 @@
             <if test="title != null and title != ''">AND r.title LIKE CONCAT('%',#{title},'%')</if>
             <if test="subject != null and subject != ''">AND p.subject=#{subject}</if>
             <if test="resourceType != null and resourceType != ''">AND COALESCE(p.resource_type,'UNKNOWN')=#{resourceType}</if>
-            <if test="catalogStatus != null and catalogStatus != ''">AND COALESCE(p.catalog_status,'DRAFT')=#{catalogStatus}</if>
+            <choose>
+                <when test="catalogStatus != null and catalogStatus != ''">AND COALESCE(p.catalog_status,'DRAFT')=#{catalogStatus}</when>
+                <when test="rootProductId == null">AND COALESCE(p.catalog_status,'DRAFT') &lt;&gt; 'RETIRED'</when>
+            </choose>
             <if test="audienceRole != null and audienceRole != ''">AND p.audience_role=#{audienceRole}</if>
             <if test="provenanceStatus != null and provenanceStatus != ''">AND COALESCE(p.provenance_status,'UNKNOWN')=#{provenanceStatus}</if>
             <if test="rootProductId != null and rootProductId != ''">AND r.root_product_id=#{rootProductId}</if>
@@ -63,4 +66,40 @@
         ORDER BY version_no DESC LIMIT 1 FOR UPDATE
     </select>
     <select id="countNewerVersions" resultType="long">SELECT (SELECT COUNT(*) FROM kb_product WHERE previous_product_id=#{id})+(SELECT COUNT(*) FROM kb_render_job j, JSON_TABLE(j.config_snapshot_json, '$.request.previousOutputs[*]' COLUMNS(product_id BIGINT PATH '$.productId')) r WHERE r.product_id=#{id})</select>
+    <select id="countDeliveryReferences" resultType="long">
+        WITH related_works AS (
+            SELECT id FROM kb_product_work WHERE main_root_id=#{id}
+            UNION
+            SELECT work_id FROM kb_product_work_version WHERE main_product_id=#{id}
+            UNION
+            SELECT v.work_id FROM kb_product_work_member m
+            JOIN kb_product_work_version v ON v.id=m.version_id WHERE m.product_id=#{id}
+        ), related_versions AS (
+            SELECT v.id FROM kb_product_work_version v JOIN related_works w ON w.id=v.work_id
+        ), related_products AS (
+            SELECT #{id} AS id
+            UNION
+            SELECT p.id FROM kb_product p WHERE p.asset_id=#{assetId}
+            UNION
+            SELECT m.product_id FROM kb_product_work_member m JOIN related_versions v ON v.id=m.version_id
+        )
+        SELECT
+            EXISTS(SELECT 1 FROM kb_publication_product p JOIN related_products r ON r.id=p.product_id)
+            + EXISTS(SELECT 1 FROM kb_client_result_file f JOIN related_products r ON r.id=f.product_id)
+            + EXISTS(SELECT 1 FROM kb_client_result_set s JOIN related_works w ON w.id=s.product_work_id)
+            + EXISTS(SELECT 1 FROM kb_client_result_set s JOIN related_versions v ON v.id=s.product_version_id)
+            + EXISTS(SELECT 1 FROM kb_xhs_binding b JOIN related_products r ON r.id=b.product_id)
+    </select>
+    <select id="selectCatalogStatus" resultType="string">
+        SELECT catalog_status FROM kb_product_profile WHERE product_id=#{id}
+    </select>
+    <update id="advanceRemovalVersion">
+        UPDATE kb_product SET row_version=row_version+1,update_by=#{actor},update_time=CURRENT_TIMESTAMP
+        WHERE id=#{id} AND row_version=#{rowVersion}
+    </update>
+    <insert id="retireCatalog">
+        INSERT INTO kb_product_profile(product_id,catalog_status,create_by,update_by)
+        VALUES (#{id},'RETIRED',#{actor},#{actor})
+        ON DUPLICATE KEY UPDATE catalog_status='RETIRED',row_version=row_version+1,update_by=#{actor},update_time=CURRENT_TIMESTAMP
+    </insert>
 </mapper>

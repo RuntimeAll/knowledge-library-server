@@ -294,9 +294,33 @@ public class KbProductServiceImpl implements IKbProductService {
             found(mapper.lockById(id));
             library.assertFileNotReferenced(id);
             unreferenced(mapper.countNewerVersions(id), "该成品还有后续版本引用，请从最新版本处理");
-            catalog.delete("PRODUCT", id);
-            mapper.deleteById(id);
+            deleteFileRecord(id);
         }
+    }
+
+    @com.ruoyi.knowledge.review.KbQualityWrite
+    @Transactional
+    public Removal removeFromLibrary(Long id, Long rowVersion, String actor) {
+        if (id <= 0 || rowVersion == null || rowVersion < 0)
+            throw new ServiceException("成品编号不正确或缺少版本号", 400);
+        KbProduct current = found(mapper.lockById(id));
+        version(rowVersion, current.getRowVersion());
+        unreferenced(mapper.countDeliveryReferences(id, current.getAssetId()),
+                "成品或同作品文件已关联发布或交付，请先处理对应发布或交付记录");
+        if (library.fileReferenced(id) || mapper.countNewerVersions(id) > 0) {
+            if (!"RETIRED".equals(mapper.selectCatalogStatus(id))) {
+                changed(mapper.advanceRemovalVersion(id, rowVersion, actor));
+                mapper.retireCatalog(id, actor);
+            }
+            return new Removal(RemovalMode.RETIRED);
+        }
+        deleteFileRecord(id);
+        return new Removal(RemovalMode.DELETED);
+    }
+
+    private void deleteFileRecord(Long id) {
+        catalog.delete("PRODUCT", id);
+        changed(mapper.deleteById(id));
     }
 
     private KbAsset validate(KbProduct data) {

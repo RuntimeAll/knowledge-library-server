@@ -43,7 +43,7 @@ public class ProductLibraryQueryService {
         long total = mapper.count(query);
         var rows = mapper.list(query, (long) (page - 1) * size, size);
         var ids = rows.stream().map(w -> w.currentVersionId).toList();
-        Map<String, List<ProductLibraryRows.Member>> members = ids.isEmpty() ? Map.of() : mapper.members(ids).stream().collect(Collectors.groupingBy(m -> m.versionId));
+        Map<String, List<ProductLibraryRows.Member>> members = ids.isEmpty() ? Map.of() : mapper.members(ids).stream().filter(ProductLibraryQueryService::listed).collect(Collectors.groupingBy(m -> m.versionId));
         var values = rows.stream().map(w -> summary(w, members.getOrDefault(w.currentVersionId, List.of()))).toList();
         return new ProductLibraryModels.Page(values, total, page, size);
     }
@@ -82,7 +82,7 @@ public class ProductLibraryQueryService {
         var version = found(mapper.version(work.currentVersionId));
         var related = mapper.related(id).stream().map(r -> new ProductLibraryModels.RelationView(r.relationId, r.workId, title(r.title), r.type, r.baseVersionId, r.currentVersionNo, r.direction)).toList();
         return new ProductLibraryModels.WorkDetail(work.id, title(work.title), work.subject, ProductResourceTypes.canonical(work.resourceType),
-                String.valueOf(work.rowVersion), view(version), related);
+                String.valueOf(work.rowVersion), view(version, false), related);
     }
     /** Writer response uses current reads even when the enclosing legacy transaction is REPEATABLE_READ. */
     @Transactional
@@ -99,7 +99,7 @@ public class ProductLibraryQueryService {
         active(workId); var version = found(mapper.version(versionId));
         check(workId.equals(version.workId), "版本不属于该主成品", 404);
         check("READY".equals(version.state), "该版本已停用", 409);
-        return view(version);
+        return view(version, true);
     }
     public ProductLibraryModels.ContentFile file(String workId, String memberId) {
         active(workId); var member = found(mapper.member(workId, memberId));
@@ -113,8 +113,13 @@ public class ProductLibraryQueryService {
         check("ACTIVE".equals(work.state) && work.currentContentAvailable && !"RETIRED".equals(work.catalogStatus), "主成品尚未就绪或已停用", 409);
         return work;
     }
-    private ProductLibraryModels.VersionView view(ProductLibraryRows.Version v) {
-        var files = mapper.members(List.of(v.id)).stream().map(ProductLibraryQueryService::fileView).toList();
+    private static boolean listed(ProductLibraryRows.Member member) {
+        return !"RETIRED".equals(member.catalogStatus);
+    }
+
+    private ProductLibraryModels.VersionView view(ProductLibraryRows.Version v, boolean historical) {
+        var files = mapper.members(List.of(v.id)).stream().filter(m -> historical || listed(m))
+                .map(ProductLibraryQueryService::fileView).toList();
         return new ProductLibraryModels.VersionView(v.id, v.workId, v.versionNo, v.state, files, v.createdAt, v.note);
     }
     private static ProductLibraryModels.WorkSummary summary(ProductLibraryRows.Work w, List<ProductLibraryRows.Member> members) {

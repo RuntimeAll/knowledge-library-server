@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 成品库的管理接口。正文导入和文件流量使用独立接口。 */
@@ -72,6 +73,15 @@ public class KbProductController extends BaseController {
     public AjaxResult delete(@PathVariable Long[] ids) {
         service.delete(ids);
         return success();
+    }
+
+    @PreAuthorize("@ss.hasPermi('knowledge:product:remove')")
+    @Log(title = "移除成品", businessType = BusinessType.DELETE)
+    @DeleteMapping("/{id}/from-library")
+    @com.ruoyi.web.core.docs.CoreApi(value = "product.removeFromLibrary", response = IKbProductService.Removal.class,
+            published = false, queryFields = {"rowVersion"})
+    public AjaxResult removeFromLibrary(@PathVariable Long id, @RequestParam Long rowVersion) {
+        return success(service.removeFromLibrary(id, rowVersion, getUsername()));
     }
 
     @PreAuthorize("@ss.hasPermi('knowledge:product:query')")

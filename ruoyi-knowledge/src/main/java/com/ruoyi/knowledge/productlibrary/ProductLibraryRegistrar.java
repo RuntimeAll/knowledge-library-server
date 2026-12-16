@@ -96,8 +96,12 @@ public class ProductLibraryRegistrar {
         check(bindings.stream().noneMatch(b -> answer(b.role) && ("STUDENT".equals(next) || "COMBINED".equals(next))),
                 "该文件已作为附属答案，不能改成独立题目身份", 409);
     }
+    public boolean fileReferenced(Long productId) {
+        return mapper.fileReferences(productId) > 0;
+    }
+
     public void assertFileNotReferenced(Long productId) {
-        check(mapper.fileReferences(productId) == 0, "文件仍被主成品或历史配套引用", 409);
+        check(!fileReferenced(productId), "文件仍被主成品或历史配套引用", 409);
     }
     @Transactional
     public void registerCompleted(List<Long> productIds) {

@@ -74,6 +74,8 @@ public class KbExperienceProductBindingService {
         found(layouts.lockExperience(id));
         if (versionId != null) requireVersion(id, versionId, true);
         found(mapper.lockProduct(productId));
+        if ("BOUND".equals(change.state()) && "RETIRED".equals(mapper.productCatalogStatus(productId)))
+            throw new ServiceException("已移除的成品不能绑定模板", 409);
         Manual current = mapper.lockManual(id, productId);
         long currentVersion = current == null ? 0 : current.rowVersion();
         version(change.rowVersion(), currentVersion);

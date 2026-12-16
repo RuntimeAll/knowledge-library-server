@@ -3,6 +3,7 @@ package com.ruoyi.knowledge.mapper;
 import com.ruoyi.knowledge.domain.KbProduct;
 
 import java.util.List;
+import org.apache.ibatis.annotations.Param;
 
 public interface KbProductMapper {
     KbProduct selectById(Long id);
@@ -22,4 +23,13 @@ public interface KbProductMapper {
     int nextVersion(Long rootId);
 
     long countNewerVersions(Long id);
+
+    long countDeliveryReferences(@Param("id") Long id, @Param("assetId") Long assetId);
+
+    String selectCatalogStatus(Long id);
+
+    int advanceRemovalVersion(@Param("id") Long id, @Param("rowVersion") Long rowVersion,
+                              @Param("actor") String actor);
+
+    int retireCatalog(@Param("id") Long id, @Param("actor") String actor);
 }
