@@ -2,6 +2,7 @@ package com.ruoyi.knowledge.mapper;
 
 import com.ruoyi.knowledge.domain.KbKp;
 import com.ruoyi.knowledge.domain.KbKpEdge;
+import com.ruoyi.knowledge.domain.KbOutlineNode;
 import com.ruoyi.knowledge.domain.KbQuestionKp;
 import com.ruoyi.knowledge.dto.KbKpOutlineBinding;
 import com.ruoyi.knowledge.dto.KbKpOutlineRow;
@@ -54,6 +55,10 @@ public interface KbKpMapper {
     int deleteOutline(@Param("kpId") Long kpId, @Param("outlineId") Long outlineId);
     int deleteOutlines(Long id);
     long countChapterLinks(@Param("kpId") Long kpId, @Param("outlineId") Long outlineId);
+    List<KbOutlineNode> selectChapterNodes(@Param("nodeIds") List<Long> nodeIds);
+    int deleteChapterLinks(@Param("kpId") Long kpId, @Param("nodeIds") List<Long> nodeIds);
+    int insertChapterLinks(@Param("kpId") Long kpId, @Param("nodeIds") List<Long> nodeIds);
+    int touchChapterNodes(@Param("nodeIds") List<Long> nodeIds, @Param("updateBy") String updateBy);
     long countOutlinePoints(Long outlineId);
     long countMismatchedQuestions(@Param("kpId") Long kpId, @Param("subject") String subject);
 }

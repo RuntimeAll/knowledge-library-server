@@ -172,6 +172,8 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
         validateNode(data);
         nodes.insert(data);
         saveKps(data);
+        touchLinkedTextbookPoints(outline, new KbOutlineNodeChange.Links(ids(data.getKpIds()), List.of()),
+                data.getCreateBy());
         invalidateConfirmation(outline);
         return node(data.getId());
     }
@@ -190,12 +192,12 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
             unreferenced(mapper.countNodeCatalogReferences(data.getId()), "章节已被来源或成品引用，不能改变层级位置");
         validateNode(data);
         boolean sameStructure = KbOutlineNodeChange.sameStructure(old, data);
-        List<Long> current = sameStructure ? nodes.selectKpIds(data.getId()) : List.of();
         List<Long> requested = data.getKpIds() == null ? null : ids(data.getKpIds());
+        List<Long> current = requested == null ? List.of() : nodes.selectKpIds(data.getId());
+        var links = KbOutlineNodeChange.links(current, requested);
         changed(nodes.update(data));
         if (sameStructure) {
             mapper.preserveNodeReviewStamp(data.getOutlineId(), data.getId(), old.getRowVersion());
-            var links = KbOutlineNodeChange.links(current, requested);
             if (!links.removed().isEmpty()) {
                 nodes.deleteKpLinks(data.getId(), links.removed());
             }
@@ -205,6 +207,7 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
             saveKps(data);
             invalidateConfirmation(outline);
         }
+        touchLinkedTextbookPoints(outline, links, data.getUpdateBy());
         return node(data.getId());
     }
 
@@ -295,6 +298,16 @@ public class KbOutlineServiceImpl implements IKbOutlineService {
         }
         for (Long id : wanted) {
             nodes.insertKp(data.getId(), id);
+        }
+    }
+
+    private void touchLinkedTextbookPoints(KbOutline outline, KbOutlineNodeChange.Links links, String actor) {
+        if ("TEXTBOOK".equals(outline.getCatalogKind())) {
+            var affected = java.util.stream.Stream.concat(links.added().stream(), links.removed().stream())
+                    .sorted().toList();
+            if (!affected.isEmpty()) {
+                points.touchRelations(affected, actor);
+            }
         }
     }
 

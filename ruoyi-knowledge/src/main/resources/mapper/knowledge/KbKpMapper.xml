@@ -183,6 +183,22 @@
     <delete id="deleteOutline">DELETE FROM kb_kp_outline WHERE kp_id=#{kpId} AND outline_id=#{outlineId}</delete>
     <delete id="deleteOutlines">DELETE FROM kb_kp_outline WHERE kp_id=#{id}</delete>
     <select id="countChapterLinks" resultType="long">SELECT COUNT(*) FROM kb_outline_node_kp nk JOIN kb_outline_node n ON n.id=nk.node_id WHERE nk.kp_id=#{kpId} AND n.outline_id=#{outlineId}</select>
+    <select id="selectChapterNodes" resultType="com.ruoyi.knowledge.domain.KbOutlineNode">
+        SELECT id,outline_id AS outlineId,row_version AS rowVersion FROM kb_outline_node WHERE id IN
+        <foreach collection="nodeIds" item="nodeId" open="(" close=")" separator=",">#{nodeId}</foreach>
+    </select>
+    <delete id="deleteChapterLinks">
+        DELETE FROM kb_outline_node_kp WHERE kp_id=#{kpId} AND node_id IN
+        <foreach collection="nodeIds" item="nodeId" open="(" close=")" separator=",">#{nodeId}</foreach>
+    </delete>
+    <insert id="insertChapterLinks">
+        INSERT INTO kb_outline_node_kp(node_id,kp_id) VALUES
+        <foreach collection="nodeIds" item="nodeId" separator=",">(#{nodeId},#{kpId})</foreach>
+    </insert>
+    <update id="touchChapterNodes">
+        UPDATE kb_outline_node SET row_version=row_version+1,update_by=#{updateBy},update_time=NOW() WHERE id IN
+        <foreach collection="nodeIds" item="nodeId" open="(" close=")" separator=",">#{nodeId}</foreach>
+    </update>
     <select id="countOutlinePoints" resultType="long">SELECT COUNT(*) FROM kb_kp_outline WHERE outline_id=#{outlineId}</select>
     <select id="countMismatchedQuestions" resultType="long">
         SELECT (SELECT COUNT(*) FROM kb_question_content_kp points

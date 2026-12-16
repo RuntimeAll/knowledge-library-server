@@ -12,6 +12,9 @@ import com.ruoyi.knowledge.domain.KbKp;
 import com.ruoyi.knowledge.domain.KbKpEdge;
 import com.ruoyi.knowledge.domain.KbQuestionKp;
 import com.ruoyi.knowledge.domain.KbOutline;
+import com.ruoyi.knowledge.domain.KbOutlineNode;
+import com.ruoyi.knowledge.dto.KbKpChapterBindingPatch;
+import com.ruoyi.knowledge.dto.KbKpOutlineBinding;
 import com.ruoyi.knowledge.dto.KbKpOutlineRow;
 import com.ruoyi.knowledge.dto.KbKpName;
 import com.ruoyi.knowledge.mapper.KbKpMapper;
@@ -22,12 +25,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** 考点维护及嵌套/组合查询语义。 */
 @Service
@@ -117,8 +123,10 @@ public class KbKpServiceImpl implements IKbKpService {
         if (!matches.isEmpty()) {
             throw new ServiceException("同学科已有同名或相同说明的考点 " + matches + "，请核对语义后复用或补充能区分概念的信息", 409);
         }
+        List<Long> previousOutlines = List.of();
+        ChapterChanges chapters = chapterChanges(data, previousOutlines);
         mapper.insert(data);
-        saveOutlines(data);
+        saveOutlines(data, previousOutlines, chapters, data.getCreateBy());
         relations(data);
         return get(data.getId());
     }
@@ -130,10 +138,12 @@ public class KbKpServiceImpl implements IKbKpService {
         KbKp current = found(mapper.lockById(data.getId()));
         version(data.getRowVersion(), current.getRowVersion());
         if (data.getSubject() == null) data.setSubject(current.getSubject());
-        if (data.getOutlineIds() == null) data.setOutlineIds(mapper.selectOutlineIds(data.getId()));
+        List<Long> previousOutlines = mapper.selectOutlineIds(data.getId());
+        if (data.getOutlineIds() == null) data.setOutlineIds(previousOutlines);
         validate(data);
+        ChapterChanges chapters = chapterChanges(data, previousOutlines);
         changed(mapper.update(data));
-        saveOutlines(data);
+        saveOutlines(data, previousOutlines, chapters, data.getUpdateBy());
         relations(data);
         return get(data.getId());
     }
@@ -197,8 +207,11 @@ public class KbKpServiceImpl implements IKbKpService {
         }
     }
 
-    private void saveOutlines(KbKp data) {
-        for (Long old : mapper.selectOutlineIds(data.getId())) {
+    private void saveOutlines(KbKp data, List<Long> previousOutlines, ChapterChanges chapters, String actor) {
+        if (!chapters.removed().isEmpty()) {
+            mapper.deleteChapterLinks(data.getId(), chapters.removed());
+        }
+        for (Long old : previousOutlines) {
             if (!data.getOutlineIds().contains(old)) {
                 if (mapper.countChapterLinks(data.getId(), old) > 0)
                     throw new ServiceException("考点仍挂在该教材章节下，请先解除章节关系", 409);
@@ -206,6 +219,64 @@ public class KbKpServiceImpl implements IKbKpService {
             }
         }
         for (Long id : data.getOutlineIds()) mapper.insertOutline(data.getId(), id);
+        if (!chapters.added().isEmpty()) {
+            mapper.insertChapterLinks(data.getId(), chapters.added());
+        }
+        if (!chapters.affectedNodes().isEmpty()) {
+            // A link-only change must stale the chapter editor while preserving unrelated approval facts.
+            for (KbOutlineNode node : chapters.affectedNodes()) {
+                outlines.preserveNodeReviewStamp(node.getOutlineId(), node.getId(), node.getRowVersion());
+            }
+            mapper.touchChapterNodes(chapters.affectedNodes().stream().map(KbOutlineNode::getId).toList(), actor);
+        }
+    }
+
+    private record ChapterChanges(List<Long> added, List<Long> removed, List<KbOutlineNode> affectedNodes) {}
+
+    private ChapterChanges chapterChanges(KbKp data, List<Long> previousOutlines) {
+        List<KbKpChapterBindingPatch> patches = data.getChapterBindings();
+        if (patches == null || patches.isEmpty()) {
+            return new ChapterChanges(List.of(), List.of(), List.of());
+        }
+
+        Set<Long> selectedOutlines = new HashSet<>(data.getOutlineIds());
+        Set<Long> seen = new HashSet<>();
+        for (KbKpChapterBindingPatch patch : patches) {
+            if (patch == null || patch.outlineId() == null || patch.outlineId() <= 0
+                    || !seen.add(patch.outlineId()) || patch.nodeIds() == null) {
+                throw new ServiceException("章节绑定须指定唯一大纲及章节列表", 400);
+            }
+            if (!selectedOutlines.contains(patch.outlineId())
+                    && !(patch.nodeIds().isEmpty() && previousOutlines.contains(patch.outlineId()))) {
+                throw new ServiceException("章节绑定须属于当前选择的教材大纲", 400);
+            }
+            ids(patch.nodeIds());
+        }
+        Map<Long, List<Long>> currentChapters = data.getId() == null ? Map.of()
+                : mapper.selectOutlineBindings(data.getId()).stream()
+                        .filter(binding -> binding.getNodeId() != null && seen.contains(binding.getOutlineId()))
+                        .collect(Collectors.groupingBy(KbKpOutlineBinding::getOutlineId,
+                                Collectors.mapping(KbKpOutlineBinding::getNodeId, Collectors.toList())));
+        List<Long> nodeIds = Stream.concat(patches.stream().flatMap(patch -> patch.nodeIds().stream()),
+                currentChapters.values().stream().flatMap(List::stream)).distinct().sorted().toList();
+        Map<Long, KbOutlineNode> nodes = nodeIds.isEmpty() ? Map.of() : mapper.selectChapterNodes(nodeIds).stream()
+                .collect(Collectors.toMap(KbOutlineNode::getId, node -> node));
+        List<Long> added = new ArrayList<>();
+        List<Long> removed = new ArrayList<>();
+        for (KbKpChapterBindingPatch patch : patches) {
+            if (patch.nodeIds().stream().map(nodes::get)
+                    .anyMatch(node -> node == null || !Objects.equals(patch.outlineId(), node.getOutlineId()))) {
+                throw new ServiceException("章节不存在或不属于指定教材大纲", 400);
+            }
+            List<Long> current = currentChapters.getOrDefault(patch.outlineId(), List.of());
+            Set<Long> requested = new HashSet<>(patch.nodeIds());
+            Set<Long> existing = new HashSet<>(current);
+            patch.nodeIds().stream().filter(node -> !existing.contains(node)).forEach(added::add);
+            current.stream().filter(node -> !requested.contains(node)).forEach(removed::add);
+        }
+        List<KbOutlineNode> affectedNodes = Stream.concat(added.stream(), removed.stream()).map(nodes::get)
+                .sorted(Comparator.comparing(KbOutlineNode::getOutlineId).thenComparing(KbOutlineNode::getId)).toList();
+        return new ChapterChanges(added, removed, affectedNodes);
     }
 
     private void relations(KbKp data) {

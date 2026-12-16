@@ -3,6 +3,7 @@ package com.ruoyi.knowledge.domain;
 import com.ruoyi.common.core.domain.BaseEntity;
 
 import java.util.List;
+import com.ruoyi.knowledge.dto.KbKpChapterBindingPatch;
 import com.ruoyi.knowledge.dto.KbKpOutlineBinding;
 import com.ruoyi.knowledge.dto.KbKpChapterReview;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -24,6 +25,7 @@ public class KbKp extends BaseEntity implements com.ruoyi.knowledge.review.KbQua
     private String rootName;
     private Integer depth;
     private List<Long> outlineIds;
+    private List<KbKpChapterBindingPatch> chapterBindings;
     private List<KbKpOutlineBinding> outlineBindings;
     private Long outlineId;
     private Long outlineNodeId;
@@ -99,6 +101,9 @@ public class KbKp extends BaseEntity implements com.ruoyi.knowledge.review.KbQua
     @tools.jackson.databind.annotation.JsonSerialize(contentUsing = tools.jackson.databind.ser.std.ToStringSerializer.class)
     public List<Long> getOutlineIds() { return outlineIds; }
     public void setOutlineIds(List<Long> outlineIds) { this.outlineIds = outlineIds; }
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    public List<KbKpChapterBindingPatch> getChapterBindings() { return chapterBindings; }
+    public void setChapterBindings(List<KbKpChapterBindingPatch> value) { chapterBindings = value; }
     public List<KbKpOutlineBinding> getOutlineBindings() { return outlineBindings; }
     public void setOutlineBindings(List<KbKpOutlineBinding> outlineBindings) { this.outlineBindings = outlineBindings; }
     public Long getOutlineId() { return outlineId; }

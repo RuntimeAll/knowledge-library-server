@@ -10324,10 +10324,12 @@
       "summary": "添加教材章节",
       "responsibility": "图锁下维护同目录无环章节树及同学科考点关系；章节结构变化使教材目录重新待核实，并按依赖策略退回相关正常题。",
       "prdRefs": [
-        "PRD-010"
+        "PRD-010",
+        "PRD-108-09"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
+        "docs/knowledge-api-contract.md#从考点编辑章节位置",
         "docs/QUESTION-QUALITY.md"
       ],
       "permissionRule": "@ss.hasPermi('knowledge:outline:edit')",
@@ -10335,7 +10337,7 @@
         "pagination": "不适用：返回单对象、关系集合或操作结果，不是分页列表。",
         "limits": "outlineId、title必填；parentId必须为同目录其他节点或顶级0，kpIds不可重复。更新须id/rowVersion，已被来源/成品引用节点不能改变层级。",
         "idempotency": "本管理接口不接收幂等键；创建前后核对实际记录，响应未知不可盲目再次创建。",
-        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。",
+        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。教材章节实际增删链接时，只提升受影响考点的行版。",
         "partialSuccess": "本次业务写入在单个事务完成；网络超时不代表事务已经回滚。",
         "recovery": "响应未知先按已有ID读取核对，冲突后重新审查差异，不能盲改版本重放。"
       },
@@ -10434,10 +10436,12 @@
       "responsibility": "图锁下维护同目录无环章节树及同学科考点关系；章节结构变化使教材目录重新待核实，并按依赖策略退回相关正常题。 仅变更挂章考点时，按实际增加或移除的考点定位受影响题。原绑定保留的题维持原审批依据。教材章节结构变化继续执行原整册核对和审批影响。",
       "prdRefs": [
         "PRD-010",
-        "PRD-109-02"
+        "PRD-109-02",
+        "PRD-108-09"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
+        "docs/knowledge-api-contract.md#从考点编辑章节位置",
         "docs/QUESTION-QUALITY.md"
       ],
       "permissionRule": "@ss.hasPermi('knowledge:outline:edit')",
@@ -10445,7 +10449,7 @@
         "pagination": "不适用：返回单对象、关系集合或操作结果，不是分页列表。",
         "limits": "outlineId、title必填；parentId必须为同目录其他节点或顶级0，kpIds不可重复。更新须id/rowVersion，已被来源/成品引用节点不能改变层级。",
         "idempotency": "本管理接口不接收幂等键；创建前后核对实际记录，响应未知不可盲目再次创建。",
-        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。",
+        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。教材章节实际增删链接时，只提升受影响考点的行版。",
         "partialSuccess": "本次业务写入在单个事务完成；网络超时不代表事务已经回滚。",
         "recovery": "响应未知先按已有ID读取核对，冲突后重新审查差异，不能盲改版本重放。"
       },
@@ -10728,10 +10732,12 @@
       "responsibility": "考点必须挂同学科教材，单父嵌套和组合分别维护且防环。更新语义依赖会使相关正常题退草稿；考点本身没有年级字段。 新建关系若改变已有题目的考点依据，同事务退回相关正常题并返回affectedQuestionIds。 新建时在图谱事务内二次查同科同名或相同的非空说明，重复候选返回 409 并提供核对 ID。",
       "prdRefs": [
         "PRD-010",
-        "PRD-109-02"
+        "PRD-109-02",
+        "PRD-108-09"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
+        "docs/knowledge-api-contract.md#从考点编辑章节位置",
         "docs/QUESTION-QUALITY.md"
       ],
       "permissionRule": "@ss.hasPermi('knowledge:kp:add')",
@@ -10739,11 +10745,35 @@
         "pagination": "不适用：返回单对象、关系集合或操作结果，不是分页列表。",
         "limits": "name必填最多200字符，subject必填；outlineIds至少1个同学科TEXTBOOK，组合非空时2–32项，关系不可自指/成环。更新须rowVersion。",
         "idempotency": "本管理接口不接收幂等键；创建前后核对实际记录，响应未知不可盲目再次创建。",
-        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。",
-        "partialSuccess": "本次业务写入在单个事务完成；网络超时不代表事务已经回滚。",
+        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。考点与章节管理共用图锁。考点章节链接变更时，只提升受影响章节的行版，并保留既有章节审核依据。",
+        "partialSuccess": "大纲和章节关系随考点在单个事务保存；网络超时不代表事务已经回滚。",
         "recovery": "响应未知先按已有ID读取核对，冲突后重新审查差异，不能盲改版本重放。"
       },
       "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "章节绑定未指定大纲、重复指定同一大纲或缺少章节列表",
+          "message": "章节绑定须指定唯一大纲及章节列表",
+          "retryable": false,
+          "recovery": "提交唯一大纲与显式章节列表；空列表表示清除。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "非空章节绑定的大纲不在提交后的教材大纲中",
+          "message": "章节绑定须属于当前选择的教材大纲",
+          "retryable": false,
+          "recovery": "选中该教材大纲并重新选择其章节。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "提交的章节不存在或与大纲不匹配",
+          "message": "章节不存在或不属于指定教材大纲",
+          "retryable": false,
+          "recovery": "重新加载该大纲并选择其实际章节。"
+        },
         {
           "httpStatus": 200,
           "code": 401,
@@ -10802,6 +10832,14 @@
         "outlineIds": [
           "900050"
         ],
+        "chapterBindings": [
+          {
+            "outlineId": "900050",
+            "nodeIds": [
+              "900051"
+            ]
+          }
+        ],
         "parentId": "0",
         "nestedIds": [],
         "componentIds": []
@@ -10845,6 +10883,9 @@
         "depth": "当前嵌套层级。",
         "outlineIds": "归属教材大纲ID集合。",
         "outlineBindings": "教材及章节归属明细。",
+        "chapterBindings": "可选的按教材大纲修改章节位置。省略、null 或空数组保留当前关系。",
+        "chapterBindings.outlineId": "本次要修改章节位置的教材大纲 ID，同一大纲只可提交一次。",
+        "chapterBindings.nodeIds": "指定大纲的目标章节 ID 集合；空数组明确清除该大纲的章节关系。",
         "nestedIds": "直接嵌套子考点集合。",
         "componentIds": "组合所含考点集合，与嵌套关系分开。",
         "affectedQuestionIds": "本次考点依赖变化退回草稿的题目ID。"
@@ -10856,10 +10897,12 @@
       "summary": "维护考点归属及关系",
       "responsibility": "考点必须挂同学科教材，单父嵌套和组合分别维护且防环。更新语义依赖会使相关正常题退草稿；考点本身没有年级字段。",
       "prdRefs": [
-        "PRD-010"
+        "PRD-010",
+        "PRD-108-09"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
+        "docs/knowledge-api-contract.md#从考点编辑章节位置",
         "docs/QUESTION-QUALITY.md"
       ],
       "permissionRule": "@ss.hasPermi('knowledge:kp:edit')",
@@ -10867,11 +10910,43 @@
         "pagination": "不适用：返回单对象、关系集合或操作结果，不是分页列表。",
         "limits": "name必填最多200字符，subject必填；outlineIds至少1个同学科TEXTBOOK，组合非空时2–32项，关系不可自指/成环。更新须rowVersion。",
         "idempotency": "本管理接口不接收幂等键；创建前后核对实际记录，响应未知不可盲目再次创建。",
-        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。",
-        "partialSuccess": "本次业务写入在单个事务完成；网络超时不代表事务已经回滚。",
+        "concurrency": "写入在业务事务中校验引用；带版本的更新须使用读取时rowVersion。考点与章节管理共用图锁。考点章节链接变更时，只提升受影响章节的行版，并保留既有章节审核依据。",
+        "partialSuccess": "大纲和章节关系随考点在单个事务保存；网络超时不代表事务已经回滚。",
         "recovery": "响应未知先按已有ID读取核对，冲突后重新审查差异，不能盲改版本重放。"
       },
       "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "章节绑定未指定大纲、重复指定同一大纲或缺少章节列表",
+          "message": "章节绑定须指定唯一大纲及章节列表",
+          "retryable": false,
+          "recovery": "提交唯一大纲与显式章节列表；空列表表示清除。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "非空章节绑定的大纲不在提交后的教材大纲中",
+          "message": "章节绑定须属于当前选择的教材大纲",
+          "retryable": false,
+          "recovery": "选中该教材大纲并重新选择其章节。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "提交的章节不存在或与大纲不匹配",
+          "message": "章节不存在或不属于指定教材大纲",
+          "retryable": false,
+          "recovery": "重新加载该大纲并选择其实际章节。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "移除仍有章节链接的教材时缺少显式清除",
+          "message": "考点仍挂在该教材章节下，请先解除章节关系",
+          "retryable": false,
+          "recovery": "重新读回考点；确定移除后在同一请求提交该大纲的空章节列表。"
+        },
         {
           "httpStatus": 200,
           "code": 401,
@@ -10946,6 +11021,14 @@
         "outlineIds": [
           "900050"
         ],
+        "chapterBindings": [
+          {
+            "outlineId": "900050",
+            "nodeIds": [
+              "900051"
+            ]
+          }
+        ],
         "parentId": "0",
         "nestedIds": [],
         "componentIds": [],
@@ -10991,6 +11074,9 @@
         "depth": "当前嵌套层级。",
         "outlineIds": "归属教材大纲ID集合。",
         "outlineBindings": "教材及章节归属明细。",
+        "chapterBindings": "可选的按教材大纲修改章节位置。省略、null 或空数组保留当前关系。",
+        "chapterBindings.outlineId": "本次要修改章节位置的教材大纲 ID，同一大纲只可提交一次。",
+        "chapterBindings.nodeIds": "指定大纲的目标章节 ID 集合；空数组明确清除该大纲的章节关系。",
         "nestedIds": "直接嵌套子考点集合。",
         "componentIds": "组合所含考点集合，与嵌套关系分开。",
         "affectedQuestionIds": "本次考点依赖变化退回草稿的题目ID。"
