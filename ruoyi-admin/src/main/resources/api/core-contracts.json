@@ -12013,6 +12013,108 @@
         "referenceSources.sourceTitle": "来源标题投影。"
       }
     },
+    "product.removeFromLibrary": {
+      "group": "product",
+      "action": "WRITE",
+      "summary": "从成品库移除指定版本",
+      "responsibility": "以成品库中的文件记录编号移除指定文件。无冻结引用时删除记录和关系。有作品历史或后续版本引用时退役并保留原文件、题目正本和冻结历史。存在发布或交付引用时拒绝移除。",
+      "prdRefs": [
+        "PRD-015-03"
+      ],
+      "contractRefs": [
+        "docs/PRODUCT-LIBRARY.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:product:remove')",
+      "invocationRules": {
+        "pagination": "返回单个移除结果，无分页。",
+        "limits": "只接收单个成品文件编号及当前成品行版本。",
+        "idempotency": "退役状态携带当前行版本重试不会重复更新。已删除文件可按原编号确认不存在。",
+        "concurrency": "锁定指定成品文件行并校验rowVersion，再查发布、交付和冻结引用后决定删除或退役。",
+        "partialSuccess": "业务写入在单个事务提交，失败整体保留。",
+        "recovery": "网络结果未知，按原编号GET核对记录不存在或profile.catalogStatus为RETIRED。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不在业务范围",
+          "message": "成品编号不正确或缺少版本号",
+          "retryable": false,
+          "recovery": "核对成品编号及非负的并发版本号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未提供有效登录凭据或登录已失效",
+          "message": "请求访问：{请求路径}，认证失败，无法访问系统资源",
+          "retryable": false,
+          "recovery": "重新登录取得本人 Bearer token 后重试；不要在公开示例中保存凭据。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "已登录但不满足本操作权限表达式",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对当前账号角色与该操作所需权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "目标或所引用的业务记录不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "核对当前实例中的实际ID；不要创建重复记录规避引用错误。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "审核账册未决或写屏障不可用",
+          "message": "存在未决审核操作，请同键重试完成对账",
+          "retryable": true,
+          "recovery": "先恢复账册并用原审核操作键对账；不能删除账册或改键绕过屏障。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "存在发布或交付引用",
+          "message": "成品或同作品文件已关联发布或交付，请先处理对应发布或交付记录",
+          "retryable": false,
+          "recovery": "从原发布或交付入口确认影响后再操作。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "并发版本已变化",
+          "message": "记录已变化，请重新读取后保存",
+          "retryable": false,
+          "recovery": "刷新成品文件详情后再次确认。"
+        }
+      ],
+      "failureExample": {
+        "code": 409,
+        "msg": "记录已变化，请重新读取后保存"
+      },
+      "requestExample": {
+        "id": "900020",
+        "rowVersion": "0"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "mode": "RETIRED"
+        }
+      },
+      "parameterDescriptions": {
+        "id": "当前成品文件记录编号，使用数字字符串。",
+        "rowVersion": "当前成品文件行版本，以详情实际读回值为准。",
+        "code": "若依业务码，HTTP 200 时检查业务结果。",
+        "msg": "结果说明。",
+        "data": "当前操作的结果。",
+        "data.mode": "DELETED 表示成品记录删除；RETIRED 表示已从成品库移除且保留冻结记录。"
+      }
+    },
     "product.delete": {
       "group": "product",
       "action": "WRITE",
