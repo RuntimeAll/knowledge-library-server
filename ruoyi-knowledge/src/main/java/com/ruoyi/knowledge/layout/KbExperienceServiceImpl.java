@@ -95,16 +95,38 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
             found(mapper.lockExperience(id));
             versions.addAll(mapper.lockVersionsForDeletion(id));
         }
-        // Both automatic provenance and manual links protect directory history even after a display exclusion.
         for (Long id : orderedIds) {
-            unreferenced(bindings.boundDirectory(id), "模板仍有关联成品，请先核对绑定");
-            unreferenced(bindings.archivedDirectory(id), "模板仍被归档成品引用，可停用模板");
-            unreferenced(bindings.frozenClientDirectory(id), "模板仍被制作提交引用，可停用模板");
+            var check = checkDeletion(id);
+            if (check.blocked()) {
+                var summary = new StringJoiner("、");
+                check.blockers().forEach(blocker -> summary.add(blocker.type().label() + " " + blocker.total() + " 条"));
+                throw new ServiceException("模板 #" + id + " 无法删除，仍有" + summary, 409);
+            }
         }
-        versions.forEach(this::requireUnusedVersion);
         orderedIds.forEach(bindings::deleteExclusions);
         versions.forEach(v -> removeVersion(v.getId(), true));
         orderedIds.forEach(id -> changed(mapper.deleteExperience(id)));
+    }
+
+    @Transactional(readOnly = true)
+    public KbExperienceDeletionCheck deletionCheck(Long id) {
+        found(mapper.experience(id));
+        return checkDeletion(id);
+    }
+
+    private KbExperienceDeletionCheck checkDeletion(Long id) {
+        Map<KbExperienceDeletionCheck.Type, List<KbExperienceDeletionCheck.Row>> byType =
+                new EnumMap<>(KbExperienceDeletionCheck.Type.class);
+        for (var row : bindings.deleteBlockers(id)) {
+            byType.computeIfAbsent(row.type(), ignored -> new ArrayList<>()).add(row);
+        }
+        var blockers = byType.entrySet().stream().map(entry -> {
+            var rows = entry.getValue();
+            var references = rows.stream().map(row ->
+                    new KbExperienceDeletionCheck.Reference(row.templateVersionId(), row.referenceId())).toList();
+            return new KbExperienceDeletionCheck.Blocker(entry.getKey(), rows.get(0).total(), references);
+        }).toList();
+        return new KbExperienceDeletionCheck(id.toString(), !blockers.isEmpty(), blockers);
     }
 
     public List<KbExperienceVersion> versions(Long id, String status) {

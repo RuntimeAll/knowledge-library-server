@@ -78,10 +78,14 @@ class KbExperienceTest {
         when(mapper.lockExperience(2L)).thenReturn(new KbExperience());
         when(mapper.lockVersionsForDeletion(1L)).thenReturn(List.of(version(3L, "DRAFT")));
         when(mapper.lockVersionsForDeletion(2L)).thenReturn(List.of(version(4L, "PUBLISHED")));
-        when(mapper.versionJobs(4L)).thenReturn(1L);
+        var bindings = mock(KbExperienceProductBindingMapper.class);
+        when(bindings.deleteBlockers(2L)).thenReturn(List.of(new KbExperienceDeletionCheck.Row(
+                KbExperienceDeletionCheck.Type.RENDER_JOB, "4", "12", 1L)));
+        var service = new KbExperienceServiceImpl(mapper, mock(IKbAssetService.class),
+                mock(KnowledgeDictionary.class), applicability, bindings);
 
         assertEquals(409, assertThrows(ServiceException.class,
-                () -> service(mapper, applicability).delete(new Long[] {2L, 1L})).getCode());
+                () -> service.delete(new Long[] {2L, 1L})).getCode());
 
         var locks = inOrder(mapper);
         locks.verify(mapper).lockExperience(1L);
@@ -130,16 +134,29 @@ class KbExperienceTest {
         when(mapper.lockVersionsForDeletion(1L)).thenReturn(List.of(version(4L, "PUBLISHED")));
         when(mapper.lockVersion(5L)).thenReturn(version(5L, "DRAFT"));
         when(bindings.boundVersion(5L)).thenReturn(1L);
-        when(bindings.boundDirectory(1L)).thenReturn(1L, 0L, 0L, 0L);
-        when(bindings.archivedDirectory(1L)).thenReturn(1L, 0L, 0L);
-        when(bindings.frozenClientDirectory(1L)).thenReturn(1L, 0L);
+        when(mapper.experience(1L)).thenReturn(new KbExperience());
+        when(bindings.deleteBlockers(1L)).thenReturn(
+                List.of(new KbExperienceDeletionCheck.Row(KbExperienceDeletionCheck.Type.MANUAL_BINDING, "4", "53", 1L)),
+                List.of(new KbExperienceDeletionCheck.Row(KbExperienceDeletionCheck.Type.ARCHIVE_PRODUCT, "4", "54", 1L)),
+                List.of(new KbExperienceDeletionCheck.Row(KbExperienceDeletionCheck.Type.RENDER_JOB, "4", "12", 2L),
+                        new KbExperienceDeletionCheck.Row(KbExperienceDeletionCheck.Type.RENDER_JOB, "4", "13", 2L),
+                        new KbExperienceDeletionCheck.Row(KbExperienceDeletionCheck.Type.CLIENT_SUBMISSION, "4", "submission-a", 1L)),
+                List.of(new KbExperienceDeletionCheck.Row(KbExperienceDeletionCheck.Type.CLIENT_SUBMISSION, "4", "submission-a", 1L)),
+                List.of());
         when(mapper.deleteUnusedDirectoryVersion(4L)).thenReturn(1);
         when(mapper.deleteExperience(1L)).thenReturn(1);
 
         assertEquals(409, assertThrows(ServiceException.class, () -> service.deleteVersion(5L)).getCode());
-        for (int attempt = 0; attempt < 3; attempt++) {
-            assertEquals(409, assertThrows(ServiceException.class, () -> service.delete(new Long[] {1L})).getCode());
+        for (String source : List.of("手工绑定成品 1 条", "归档成品 1 条", "生成任务 2 条、制作提交 1 条")) {
+            var blocked = assertThrows(ServiceException.class, () -> service.delete(new Long[] {1L}));
+            assertEquals(409, blocked.getCode());
+            assertTrue(blocked.getMessage().contains(source));
         }
+        var check = service.deletionCheck(1L);
+        assertEquals("1", check.experienceId());
+        assertTrue(check.blocked());
+        assertEquals(List.of(new KbExperienceDeletionCheck.Blocker(KbExperienceDeletionCheck.Type.CLIENT_SUBMISSION,
+                1L, List.of(new KbExperienceDeletionCheck.Reference("4", "submission-a")))), check.blockers());
         verify(bindings, never()).deleteExclusions(anyLong());
         verify(mapper, never()).deleteUnusedDirectoryVersion(anyLong());
 

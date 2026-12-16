@@ -13,6 +13,8 @@ public interface IKbExperienceService {
 
     void delete(Long[] ids);
 
+    KbExperienceDeletionCheck deletionCheck(Long id);
+
     List<KbExperienceVersion> versions(Long id, String status);
 
     List<KbExperienceVersion> options();

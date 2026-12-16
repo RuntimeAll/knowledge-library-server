@@ -284,6 +284,9 @@ public class KbProductServiceImpl implements IKbProductService {
         validate(data);
         changed(mapper.update(data));
         catalog.persist("PRODUCT", data.getId(), data, data.getUpdateBy(), false);
+        if (data.getProfile() != null && "RETIRED".equals(data.getProfile().getCatalogStatus())) {
+            mapper.excludeTemplateBindings(data.getId(), data.getUpdateBy());
+        }
         return get(data.getId());
     }
 
@@ -315,6 +318,7 @@ public class KbProductServiceImpl implements IKbProductService {
                 changed(mapper.advanceRemovalVersion(id, rowVersion, actor));
                 mapper.retireCatalog(id, actor);
             }
+            mapper.excludeTemplateBindings(id, actor);
             return new Removal(RemovalMode.RETIRED);
         }
         deleteFileRecord(id);

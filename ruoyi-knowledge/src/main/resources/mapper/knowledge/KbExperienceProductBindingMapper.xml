@@ -146,19 +146,51 @@
             update_by=#{actor}, update_time=CURRENT_TIMESTAMP
         WHERE experience_id=#{id} AND product_id=#{productId} AND row_version=#{rowVersion}
     </update>
-    <select id="boundDirectory" resultType="long">
-        SELECT EXISTS(SELECT 1 FROM kb_experience_product_binding WHERE experience_id=#{id} AND state='BOUND')
+    <resultMap id="deleteBlocker" type="com.ruoyi.knowledge.layout.KbExperienceDeletionCheck$Row">
+        <constructor>
+            <arg column="reference_type" javaType="com.ruoyi.knowledge.layout.KbExperienceDeletionCheck$Type"/>
+            <arg column="template_version_id" javaType="java.lang.String"/>
+            <arg column="reference_id" javaType="java.lang.String"/>
+            <arg column="reference_total" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+    <select id="deleteBlockers" resultMap="deleteBlocker">
+        WITH matched_references AS (
+            SELECT 'MANUAL_BINDING' AS reference_type, CAST(product_id AS CHAR) AS reference_id,
+                   CAST(template_version_id AS CHAR) AS template_version_id
+            FROM kb_experience_product_binding WHERE experience_id=#{id} AND state='BOUND'
+            UNION ALL
+            SELECT 'ARCHIVE_PRODUCT', CAST(p.id AS CHAR), CAST(v.id AS CHAR)
+            FROM kb_product p
+            LEFT JOIN kb_experience_version v ON v.experience_id=#{id}
+              AND (CAST(v.id AS CHAR)=JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.templateVersionId'))
+                OR (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.templateVersionId')),'null')='null'
+                    AND CAST(v.version_no AS CHAR)=JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.versionNo'))))
+            WHERE JSON_UNQUOTE(JSON_EXTRACT(p.snapshot_json,'$.v2Archive.templateRef.templateId'))=CAST(#{id} AS CHAR)
+            UNION ALL
+            SELECT 'RENDER_JOB', CAST(j.id AS CHAR), CAST(v.id AS CHAR)
+            FROM kb_experience_version v JOIN kb_render_job j ON j.template_version_id=v.id
+            WHERE v.experience_id=#{id}
+            UNION ALL
+            SELECT 'CLIENT_SUBMISSION', CAST(s.id AS CHAR), CAST(COALESCE(v.id,frozen.id) AS CHAR)
+            FROM kb_client_submission s
+            LEFT JOIN kb_experience_version v ON v.experience_id=#{id} AND v.id=s.layout_version_id
+            LEFT JOIN kb_experience_version frozen ON frozen.experience_id=#{id}
+              AND CAST(frozen.id AS CHAR)=JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.materialTemplateRef.versionId'))
+            WHERE v.id IS NOT NULL
+              OR JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.materialTemplateSnapshot.experienceId'))=CAST(#{id} AS CHAR)
+        ), ranked_references AS (
+            SELECT reference_type,reference_id,template_version_id,
+                   COUNT(*) OVER(PARTITION BY reference_type) AS reference_total,
+                   ROW_NUMBER() OVER(PARTITION BY reference_type ORDER BY reference_id) AS reference_rank
+            FROM matched_references
+        )
+        SELECT reference_type,reference_id,template_version_id,reference_total
+        FROM ranked_references WHERE reference_rank &lt;= 5
+        ORDER BY reference_type,reference_rank
     </select>
     <select id="boundVersion" resultType="long">
         SELECT EXISTS(SELECT 1 FROM kb_experience_product_binding WHERE template_version_id=#{versionId} AND state='BOUND')
-    </select>
-    <select id="archivedDirectory" resultType="long">
-        SELECT EXISTS(SELECT 1 FROM kb_product
-          WHERE JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.v2Archive.templateRef.templateId'))=CAST(#{id} AS CHAR))
-    </select>
-    <select id="frozenClientDirectory" resultType="long">
-        SELECT EXISTS(SELECT 1 FROM kb_client_submission
-          WHERE JSON_UNQUOTE(JSON_EXTRACT(config_json,'$.materialTemplateSnapshot.experienceId'))=CAST(#{id} AS CHAR))
     </select>
     <delete id="deleteExclusions">
         DELETE FROM kb_experience_product_binding WHERE experience_id=#{id} AND state='EXCLUDED'

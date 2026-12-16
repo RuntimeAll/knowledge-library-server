@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.knowledge.catalog.KbCatalogProfile;
 import com.ruoyi.knowledge.domain.KbProduct;
 import com.ruoyi.knowledge.mapper.KbMaterialMapper;
 import com.ruoyi.knowledge.mapper.KbProductMapper;
@@ -34,6 +35,7 @@ class KbProductRemovalTest {
     void loadFixture() {
         KbProduct file = new KbProduct();
         file.setId(53L);
+        file.setTitle("隔离成品样本");
         file.setAssetId(84L);
         file.setRowVersion(3L);
         when(mapper.lockById(53L)).thenReturn(file);
@@ -46,6 +48,7 @@ class KbProductRemovalTest {
         verify(catalog).delete("PRODUCT", 53L);
         verify(mapper).deleteById(53L);
         verify(mapper, never()).retireCatalog(any(), any());
+        verify(mapper, never()).excludeTemplateBindings(any(), any());
         verifyNoInteractions(assets);
     }
 
@@ -55,6 +58,7 @@ class KbProductRemovalTest {
         when(mapper.advanceRemovalVersion(53L, 3L, "test")).thenReturn(1);
         assertEquals(RemovalMode.RETIRED, service.removeFromLibrary(53L, 3L, "test").mode());
         verify(mapper).retireCatalog(53L, "test");
+        verify(mapper).excludeTemplateBindings(53L, "test");
         verify(mapper, never()).deleteById(any());
         verifyNoInteractions(catalog, assets);
     }
@@ -65,15 +69,17 @@ class KbProductRemovalTest {
         when(mapper.advanceRemovalVersion(53L, 3L, "test")).thenReturn(1);
         assertEquals(RemovalMode.RETIRED, service.removeFromLibrary(53L, 3L, "test").mode());
         verify(mapper).retireCatalog(53L, "test");
+        verify(mapper).excludeTemplateBindings(53L, "test");
         verifyNoInteractions(catalog, assets);
     }
 
     @Test
-    void alreadyRetiredAtCurrentVersionDoesNotChangeRecordAgain() {
+    void retryOnRetiredFileCleansStaleBindingsWithoutChangingProductAgain() {
         when(works.fileReferenced(53L)).thenReturn(true);
         when(mapper.selectCatalogStatus(53L)).thenReturn("RETIRED");
         assertEquals(RemovalMode.RETIRED, service.removeFromLibrary(53L, 3L, "test").mode());
         verify(mapper, never()).advanceRemovalVersion(any(), any(), any());
+        verify(mapper).excludeTemplateBindings(53L, "test");
         verify(mapper, never()).retireCatalog(any(), any());
         verify(mapper, never()).deleteById(any());
     }
@@ -90,8 +96,30 @@ class KbProductRemovalTest {
         assertEquals(RemovalMode.RETIRED, service.removeFromLibrary(53L, 3L, "test").mode());
 
         verify(mapper).retireCatalog(53L, "test");
+        verify(mapper).excludeTemplateBindings(53L, "test");
         verify(mapper, never()).deleteById(any());
         verifyNoInteractions(catalog, assets);
+    }
+
+    @Test
+    void catalogRetirementAlsoUnbindsWithoutAffectingAnOrdinaryEdit() {
+        KbProduct old = mapper.lockById(53L);
+        when(mapper.selectById(53L)).thenReturn(old);
+        KbProduct patch = new KbProduct();
+        patch.setId(53L);
+        patch.setUpdateBy("admin");
+        patch.setRowVersion(3L);
+        when(mapper.update(patch)).thenReturn(1);
+        service.update(patch);
+        verify(mapper, never()).excludeTemplateBindings(any(), any());
+
+        var profile = new KbCatalogProfile();
+        profile.setCatalogStatus("RETIRED");
+        patch.setProfile(profile);
+        service.update(patch);
+
+        verify(mapper).excludeTemplateBindings(53L, "admin");
+        verify(mapper, never()).deleteById(any());
     }
 
     @Test
@@ -105,6 +133,7 @@ class KbProductRemovalTest {
                 () -> service.removeFromLibrary(53L, 3L, "test")).getCode());
         verify(mapper, never()).deleteById(any());
         verify(mapper, never()).retireCatalog(any(), any());
+        verify(mapper, never()).excludeTemplateBindings(any(), any());
         verifyNoInteractions(catalog, assets, works);
     }
 }

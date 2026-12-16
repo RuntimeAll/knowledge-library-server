@@ -1,5 +1,6 @@
 package com.ruoyi.knowledge.mapper;
 
+import com.ruoyi.knowledge.layout.KbExperienceDeletionCheck;
 import com.ruoyi.knowledge.layout.KbExperienceProductBindingService.Manual;
 import com.ruoyi.knowledge.layout.KbExperienceProductBindingService.Row;
 import java.util.List;
@@ -19,9 +20,7 @@ public interface KbExperienceProductBindingMapper {
                @Param("state") String state, @Param("actor") String actor);
     int update(@Param("id") long id, @Param("productId") long productId, @Param("versionId") Long versionId,
                @Param("state") String state, @Param("actor") String actor, @Param("rowVersion") long rowVersion);
-    long boundDirectory(@Param("id") long id);
+    List<KbExperienceDeletionCheck.Row> deleteBlockers(@Param("id") long id);
     long boundVersion(@Param("versionId") long versionId);
-    long archivedDirectory(@Param("id") long id);
-    long frozenClientDirectory(@Param("id") long id);
     int deleteExclusions(@Param("id") long id);
 }

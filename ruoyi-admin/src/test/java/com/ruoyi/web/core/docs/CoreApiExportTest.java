@@ -215,7 +215,7 @@ class CoreApiExportTest {
         assertTrue(exported.containsAll(automaticReviewRoutes));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
-                        + automaticReviewRoutes.size(), exported.size());
+                        + automaticReviewRoutes.size() + 1, exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());
@@ -234,6 +234,9 @@ class CoreApiExportTest {
         Files.writeString(specification, io.swagger.v3.core.util.Json31.pretty(spec) + "\n");
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
         assertUniqueOperationParameters(exportedSpec);
+        var deleteBlockers = exportedSpec.path("paths").path("/knowledge/experiences/{id}/delete-blockers").path("get");
+        assertEquals("experience.deleteBlockers", deleteBlockers.path("operationId").asText());
+        assertEquals("@ss.hasPermi('knowledge:experience:remove')", deleteBlockers.path("x-kb-permission-rule").asText());
         var removeProduct = exportedSpec.path("paths").path("/knowledge/product/{id}/from-library").path("delete");
         assertEquals("product.removeFromLibrary", removeProduct.path("operationId").asText());
         assertEquals("@ss.hasPermi('knowledge:product:remove')", removeProduct.path("x-kb-permission-rule").asText());

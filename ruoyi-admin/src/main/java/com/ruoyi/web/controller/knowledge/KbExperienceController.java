@@ -63,6 +63,13 @@ public class KbExperienceController extends BaseController {
         return success(service.update(data));
     }
 
+    @GetMapping("/experiences/{id}/delete-blockers")
+    @PreAuthorize("@ss.hasPermi('knowledge:experience:remove')")
+    @CoreApi(value="experience.deleteBlockers", response=KbExperienceDeletionCheck.class, published=false)
+    public AjaxResult deleteBlockers(@PathVariable Long id) {
+        return success(service.deletionCheck(id));
+    }
+
     @DeleteMapping("/experiences/{ids}")
     @PreAuthorize("@ss.hasPermi('knowledge:experience:remove')")
     @Log(title = "资料模板", businessType = BusinessType.DELETE)

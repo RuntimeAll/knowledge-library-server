@@ -34,4 +34,5 @@ public interface KbProductMapper {
                               @Param("actor") String actor);
 
     int retireCatalog(@Param("id") Long id, @Param("actor") String actor);
+    int excludeTemplateBindings(@Param("id") Long id, @Param("actor") String actor);
 }

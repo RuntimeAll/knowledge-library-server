@@ -100,6 +100,12 @@
         UPDATE kb_product SET row_version=row_version+1,update_by=#{actor},update_time=CURRENT_TIMESTAMP
         WHERE id=#{id} AND row_version=#{rowVersion}
     </update>
+    <update id="excludeTemplateBindings">
+        UPDATE kb_experience_product_binding
+        SET state='EXCLUDED',template_version_id=NULL,row_version=row_version+1,
+            update_by=#{actor},update_time=CURRENT_TIMESTAMP
+        WHERE product_id=#{id} AND state='BOUND'
+    </update>
     <insert id="retireCatalog">
         INSERT INTO kb_product_profile(product_id,catalog_status,create_by,update_by)
         VALUES (#{id},'RETIRED',#{actor},#{actor})
