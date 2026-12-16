@@ -190,7 +190,8 @@ class CoreApiExportTest {
                 "GET /knowledge/product-library/{id}/versions/{versionId}/cover",
                 "GET /knowledge/experiences/{id}/products",
                 "GET /knowledge/experiences/{id}/products/{productId}",
-                "PUT /knowledge/experiences/{id}/products/{productId}");
+                "PUT /knowledge/experiences/{id}/products/{productId}",
+                "DELETE /knowledge/product/{id}/from-library");
         assertTrue(exported.containsAll(catalogueFollowups));
         var personalRoutes = Set.of(
                 "DELETE /knowledge/personal-question/favorites/{publicId}",
@@ -233,6 +234,9 @@ class CoreApiExportTest {
         Files.writeString(specification, io.swagger.v3.core.util.Json31.pretty(spec) + "\n");
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
         assertUniqueOperationParameters(exportedSpec);
+        var removeProduct = exportedSpec.path("paths").path("/knowledge/product/{id}/from-library").path("delete");
+        assertEquals("product.removeFromLibrary", removeProduct.path("operationId").asText());
+        assertEquals("@ss.hasPermi('knowledge:product:remove')", removeProduct.path("x-kb-permission-rule").asText());
         var intake = exportedSpec.path("paths").path("/knowledge/import/intake").path("post");
         assertEquals("question.intake", intake.path("operationId").asText());
         var environment = exportedSpec.path("paths").path("/knowledge/import/intake/environment").path("get");
