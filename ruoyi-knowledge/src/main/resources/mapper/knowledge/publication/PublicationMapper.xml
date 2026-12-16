@@ -83,6 +83,10 @@ WHERE publication_id=#{id} AND action='MATERIAL_LINK' AND status='SUCCEEDED'
 <select id="latestOperation" resultType="com.ruoyi.knowledge.publication.PublicationRows$PublicationOperation">SELECT <include refid="colsPublicationOperation"/> FROM kb_publication_operation WHERE publication_id=#{id} ORDER BY id DESC LIMIT 1</select>
 <select id="activeSales" resultType="long">SELECT COUNT(*) FROM kb_publication_operation WHERE publication_id=#{id} AND action='SALE' AND status IN ('PENDING','UNCERTAIN')</select>
 <select id="countSources" resultType="long">SELECT COUNT(*) FROM kb_source WHERE id IN <foreach collection="ids" item="x" open="(" close=")" separator=",">#{x}</foreach></select>
+<select id="hasRetiredProduct" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM kb_product_profile WHERE catalog_status='RETIRED' AND product_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>)
+</select>
 <select id="productFacts" resultType="com.ruoyi.knowledge.publication.PublicationModels$ProductFact">SELECT p.id,p.title,p.row_version AS rowVersion,p.asset_id AS assetId,p.version_no AS versionNo,a.sha256,a.original_name AS fileName,a.content_type AS mimeType,COALESCE(pr.resource_type,'UNKNOWN') AS resourceType FROM kb_product p JOIN kb_asset a ON a.asset_id=p.asset_id LEFT JOIN kb_product_profile pr ON pr.product_id=p.id WHERE p.id IN <foreach collection="ids" item="x" open="(" close=")" separator=",">#{x}</foreach></select>
 <select id="frozenQuestions" resultType="com.ruoyi.knowledge.publication.PublicationModels$FrozenQuestion">SELECT product_id AS productId,seq,question_id AS questionId FROM kb_product_question WHERE product_id IN <foreach collection="ids" item="x" open="(" close=")" separator=",">#{x}</foreach> ORDER BY product_id,seq</select>
 <select id="sourceEvidence" resultType="com.ruoyi.knowledge.publication.PublicationModels$SourceEvidence">SELECT 'DIRECT' AS kind,source_id AS sourceId,id AS relationId FROM kb_question_source WHERE question_id=#{questionId} ORDER BY id</select>

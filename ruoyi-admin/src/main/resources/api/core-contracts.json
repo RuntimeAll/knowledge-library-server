@@ -14063,6 +14063,15 @@
       },
       "businessErrors": [
         {
+          "httpStatus": 200,
+          "code": 409,
+          "errorCode": "PRODUCT_RETIRED",
+          "condition": "所选成品已从成品库移除",
+          "message": "所选成品已从成品库移除，请重新选择",
+          "retryable": false,
+          "recovery": "从成品库重新选择可用文件。"
+        },
+        {
           "httpStatus": 400,
           "code": 400,
           "condition": "JSON 格式、未知命令字段（如 actor）、Bean 参数校验或查询模型类型绑定失败",
@@ -15026,6 +15035,15 @@
       },
       "businessErrors": [
         {
+          "httpStatus": 200,
+          "code": 409,
+          "errorCode": "PRODUCT_RETIRED",
+          "condition": "所选成品已从成品库移除",
+          "message": "所选成品已从成品库移除，请重新选择",
+          "retryable": false,
+          "recovery": "从成品库重新选择可用文件。"
+        },
+        {
           "httpStatus": 400,
           "code": 400,
           "condition": "JSON 格式、未知命令字段（如 actor）、Bean 参数校验或查询模型类型绑定失败",
@@ -15421,6 +15439,15 @@
         "recovery": "未知结果先读 operationByKey；原操作者用 resumeCommand 原样恢复。其他授权管理员只能 reconcile，不新批准；明确失败后修订、新自检、新发售键。"
       },
       "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "errorCode": "PRODUCT_RETIRED",
+          "condition": "所选成品已从成品库移除",
+          "message": "所选成品已从成品库移除，请重新选择",
+          "retryable": false,
+          "recovery": "从成品库重新选择可用文件。"
+        },
         {
           "httpStatus": 400,
           "code": 400,

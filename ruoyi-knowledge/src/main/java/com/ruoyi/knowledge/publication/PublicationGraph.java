@@ -129,10 +129,14 @@ public class PublicationGraph {
     }
     private Map<Long, Long> validateProducts(Set<Long> ids, List<ProductInput> input) {
         if (ids.isEmpty()) { return Map.of(); }
-        List<ProductFact> facts = mapper.productFacts(new ArrayList<>(ids));
+        var productIds = new ArrayList<>(ids);
+        List<ProductFact> facts = mapper.productFacts(productIds);
         if (facts.size() != ids.size()) { invalid("引用的成品不存在"); }
+        if (mapper.hasRetiredProduct(productIds)) {
+            throw fail(409, "PRODUCT_RETIRED", "所选成品已从成品库移除，请重新选择");
+        }
         Map<Long, Long> reviewedPdfSizes = new HashMap<>();
-        List<FrozenQuestion> frozen = mapper.frozenQuestions(new ArrayList<>(ids));
+        List<FrozenQuestion> frozen = mapper.frozenQuestions(productIds);
         for (ProductInput p : input) {
             List<FrozenQuestion> list = frozen.stream().filter(f -> f.productId.equals(p.productId)).toList();
             ProductFact fact = facts.stream().filter(f -> f.id.equals(p.productId)).findFirst().orElseThrow();

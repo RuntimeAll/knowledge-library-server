@@ -36,6 +36,16 @@ class PublicationCoursewareTest {
         assertTrue(f.input.products.get(0).questions.isEmpty());
     }
 
+    @Test void retiredProductCannotBeSelectedForPublicationById() {
+        Fixture f = new Fixture();
+        when(f.mapper.hasRetiredProduct(List.of(1L))).thenReturn(true);
+
+        var failure = assertThrows(PublicationException.class, () -> f.graph.validate(f.input));
+
+        assertEquals(409, failure.getCode());
+        assertEquals("PRODUCT_RETIRED", failure.getDetail().errorCode());
+    }
+
     @Test void emptyWorksheetAndUnknownCoursewareStillRequireVerifiedQuestionLists() {
         Fixture f = new Fixture();
         f.fact.resourceType = "WORKSHEET";

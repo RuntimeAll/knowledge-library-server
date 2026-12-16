@@ -73,6 +73,7 @@ public interface PublicationMapper {
     long activeSales(@Param("id") Long id);
     long countSources(@Param("ids") List<Long> ids);
     List<ProductFact> productFacts(@Param("ids") List<Long> ids);
+    boolean hasRetiredProduct(@Param("ids") List<Long> ids);
     List<FrozenQuestion> frozenQuestions(@Param("ids") List<Long> ids);
     List<Relation> relationPage(@Param("query") RelationQuery query);
     long relationCount(@Param("query") RelationQuery query);
