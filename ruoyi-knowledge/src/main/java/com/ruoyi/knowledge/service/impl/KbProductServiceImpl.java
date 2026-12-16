@@ -307,7 +307,10 @@ public class KbProductServiceImpl implements IKbProductService {
         version(rowVersion, current.getRowVersion());
         unreferenced(mapper.countDeliveryReferences(id, current.getAssetId()),
                 "成品或同作品文件已关联发布或交付，请先处理对应发布或交付记录");
-        if (library.fileReferenced(id) || mapper.countNewerVersions(id) > 0) {
+        Long renderJobId = current.getRenderJobId();
+        if (renderJobId != null && !"SUCCEEDED".equals(mapper.selectRenderOutputStatus(renderJobId)))
+            throw new ServiceException("成品所属生成任务尚未完成，请先处理生成任务", 409);
+        if (renderJobId != null || library.fileReferenced(id) || mapper.countNewerVersions(id) > 0) {
             if (!"RETIRED".equals(mapper.selectCatalogStatus(id))) {
                 changed(mapper.advanceRemovalVersion(id, rowVersion, actor));
                 mapper.retireCatalog(id, actor);

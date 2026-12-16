@@ -79,6 +79,22 @@ class KbProductRemovalTest {
     }
 
     @Test
+    void incompleteRenderIsProtectedAndSucceededRenderKeepsOriginalOutput() {
+        KbProduct file = mapper.lockById(53L);
+        file.setRenderJobId(9L);
+        when(mapper.selectRenderOutputStatus(9L)).thenReturn("RUNNING", "SUCCEEDED");
+        when(mapper.advanceRemovalVersion(53L, 3L, "test")).thenReturn(1);
+
+        assertEquals(409, assertThrows(ServiceException.class,
+                () -> service.removeFromLibrary(53L, 3L, "test")).getCode());
+        assertEquals(RemovalMode.RETIRED, service.removeFromLibrary(53L, 3L, "test").mode());
+
+        verify(mapper).retireCatalog(53L, "test");
+        verify(mapper, never()).deleteById(any());
+        verifyNoInteractions(catalog, assets);
+    }
+
+    @Test
     void staleVersionAndDeliveryReferenceBothPreventMutation() {
         assertEquals(409, assertThrows(ServiceException.class,
                 () -> service.removeFromLibrary(53L, 2L, "test")).getCode());

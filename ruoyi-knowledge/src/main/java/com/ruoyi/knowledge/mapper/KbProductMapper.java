@@ -28,6 +28,8 @@ public interface KbProductMapper {
 
     String selectCatalogStatus(Long id);
 
+    String selectRenderOutputStatus(Long jobId);
+
     int advanceRemovalVersion(@Param("id") Long id, @Param("rowVersion") Long rowVersion,
                               @Param("actor") String actor);
 

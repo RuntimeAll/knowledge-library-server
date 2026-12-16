@@ -12085,6 +12085,14 @@
         {
           "httpStatus": 200,
           "code": 409,
+          "condition": "成品所属生成任务尚未完成",
+          "message": "成品所属生成任务尚未完成，请先处理生成任务",
+          "retryable": false,
+          "recovery": "先处理原生成任务，保留生成任务输出记录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
           "condition": "并发版本已变化",
           "message": "记录已变化，请重新读取后保存",
           "retryable": false,

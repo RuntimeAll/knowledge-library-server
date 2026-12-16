@@ -93,6 +93,9 @@
     <select id="selectCatalogStatus" resultType="string">
         SELECT catalog_status FROM kb_product_profile WHERE product_id=#{id}
     </select>
+    <select id="selectRenderOutputStatus" resultType="string">
+        SELECT status FROM kb_render_job WHERE id=#{jobId}
+    </select>
     <update id="advanceRemovalVersion">
         UPDATE kb_product SET row_version=row_version+1,update_by=#{actor},update_time=CURRENT_TIMESTAMP
         WHERE id=#{id} AND row_version=#{rowVersion}
