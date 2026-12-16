@@ -11,7 +11,7 @@ public interface IKbExperienceService {
 
     KbExperience update(KbExperience data);
 
-    void delete(Long[] ids);
+    KbExperienceDeletionCheck.Result delete(Long[] ids);
 
     KbExperienceDeletionCheck deletionCheck(Long id);
 

@@ -135,8 +135,10 @@ public class KbExperienceApplicabilityService {
 
     public KbExperienceVersion requireApplicable(Long versionId, String taskType, String exerciseTypeCode) {
         validatePair(taskType, exerciseTypeCode);
-        var version = KbExperienceServiceImpl.decode(found(layouts.version(versionId)));
-        var experience = found(layouts.experience(version.getExperienceId()));
+        var candidate = found(layouts.version(versionId));
+        // Both client submission paths use this check inside the transaction that persists the template reference.
+        var experience = found(layouts.lockExperience(candidate.getExperienceId()));
+        var version = KbExperienceServiceImpl.decode(found(layouts.lockVersion(versionId)));
         if (!"PUBLISHED".equals(version.getStatus()) || !"ACTIVE".equals(experience.getStatus())) {
             throw new ServiceException("模板未发布或已停用", 409);
         }

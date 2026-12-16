@@ -45,10 +45,13 @@ public class KbRenderController extends BaseController {
 
     @GetMapping("/jobs")
     @PreAuthorize("@ss.hasPermi('knowledge:render:query')")
-    @com.ruoyi.web.core.docs.CoreApi(value = "rendering.list", response = com.ruoyi.knowledge.layout.KbRenderJob.class, published = false, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"status", "materialId", "idempotencyKey", "templateVersionId"})
+    @com.ruoyi.web.core.docs.CoreApi(value = "rendering.list", response = com.ruoyi.knowledge.layout.KbRenderJob.class, published = false, shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, queryFields = {"status", "materialId", "idempotencyKey", "templateVersionId", "experienceId"})
     public TableDataInfo list(KbRenderJob query) {
         if (query.getTemplateVersionId() != null && query.getTemplateVersionId() <= 0) {
             throw new ServiceException("模板版本ID须为正整数", 400);
+        }
+        if (query.getExperienceId() != null && query.getExperienceId() <= 0) {
+            throw new ServiceException("模板目录ID须为正整数", 400);
         }
         startPage();
         return getDataTable(service.list(query));

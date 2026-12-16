@@ -10,6 +10,7 @@ public class KbRenderJob extends com.ruoyi.common.core.domain.BaseEntity {
     private Long id;
     private Long rowVersion;
     private Long templateVersionId;
+    private Long experienceId;
     private Long actorUserId;
     private String idempotencyKey;
     private String requestHash;
@@ -63,6 +64,17 @@ public class KbRenderJob extends com.ruoyi.common.core.domain.BaseEntity {
 
     public void setTemplateVersionId(Long value) {
         templateVersionId = value;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonFormat(
+            shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public Long getExperienceId() {
+        return experienceId;
+    }
+
+    public void setExperienceId(Long value) {
+        experienceId = value;
     }
 
     @com.fasterxml.jackson.annotation.JsonFormat(

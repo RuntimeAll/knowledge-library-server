@@ -135,7 +135,8 @@ class KbExperienceApplicabilityTest {
         version.setDefinitionJson("{}"); version.setDefinitionHash("unchanged-layout-hash");
         var experience = new KbExperience(); experience.setStatus("ACTIVE");
         when(layouts.version(7L)).thenReturn(version);
-        when(layouts.experience(2L)).thenReturn(experience);
+        when(layouts.lockExperience(2L)).thenReturn(experience);
+        when(layouts.lockVersion(7L)).thenReturn(version);
         when(layouts.versionAssets(7L)).thenReturn(List.of());
         return version;
     }

@@ -237,6 +237,15 @@ class CoreApiExportTest {
         var deleteBlockers = exportedSpec.path("paths").path("/knowledge/experiences/{id}/delete-blockers").path("get");
         assertEquals("experience.deleteBlockers", deleteBlockers.path("operationId").asText());
         assertEquals("@ss.hasPermi('knowledge:experience:remove')", deleteBlockers.path("x-kb-permission-rule").asText());
+        assertEquals("ARCHIVE", deleteBlockers.at(
+                "/responses/200/content/application~1json/examples/success/value/data/mode").asText());
+        var deleteTemplate = exportedSpec.path("paths").path("/knowledge/experiences/{ids}").path("delete");
+        assertEquals("14", deleteTemplate.at(
+                "/responses/200/content/application~1json/examples/success/value/data/archivedIds/0").asText());
+        var renderJobs = exportedSpec.path("paths").path("/knowledge/render/jobs").path("get");
+        assertTrue(java.util.stream.StreamSupport.stream(renderJobs.path("parameters").spliterator(), false)
+                .anyMatch(parameter -> "experienceId".equals(parameter.path("name").asText())
+                        && "query".equals(parameter.path("in").asText())));
         var removeProduct = exportedSpec.path("paths").path("/knowledge/product/{id}/from-library").path("delete");
         assertEquals("product.removeFromLibrary", removeProduct.path("operationId").asText());
         assertEquals("@ss.hasPermi('knowledge:product:remove')", removeProduct.path("x-kb-permission-rule").asText());

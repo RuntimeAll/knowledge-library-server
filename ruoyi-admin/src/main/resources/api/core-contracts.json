@@ -13017,7 +13017,7 @@
       "group": "rendering",
       "action": "READ",
       "summary": "分页读取本账号生成任务",
-      "responsibility": "普通账号只可读取自己的任务，管理员按既有权限读取；可按冻结模板版本ID精确筛选。任务状态与输出分别判断，历史冻结内容不因题库后来修改而改写。",
+      "responsibility": "普通账号只可读取自己的任务，管理员按既有权限读取。支持按模板目录跨版本筛选、按冻结模板版本精确筛选和组合状态。任务状态与输出分别判断，历史冻结内容不因题库后来修改而改写。",
       "prdRefs": [
         "PRD-010",
         "PRD-100",
@@ -13047,6 +13047,14 @@
           "message": "模板版本ID须为正整数",
           "retryable": false,
           "recovery": "改用有效版本ID或省略此筛选。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "模板目录ID为零或负数",
+          "message": "模板目录ID须为正整数",
+          "retryable": false,
+          "recovery": "改用有效目录ID或省略此筛选。"
         },
         {
           "httpStatus": 200,
@@ -13092,7 +13100,8 @@
             "idempotencyKey": "docs:render:v1",
             "status": "SUCCEEDED",
             "retryCount": 0,
-            "outputs": []
+            "outputs": [],
+            "experienceId": "900089"
           }
         ],
         "total": 1
@@ -13105,7 +13114,8 @@
         "pageNum": 1,
         "pageSize": 10,
         "status": "SUCCEEDED",
-        "templateVersionId": "900090"
+        "templateVersionId": "900090",
+        "experienceId": "900089"
       },
       "parameterDescriptions": {
         "code": "若依业务码，HTTP 200仍须检查code。",
@@ -13230,7 +13240,8 @@
         "rows[].outputs[].pageCount": "PDF页数。",
         "data.templateSnapshot.applicability": "新增可空的冻结模板适用组合；历史快照未包含该字段时保持空/未标注，不重算旧版式定义哈希。",
         "data.templateSnapshot.applicabilityHash": "新增可空的分类独立哈希；原definitionHash语义保持。",
-        "rows[].templateSnapshot.definition.organization.repeatHeadingPerSection": "可选Boolean；缺省/null不启用且不补写旧定义或改变旧hash。true要求sectionPageBreak=true、answerOnlyContinuous不为true、模板有data-kb-field=title；每个非空section独立起页并复用标题区，section.title覆写本次title，序号由输入提供；长题自然续页不重复页眉。"
+        "rows[].templateSnapshot.definition.organization.repeatHeadingPerSection": "可选Boolean；缺省/null不启用且不补写旧定义或改变旧hash。true要求sectionPageBreak=true、answerOnlyContinuous不为true、模板有data-kb-field=title；每个非空section独立起页并复用标题区，section.title覆写本次title，序号由输入提供；长题自然续页不重复页眉。",
+        "experienceId": "可选，正整数模板目录ID，按任务冻结模板版本的所属目录筛选；可与状态、版本及既有身份范围组合。以该参数查询时明细同时返回所属模板目录的数字字符串。无匹配返回空页。"
       }
     },
     "rendering.get": {
@@ -21063,7 +21074,7 @@
         "experienceType": "经验能力类别，现行仅LAYOUT，不等于四类任务类型。",
         "description": "可选经验说明，最长10000字符。",
         "usageNotes": "可选使用经验，最长20000字符。",
-        "status": "经验状态ACTIVE/DISABLED，模板版本状态DRAFT/PUBLISHED；服务器校验各自语义。",
+        "status": "可选。ACTIVE 为启用，DISABLED 为停用，ARCHIVED 为已移出并保留历史；省略时不显示 ARCHIVED。",
         "versionNo": "同一经验中的递增版本号，服务器生成。",
         "schemaVersion": "现行排版模板协议固定kb-layout-template/v1。",
         "fieldSchema": "动态字段定义，1至64项，至少声明title；参数校验使用同一协议。",
@@ -21100,7 +21111,7 @@
       },
       "action": "READ",
       "summary": "分页查询经验模板",
-      "responsibility": "分页查询经验模板。版本适用组合与排版定义独立，保持旧模板和历史生成快照；分类不授予题目审核或执行权限。",
+      "responsibility": "在服务端分页查询资料模板目录，默认显示启用和停用的目录。显式指定 ARCHIVED 时查询已移出并保留历史的目录。",
       "permissionRule": "@ss.hasPermi('knowledge:experience:list')",
       "requestExample": {
         "name": "练习",
@@ -21517,8 +21528,8 @@
     "experience.deleteBlockers": {
       "group": "rendering",
       "action": "READ",
-      "summary": "核对模板目录删除阻断项",
-      "responsibility": "在正式删除之前显示当前目录中的手工绑定、归档成品、生成任务与制作提交。每类返回完整数量及最多五个具体引用编号。",
+      "summary": "核对模板目录删除结果预判",
+      "responsibility": "预判物理删除、移出目录或由有效手工绑定阻断。归档成品、生成任务、制作提交及已移出成品的旧绑定均列入历史引用；每类返回总数及最多五个引用编号。",
       "permissionRule": "@ss.hasPermi('knowledge:experience:remove')",
       "prdRefs": [
         "PRD-104"
@@ -21528,11 +21539,11 @@
         "docs/TEMPLATE-PRODUCT-BINDINGS.md"
       ],
       "invocationRules": {
-        "pagination": "按阻断类型显示总数及最多五个引用编号，无页码。",
+        "pagination": "按引用类型显示总数及最多五个编号，无页码。",
         "limits": "只核对一个模板目录，不返回关联成品或制作任务正文。",
         "idempotency": "只读查询，不修改模板和任何业务关系。",
         "concurrency": "读取事务只返回当前快照，正式删除另行锁定目录及版本后复核。",
-        "partialSuccess": "完整提供各阻断类型；引用编号示例超过五条时以总数为准。",
+        "partialSuccess": "分别提供有效绑定阻断和需要保留的历史引用；超过五条的类型以总数为准。",
         "recovery": "按业务编号检查引用，后续删除返回 409 时重新读取。"
       },
       "businessErrors": [
@@ -21562,7 +21573,11 @@
         }
       ],
       "parameterDescriptions": {
-        "id": "资料模板目录的字符串编号。"
+        "id": "资料模板目录的字符串编号。",
+        "mode": "当前处置预判，DELETE 为物理删除，ARCHIVE 为移出目录并保留历史，BLOCKED 为有效手工绑定阻断。",
+        "blocked": "仅当存在有效手工绑定时为 true。",
+        "blockers": "应处理的有效手工绑定。",
+        "historicalReferences": "需要保留的既有业务引用。"
       },
       "requestExample": {
         "path": {
@@ -21574,8 +21589,10 @@
         "msg": "操作成功",
         "data": {
           "experienceId": "14",
-          "blocked": true,
-          "blockers": [
+          "blocked": false,
+          "blockers": [],
+          "mode": "ARCHIVE",
+          "historicalReferences": [
             {
               "type": "RENDER_JOB",
               "total": 2,
@@ -21612,10 +21629,10 @@
       "invocationRules": {
         "pagination": "管理列表沿现有若依服务端分页；options为最多200个已发布且主模板启用的版本，按服务器条件过滤。",
         "limits": "分类最多100个不重复精确组合；模板原有字段/资源/HTML/CSS上限保持，任务配置与模板定义分开。",
-        "idempotency": "本组历史管理创建无操作键，不保证响应丢失后重复创建幂等；先列表/详情核对原版本。发布及更新按rowVersion和草稿状态控制。",
+        "idempotency": "已移出目录重复删除返回相同的归档结果；已物理删除则按既有接口处理为记录不存在。",
         "concurrency": "发布、更新及单个版本删除锁定该版本；目录删除锁定目录及其版本后核对当前状态。",
-        "partialSuccess": "目录无成品绑定、无归档或制作历史引用时可删除，其内部草稿及已发布版本一并清理；整批操作原子执行。",
-        "recovery": "已发布版本保留历史；通过目录停用停止推荐，或复制为草稿修订后发布新版。"
+        "partialSuccess": "整批原子执行；处理结果逐一返回移出目录的ID和物理删除的ID。",
+        "recovery": "若返回有效手工绑定冲突，查看绑定明细并按业务需求处理后再提交。移出目录的历史可用 ARCHIVED 状态过滤查阅。"
       },
       "businessErrors": [
         {
@@ -21645,19 +21662,19 @@
         {
           "httpStatus": 200,
           "code": 409,
-          "condition": "模板仍有关联成品、归档、生成任务或制作提交",
-          "message": "模板仍有关联成品或历史制作记录，可停用模板",
+          "condition": "存在未移出的成品手工绑定",
+          "message": "模板 #14 无法删除，仍有手工绑定成品 1 条",
           "retryable": false,
-          "recovery": "保留原版；可停用目录，或复制草稿修订并发布新版。受引用草稿须保持可追溯。"
+          "recovery": "核对手工绑定的成品，按授权解除有效绑定后重试。"
         }
       ],
       "failureExample": {
         "code": 409,
-        "msg": "模板仍有关联成品或历史制作记录，可停用模板"
+        "msg": "模板 #14 无法删除，仍有手工绑定成品 1 条"
       },
       "parameterDescriptions": {
         "id": "稳定ID，跨端使用字符串；只有未被生成任务或制作提交引用的草稿版本可删除。",
-        "ids": "待删除的模板目录ID，最多100个。任一目录有绑定或真实历史引用则整批拒绝。",
+        "ids": "待删除的模板目录ID，最多100个。任一目录仍有有效手工绑定时整批拒绝。",
         "rowVersion": "当前读回的并发版本，字符串；更新或发布必须精确匹配。",
         "experienceId": "所属经验模板的稳定ID，版本创建后不可改挂。",
         "code": "经验稳定业务code，1至64字符；创建后不能变更。",
@@ -21698,11 +21715,13 @@
         "params": "兼容若依实体扩展参数；业务过滤只允许接口显式声明字段。",
         "searchValue": "兼容若依实体检索字段，本接口无此筛选语义。",
         "pageNum": "服务端页码，默认1。",
-        "pageSize": "若依分页默认10；该历史管理列表尚无统一最大值。"
+        "pageSize": "若依分页默认10；该历史管理列表尚无统一最大值。",
+        "archivedIds": "已从日常目录移出，保留完整历史，字符串ID列表。",
+        "deletedIds": "没有实际业务引用，已物理删除，字符串ID列表。"
       },
       "action": "WRITE",
       "summary": "删除未被引用的经验模板",
-      "responsibility": "删除未被引用的经验模板。版本适用组合与排版定义独立，保持旧模板和历史生成快照；分类不授予题目审核或执行权限。",
+      "responsibility": "无引用的目录物理删除。只有历史引用时移出日常目录并保留模板、版本、资源及关系。有有效手工绑定时阻断。",
       "permissionRule": "@ss.hasPermi('knowledge:experience:remove')",
       "requestExample": {
         "ids": [
@@ -21711,7 +21730,15 @@
       },
       "successExample": {
         "code": 200,
-        "msg": "操作成功"
+        "msg": "操作成功",
+        "data": {
+          "archivedIds": [
+            "14"
+          ],
+          "deletedIds": [
+            "24"
+          ]
+        }
       }
     },
     "experience.versions": {

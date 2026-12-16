@@ -156,9 +156,13 @@
     </resultMap>
     <select id="deleteBlockers" resultMap="deleteBlocker">
         WITH matched_references AS (
-            SELECT 'MANUAL_BINDING' AS reference_type, CAST(product_id AS CHAR) AS reference_id,
-                   CAST(template_version_id AS CHAR) AS template_version_id
-            FROM kb_experience_product_binding WHERE experience_id=#{id} AND state='BOUND'
+            SELECT CASE WHEN profile.catalog_status='RETIRED' THEN 'RETIRED_BINDING'
+                        ELSE 'MANUAL_BINDING' END AS reference_type,
+                   CAST(b.product_id AS CHAR) AS reference_id,
+                   CAST(b.template_version_id AS CHAR) AS template_version_id
+            FROM kb_experience_product_binding b
+            LEFT JOIN kb_product_profile profile ON profile.product_id=b.product_id
+            WHERE b.experience_id=#{id} AND b.state='BOUND'
             UNION ALL
             SELECT 'ARCHIVE_PRODUCT', CAST(p.id AS CHAR), CAST(v.id AS CHAR)
             FROM kb_product p
@@ -177,7 +181,7 @@
             LEFT JOIN kb_experience_version v ON v.experience_id=#{id} AND v.id=s.layout_version_id
             LEFT JOIN kb_experience_version frozen ON frozen.experience_id=#{id}
               AND CAST(frozen.id AS CHAR)=JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.materialTemplateRef.versionId'))
-            WHERE v.id IS NOT NULL
+            WHERE v.id IS NOT NULL OR frozen.id IS NOT NULL
               OR JSON_UNQUOTE(JSON_EXTRACT(s.config_json,'$.materialTemplateSnapshot.experienceId'))=CAST(#{id} AS CHAR)
         ), ranked_references AS (
             SELECT reference_type,reference_id,template_version_id,

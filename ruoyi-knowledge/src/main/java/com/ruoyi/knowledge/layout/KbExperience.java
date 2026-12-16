@@ -7,6 +7,8 @@ import com.ruoyi.knowledge.domain.*;
 import java.util.*;
 
 public class KbExperience extends com.ruoyi.common.core.domain.BaseEntity {
+    static final String ARCHIVED = "ARCHIVED";
+
     private Long id;
     private Long rowVersion;
     private String code;

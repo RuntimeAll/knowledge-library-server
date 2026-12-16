@@ -71,7 +71,9 @@ public class KbExperienceProductBindingService {
         Long versionId = change.templateVersionId() == null ? null : parseId(change.templateVersionId());
         if (versionId != null && "EXCLUDED".equals(change.state()))
             throw new ServiceException("解绑时不能指定模板版本", 400);
-        found(layouts.lockExperience(id));
+        var experience = found(layouts.lockExperience(id));
+        if (KbExperience.ARCHIVED.equals(experience.getStatus()))
+            throw new ServiceException("模板已移出目录，仅供历史查阅", 409);
         if (versionId != null) requireVersion(id, versionId, true);
         found(mapper.lockProduct(productId));
         if ("BOUND".equals(change.state()) && "RETIRED".equals(mapper.productCatalogStatus(productId)))

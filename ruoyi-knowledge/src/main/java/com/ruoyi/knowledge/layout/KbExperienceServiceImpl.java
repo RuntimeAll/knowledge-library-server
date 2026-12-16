@@ -1,6 +1,7 @@
 package com.ruoyi.knowledge.layout;
 
 import static com.ruoyi.knowledge.service.impl.KnowledgeRules.*;
+import static com.ruoyi.knowledge.layout.KbExperience.ARCHIVED;
 
 import com.alibaba.fastjson2.JSON;
 import com.ruoyi.common.exception.ServiceException;
@@ -68,6 +69,7 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
     @Transactional
     public KbExperience update(KbExperience d) {
         var old = found(mapper.lockExperience(d.getId()));
+        requireEditable(old);
         com.ruoyi.knowledge.service.impl.KnowledgeRules.version(
                 d.getRowVersion(), old.getRowVersion());
         if (d.getCode() != null && !d.getCode().equals(old.getCode()))
@@ -86,47 +88,86 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
     }
 
     @Transactional
-    public void delete(Long[] ids) {
+    public KbExperienceDeletionCheck.Result delete(Long[] ids) {
         if (ids == null || ids.length == 0 || ids.length > 100 || Arrays.stream(ids).anyMatch(id -> id == null || id <= 0))
             throw new ServiceException("请指定有效模板目录，每次最多删除100个", 400);
         var orderedIds = Arrays.stream(ids).distinct().sorted().toList();
-        List<KbExperienceVersion> versions = new ArrayList<>();
+        Map<Long, KbExperience> templates = new LinkedHashMap<>();
+        Map<Long, List<KbExperienceVersion>> versions = new HashMap<>();
         for (Long id : orderedIds) {
-            found(mapper.lockExperience(id));
-            versions.addAll(mapper.lockVersionsForDeletion(id));
+            var template = found(mapper.lockExperience(id));
+            templates.put(id, template);
+            if (!ARCHIVED.equals(template.getStatus())) {
+                versions.put(id, mapper.lockVersionsForDeletion(id));
+            }
         }
+        Map<Long, KbExperienceDeletionCheck.Mode> modes = new HashMap<>();
         for (Long id : orderedIds) {
-            var check = checkDeletion(id);
+            var template = templates.get(id);
+            if (ARCHIVED.equals(template.getStatus())) {
+                modes.put(id, KbExperienceDeletionCheck.Mode.ARCHIVE);
+                continue;
+            }
+            var check = checkDeletion(id, template.getStatus());
             if (check.blocked()) {
                 var summary = new StringJoiner("、");
                 check.blockers().forEach(blocker -> summary.add(blocker.type().label() + " " + blocker.total() + " 条"));
                 throw new ServiceException("模板 #" + id + " 无法删除，仍有" + summary, 409);
             }
+            modes.put(id, check.mode());
         }
-        orderedIds.forEach(bindings::deleteExclusions);
-        versions.forEach(v -> removeVersion(v.getId(), true));
-        orderedIds.forEach(id -> changed(mapper.deleteExperience(id)));
+        List<String> archived = new ArrayList<>();
+        List<String> deleted = new ArrayList<>();
+        for (Long id : orderedIds) {
+            if (modes.get(id) == KbExperienceDeletionCheck.Mode.ARCHIVE) {
+                if (!ARCHIVED.equals(templates.get(id).getStatus())) {
+                    changed(mapper.archiveExperience(id, SecurityUtils.getUsername()));
+                }
+                archived.add(id.toString());
+            } else {
+                bindings.deleteExclusions(id);
+                versions.get(id).forEach(v -> removeVersion(v.getId(), true));
+                changed(mapper.deleteExperience(id));
+                deleted.add(id.toString());
+            }
+        }
+        return new KbExperienceDeletionCheck.Result(archived, deleted);
     }
 
     @Transactional(readOnly = true)
     public KbExperienceDeletionCheck deletionCheck(Long id) {
-        found(mapper.experience(id));
-        return checkDeletion(id);
+        return checkDeletion(id, get(id).getStatus());
     }
 
-    private KbExperienceDeletionCheck checkDeletion(Long id) {
+    private KbExperienceDeletionCheck checkDeletion(Long id, String status) {
         Map<KbExperienceDeletionCheck.Type, List<KbExperienceDeletionCheck.Row>> byType =
                 new EnumMap<>(KbExperienceDeletionCheck.Type.class);
         for (var row : bindings.deleteBlockers(id)) {
             byType.computeIfAbsent(row.type(), ignored -> new ArrayList<>()).add(row);
         }
-        var blockers = byType.entrySet().stream().map(entry -> {
+        var references = byType.entrySet().stream().map(entry -> {
             var rows = entry.getValue();
-            var references = rows.stream().map(row ->
+            var points = rows.stream().map(row ->
                     new KbExperienceDeletionCheck.Reference(row.templateVersionId(), row.referenceId())).toList();
-            return new KbExperienceDeletionCheck.Blocker(entry.getKey(), rows.get(0).total(), references);
+            return new KbExperienceDeletionCheck.Blocker(entry.getKey(), rows.get(0).total(), points);
         }).toList();
-        return new KbExperienceDeletionCheck(id.toString(), !blockers.isEmpty(), blockers);
+        var blockers = references.stream()
+                .filter(ref -> ref.type() == KbExperienceDeletionCheck.Type.MANUAL_BINDING && !ARCHIVED.equals(status))
+                .toList();
+        var historical = references.stream().filter(ref -> !blockers.contains(ref)).toList();
+        var mode = ARCHIVED.equals(status) || !historical.isEmpty()
+                ? KbExperienceDeletionCheck.Mode.ARCHIVE : KbExperienceDeletionCheck.Mode.DELETE;
+        if (!blockers.isEmpty()) {
+            mode = KbExperienceDeletionCheck.Mode.BLOCKED;
+        }
+        return new KbExperienceDeletionCheck(id.toString(), mode, !blockers.isEmpty(), blockers, historical);
+    }
+
+    private KbExperience requireEditable(KbExperience experience) {
+        if (ARCHIVED.equals(experience.getStatus())) {
+            throw new ServiceException("模板已移出目录，仅供历史查阅", 409);
+        }
+        return experience;
     }
 
     public List<KbExperienceVersion> versions(Long id, String status) {
@@ -298,7 +339,7 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     @Transactional
     public KbExperienceVersion createVersion(Long id, KbExperienceVersion d) {
-        var experience = found(mapper.lockExperience(id));
+        var experience = requireEditable(found(mapper.lockExperience(id)));
         d.setApplicability(applicability.normalize(d.getApplicability()));
         prepare(d, experience);
         d.setId(null);
@@ -366,7 +407,7 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
         d.setApplicability(applicability.normalize(d.getApplicability()));
         d.setId(id);
         d.setExperienceId(old.getExperienceId());
-        prepare(d, get(old.getExperienceId()));
+        prepare(d, requireEditable(get(old.getExperienceId())));
         if (wasV2) {
             var saved = JSON.parseObject(old.getV2DefinitionJson());
             addV2SaveIdentity(d, saved.getString("_saveKey"), saved.getString("_saveRequestHash"));
@@ -395,7 +436,7 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
         if (v2 && (expectedDefinitionHash == null || !expectedDefinitionHash.equals(storedHash))) {
             throw new ServiceException("TEMPLATE_VERSION_CONFLICT expectedDefinitionHash 已过期或未提供", 409);
         }
-        prepare(v, get(v.getExperienceId()));
+        prepare(v, requireEditable(get(v.getExperienceId())));
         if (v2 && !Objects.equals(storedHash, v.getDefinitionHash())) {
             throw new ServiceException("TEMPLATE_VERSION_CONFLICT 草稿定义或资源摘要已变化", 409);
         }
@@ -410,7 +451,9 @@ public class KbExperienceServiceImpl implements IKbExperienceService {
 
     @Transactional
     public void deleteVersion(Long id) {
-        requireDeletableDraft(found(mapper.lockVersion(id)));
+        var draft = found(mapper.lockVersion(id));
+        requireDeletableDraft(draft);
+        requireEditable(get(draft.getExperienceId()));
         removeVersion(id, false);
     }
 

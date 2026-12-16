@@ -26,17 +26,19 @@ class KbExperienceMapperTest {
 
     static Stream<Arguments> experienceQueries() {
         return Stream.of(
-                Arguments.of(null, null, null, "SELECT * FROM kb_experience ORDER BY id DESC", List.of()),
+                Arguments.of(null, null, null, "SELECT * FROM kb_experience WHERE status <> 'ARCHIVED' ORDER BY id DESC", List.of()),
                 Arguments.of("简便", null, null,
-                        "SELECT * FROM kb_experience WHERE name LIKE CONCAT('%',?,'%') ORDER BY id DESC",
+                        "SELECT * FROM kb_experience WHERE name LIKE CONCAT('%',?,'%') AND status <> 'ARCHIVED' ORDER BY id DESC",
                         List.of("name")),
                 Arguments.of(null, "ACTIVE", null,
                         "SELECT * FROM kb_experience WHERE status=? ORDER BY id DESC", List.of("status")),
-                Arguments.of(null, null, "LAYOUT", "SELECT * FROM kb_experience ORDER BY id DESC", List.of()),
+                Arguments.of(null, "ARCHIVED", null,
+                        "SELECT * FROM kb_experience WHERE status=? ORDER BY id DESC", List.of("status")),
+                Arguments.of(null, null, "LAYOUT", "SELECT * FROM kb_experience WHERE status <> 'ARCHIVED' ORDER BY id DESC", List.of()),
                 Arguments.of("简便", "ACTIVE", "LAYOUT",
-                        "SELECT * FROM kb_experience WHERE name LIKE CONCAT('%',?,'%')AND status=? ORDER BY id DESC",
+                        "SELECT * FROM kb_experience WHERE name LIKE CONCAT('%',?,'%') AND status=? ORDER BY id DESC",
                         List.of("name", "status")),
-                Arguments.of("", "", "", "SELECT * FROM kb_experience ORDER BY id DESC", List.of()));
+                Arguments.of("", "", "", "SELECT * FROM kb_experience WHERE status <> 'ARCHIVED' ORDER BY id DESC", List.of()));
     }
 
     @ParameterizedTest
@@ -67,16 +69,21 @@ class KbExperienceMapperTest {
     void renderJobVersionFilterCombinesWithExistingScopeAndStatus() throws Exception {
         var query = new KbRenderJob();
         query.setTemplateVersionId(300L);
+        query.setExperienceId(12L);
         query.setActorUserId(42L);
         query.setStatus("SUCCEEDED");
         var mapped = configuration(null).getMappedStatement(NAMESPACE + "jobs");
         var exact = mapped.getBoundSql(query);
         assertTrue(exact.getSql().contains("template_version_id=?"));
         assertTrue(exact.getSql().contains("actor_user_id=?"));
-        assertEquals(List.of("actorUserId", "templateVersionId", "status"),
+        assertTrue(exact.getSql().contains("JOIN kb_experience_version v ON v.id=j.template_version_id"));
+        assertTrue(exact.getSql().contains("v.experience_id=?"));
+        assertEquals(List.of("actorUserId", "templateVersionId", "experienceId", "status"),
                 exact.getParameterMappings().stream().map(mapping -> mapping.getProperty()).toList());
         query.setTemplateVersionId(null);
         assertFalse(mapped.getBoundSql(query).getSql().contains("template_version_id=?"));
+        query.setExperienceId(null);
+        assertFalse(mapped.getBoundSql(query).getSql().contains("JOIN kb_experience_version"));
     }
 
     @Test
@@ -95,7 +102,8 @@ class KbExperienceMapperTest {
                 statement.executeUpdate("INSERT INTO kb_experience VALUES "
                         + "(1,'fixture-1','简便运算 A','LAYOUT','ACTIVE'),"
                         + "(2,'fixture-2','简便运算 B','LAYOUT','DISABLED'),"
-                        + "(3,'fixture-3','知识清单','LAYOUT','ACTIVE')");
+                        + "(3,'fixture-3','知识清单','LAYOUT','ACTIVE'),"
+                        + "(4,'fixture-4','简便运算 C','LAYOUT','ARCHIVED')");
             }
             var mapper = session.getMapper(KbLayoutMapper.class);
             assertEquals(List.of(3L, 2L, 1L), ids(mapper.experiences(query(null, null, null))));
@@ -103,6 +111,8 @@ class KbExperienceMapperTest {
             assertEquals(List.of(3L, 1L), ids(mapper.experiences(query(null, "ACTIVE", null))));
             assertEquals(List.of(3L, 2L, 1L), ids(mapper.experiences(query(null, null, "LAYOUT"))));
             assertEquals(List.of(1L), ids(mapper.experiences(query("简便", "ACTIVE", "LAYOUT"))));
+            assertEquals(List.of(4L), ids(mapper.experiences(query("简便", "ARCHIVED", null))));
+            assertEquals("ARCHIVED", mapper.experience(4L).getStatus());
             assertEquals(List.of(), ids(mapper.experiences(query("不存在", "ACTIVE", null))));
             session.rollback();
         }

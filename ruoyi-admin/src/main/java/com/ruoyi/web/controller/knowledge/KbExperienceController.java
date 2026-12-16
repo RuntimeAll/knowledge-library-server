@@ -73,10 +73,9 @@ public class KbExperienceController extends BaseController {
     @DeleteMapping("/experiences/{ids}")
     @PreAuthorize("@ss.hasPermi('knowledge:experience:remove')")
     @Log(title = "资料模板", businessType = BusinessType.DELETE)
-    @CoreApi(value="experience.delete", response=Void.class, published=false)
+    @CoreApi(value="experience.delete", response=KbExperienceDeletionCheck.Result.class, published=false)
     public AjaxResult delete(@PathVariable Long[] ids) {
-        service.delete(ids);
-        return success();
+        return success(service.delete(ids));
     }
 
     @GetMapping("/experiences/{id}/versions")

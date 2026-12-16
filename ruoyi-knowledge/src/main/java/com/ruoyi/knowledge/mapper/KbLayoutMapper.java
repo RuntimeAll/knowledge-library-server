@@ -17,6 +17,8 @@ public interface KbLayoutMapper {
 
     int updateExperience(KbExperience row);
 
+    int archiveExperience(@Param("id") Long id, @Param("actor") String actor);
+
     int deleteExperience(Long id);
 
     List<KbExperienceVersion> versions(
