@@ -4668,7 +4668,7 @@
       "contractRefs": [
         "docs/knowledge-api-contract.md"
       ],
-      "permissionRule": "@ss.hasPermi('knowledge:source:query') or @ss.hasPermi('knowledge:product:query')",
+      "permissionRule": "@ss.hasPermi('knowledge:source:query') or @ss.hasPermi('knowledge:product:query') or @ss.hasPermi('knowledge:material:list')",
       "invocationRules": {
         "pagination": "query 使用 pageNum/pageSize，默认1/10，返回 rows/total；现有公共分页工具未设统一最大页长，不代表无限量读取受支持。建议按小页连续读取。 reasonable默认true会将越界页调整到末页，不能以空rows判断读完；需要严格页码/空页语义时显式传reasonable=false。",
         "limits": "仅返回当前页；不使用超大 pageSize 拉全量。当前页长上限尚未统一实施，筛选条件按本接口规则校验。",
