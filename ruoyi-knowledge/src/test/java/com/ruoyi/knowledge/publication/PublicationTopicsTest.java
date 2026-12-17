@@ -10,7 +10,6 @@ import com.ruoyi.knowledge.publication.PublicationModels.*;
 import com.ruoyi.knowledge.publication.PublicationRows.*;
 import com.ruoyi.knowledge.review.KbPublicationReviewBridge;
 import com.ruoyi.knowledge.review.KbReviewGate;
-import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
 import com.ruoyi.knowledge.storage.domain.KbAsset;
 import java.util.HashMap;
@@ -40,7 +39,7 @@ class PublicationTopicsTest {
         assertEquals(snapshot, f.support.encode(new Snapshot(input, null)));
         assertEquals(snapshot, f.support.encode(f.support.decode(snapshot, Snapshot.class)));
         var checks = new PublicationCheckService(f.service, mock(KbPublicationReviewBridge.class),
-                mock(KbQuestionMapper.class), mock(KbReviewService.class));
+                mock(KbQuestionMapper.class));
         assertEquals(PublicationSupport.digest("[" + LEGACY_INPUT + ",[],[],[],[]]"), checks.dependency(1L, input, List.of()));
         input.topicKeywords = List.of("科学课件");
         assertNotEquals(PublicationSupport.digest(LEGACY_INPUT), f.support.hash(input));

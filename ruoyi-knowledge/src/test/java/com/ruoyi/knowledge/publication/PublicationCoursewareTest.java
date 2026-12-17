@@ -20,7 +20,6 @@ import com.ruoyi.knowledge.publication.PublicationModels.ProductInput;
 import com.ruoyi.knowledge.publication.PublicationModels.ShareInput;
 import com.ruoyi.knowledge.review.KbPublicationReviewBridge;
 import com.ruoyi.knowledge.review.KbReviewGate;
-import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
 import com.ruoyi.knowledge.storage.domain.KbAsset;
 import java.util.List;
@@ -105,7 +104,7 @@ class PublicationCoursewareTest {
             graph = new PublicationGraph(mapper, support, assets);
             var service = new PublicationService(mapper, support, graph, mock(KbAgentSubmissionMapper.class));
             checks = new PublicationCheckService(service, mock(KbPublicationReviewBridge.class),
-                    mock(KbQuestionMapper.class), mock(KbReviewService.class));
+                    mock(KbQuestionMapper.class));
             fact.id = 1L; fact.assetId = 2L; fact.resourceType = "COURSEWARE";
             when(mapper.productFacts(anyList())).thenReturn(List.of(fact));
             when(mapper.frozenQuestions(anyList())).thenReturn(List.of());

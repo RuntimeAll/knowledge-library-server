@@ -18,7 +18,6 @@ import com.ruoyi.knowledge.publication.PublicationModels.RelationQuery;
 import com.ruoyi.knowledge.publication.PublicationRows.Publication;
 import com.ruoyi.knowledge.publication.PublicationRows.PublicationCheck;
 import com.ruoyi.knowledge.review.KbPublicationReviewBridge;
-import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.review.ReviewModels;
 import com.ruoyi.knowledge.service.impl.QuestionContentRules;
 import java.util.ArrayList;
@@ -28,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -37,10 +37,9 @@ public class PublicationCheckService {
     private final PublicationService service;
     private final KbPublicationReviewBridge bridge;
     private final KbQuestionMapper questions;
-    private final KbReviewService reviews;
     public PublicationCheckService(PublicationService service, KbPublicationReviewBridge bridge,
-            KbQuestionMapper questions, KbReviewService reviews) {
-        this.service = service; this.bridge = bridge; this.questions = questions; this.reviews = reviews;
+            KbQuestionMapper questions) {
+        this.service = service; this.bridge = bridge; this.questions = questions;
     }
     public CheckResult run(Long publicationId, Command command) {
         service.support.permission("check");
@@ -76,31 +75,44 @@ public class PublicationCheckService {
         result.publicationId = row.id; result.contentVersion = row.contentVersion; result.policyVersion = POLICY;
         result.status = "PASSED"; result.issues.addAll(materialIssues(input, result.notices));
         result.noticeCount = result.notices.size();
-        List<QuestionInput> refs = input.products.stream().flatMap(p -> p.questions.stream()).toList();
-        List<Long> ids = refs.stream().map(q -> q.questionId).distinct().sorted().toList(); result.questionCount = ids.size();
-        for (Long qid : ids) {
-            QuestionCheck item;
-            try {
-                ReviewModels.Readiness readiness = preparing
-                        ? bridge.inspect(new ReviewModels.PublicationContext(row.id, row.rowVersion), qid)
-                        : reviews.publicationReadiness(qid);
-                List<QuestionInput> occurrences = refs.stream().filter(q -> q.questionId.equals(qid)).toList();
-                item = inspect(qid, occurrences, readiness, preparing);
-            } catch (com.ruoyi.common.exception.ServiceException e) {
-                if (e.getCode() == null || !List.of(400, 404, 409).contains(e.getCode())) { throw e; }
-                item = new QuestionCheck(); item.questionId = qid;
-                item.issues.add(issue("QUESTION_INVALID", qid, e.getMessage()));
-            }
-            result.items.add(item); result.checkedCount++;
-            result.blockingCount += item.issues.size();
-            if (item.checks.stream().anyMatch(c -> "NOTICE".equals(c.status()))) { result.noticeCount++; }
+        Map<Long, List<QuestionInput>> refs = input.products.stream().flatMap(p -> p.questions.stream())
+                .collect(Collectors.groupingBy(q -> q.questionId));
+        List<Long> ids = refs.keySet().stream().sorted().toList();
+        result.questionCount = ids.size();
+        if (!ids.isEmpty()) {
+            var context = new ReviewModels.PublicationContext(row.id, row.rowVersion);
+            bridge.observe(context, preparing, ids, observation -> {
+                for (Long qid : ids) {
+                    QuestionCheck item = checkQuestion(qid, refs.get(qid), preparing, observation);
+                    result.items.add(item);
+                    result.checkedCount++;
+                    result.blockingCount += item.issues.size();
+                    if (item.checks.stream().anyMatch(c -> "NOTICE".equals(c.status()))) { result.noticeCount++; }
+                }
+                return null;
+            });
         }
         result.blockingCount += result.issues.size();
         if (result.blockingCount > 0) { result.status = "BLOCKED"; }
         result.dependencyHash = dependency(row.id, input, result.items);
         result.finishedAt = new Date(); return result;
     }
-    private QuestionCheck inspect(Long qid, List<QuestionInput> refs, ReviewModels.Readiness readiness, boolean preparing) {
+    private QuestionCheck checkQuestion(Long qid, List<QuestionInput> refs, boolean preparing,
+            KbPublicationReviewBridge.Observation observation) {
+        try {
+            var readiness = observation.readiness(qid);
+            return inspect(qid, refs, readiness, preparing, observation);
+        } catch (com.ruoyi.common.exception.ServiceException e) {
+            if (e.getCode() == null || !List.of(400, 404, 409).contains(e.getCode())) { throw e; }
+            QuestionCheck item = new QuestionCheck();
+            item.questionId = qid;
+            item.issues.add(issue("QUESTION_INVALID", qid, e.getMessage()));
+            return item;
+        }
+    }
+
+    private QuestionCheck inspect(Long qid, List<QuestionInput> refs, ReviewModels.Readiness readiness, boolean preparing,
+            KbPublicationReviewBridge.Observation observation) {
         QuestionCheck out = new QuestionCheck(); out.questionId = qid;
         out.observedRowVersion = Long.valueOf(readiness.rowVersion()); out.contentHash = readiness.contentHash();
         out.basisHash = readiness.approvalBasisHash();
@@ -133,7 +145,9 @@ public class PublicationCheckService {
         }
         out.sourceEvidence = new ArrayList<>(service.mapper.sourceEvidence(qid));
         ReviewModels.PublicationLineageEvidence lineage;
-        try { lineage = bridge.lineageEvidence(qid); }
+        try {
+            lineage = q == null || "DERIVED".equals(q.getCreationKind()) ? observation.lineageEvidence(qid) : null;
+        }
         catch (com.ruoyi.common.exception.ServiceException e) {
             if (!Integer.valueOf(409).equals(e.getCode())) { throw e; }
             lineage = null; out.issues.add(issue("ORIGIN", qid, "派生题的冻结来源证据无效"));

@@ -112,7 +112,7 @@ class PublicationPublicGateTest {
         KbAsset pdf = new KbAsset(); pdf.setAssetId(fact.assetId); pdf.setContentType(fact.mimeType);
         var reviews = mock(KbReviewService.class); var bridge = mock(KbPublicationReviewBridge.class);
         var questionMapper = mock(KbQuestionMapper.class);
-        var checks = new PublicationCheckService(f.service, bridge, questionMapper, reviews);
+        var checks = new PublicationCheckService(f.service, bridge, questionMapper);
         when(f.graph.read(f.row)).thenReturn(input);
         when(f.graph.validate(input)).thenReturn(Map.of(product.productId, 100L));
         CheckResult frozen = checks.evaluate(f.row, false);

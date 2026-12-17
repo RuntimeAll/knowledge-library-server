@@ -19,6 +19,12 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +53,7 @@ class KbPublicationReviewBridgeTest {
     final ReviewModels.PublicationContext context = new ReviewModels.PublicationContext(8L, 2L);
 
     @BeforeEach void setup() {
-        ledger = new KbReviewLedger(directory.toString());
+        ledger = spy(new KbReviewLedger(directory.toString()));
         gate = new KbReviewGate();
         questions = mock(KbQuestionMapper.class);
         mapper = mock(KbReviewMapper.class);
@@ -257,6 +263,122 @@ class KbPublicationReviewBridgeTest {
         assertEquals(503, assertThrows(ServiceException.class, () -> bridge.lookup("uncertain")).getCode());
         assertNull(ledger.terminal("uncertain"));
         verify(mapper, never()).changeState(anyLong(), anyLong(), anyString(), anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void multiQuestionObservationBoundsInventoryScansAndPreservesReadinessAndLineage(boolean preparing) {
+        bridge.approveOrReuse(context, "sale", 7L, command("observed-ready", 0L));
+        List<Long> ids = LongStream.rangeClosed(7, 30).boxed().toList();
+        for (Long id : ids.subList(1, ids.size())) {
+            KbQuestion item = new KbQuestion();
+            item.setId(id); item.setRowVersion(0L); item.setStatus("DRAFT");
+            item.setSubject("MATH"); item.setContentKind("EXERCISE"); item.setQuestionType("CHOICE");
+            item.setCreationKind(id == 8L ? "DERIVED" : "EXTRACTED");
+            item.setStemHtml("<p>2+3是多少？</p>"); item.setAnswerHtml("<p>5</p>");
+            when(questions.selectById(id)).thenReturn(item);
+            when(mapper.facts(id)).thenReturn(List.of());
+            if (id == 9L) {
+                item.setKpIds(List.of()); item.setAssetIds(List.of());
+                String digest = KbQuestionFingerprint.content(item);
+                var before = new ReviewModels.Snapshot("9", "0", "DRAFT", digest, List.of());
+                var after = new ReviewModels.Snapshot("9", "1", "READY", digest, List.of());
+                ledger.prepare(new ReviewModels.Prepared("second-approved", "b".repeat(64), "APPROVE", "teacher",
+                        "confirmed source", ReviewPolicies.PUBLICATION, before, after, null));
+                ledger.finish("second-approved", "CONFIRMED");
+                item.setRowVersion(1L); item.setStatus("READY");
+            }
+        }
+        doAnswer(call -> {
+            List<Long> requested = call.getArgument(0);
+            return JSON.parseArray(call.getArgument(1), ReviewModels.Approval.class).stream()
+                    .map(approval -> Long.valueOf(approval.questionId()))
+                    .filter(requested::contains).toList();
+        }).when(mapper).usableIds(anyList(), anyString());
+        List<ReviewModels.Readiness> expected = ids.stream().map(reviews::publicationReadiness).toList();
+        clearInvocations(ledger, validator, mapper);
+
+        var closed = bridge.observe(context, preparing, ids, observation -> {
+            assertTrue(gate.held());
+            assertEquals(expected, ids.stream().map(observation::readiness).toList());
+            assertTrue(expected.get(0).eligible());
+            assertFalse(expected.get(1).canApprove());
+            assertTrue(expected.get(2).eligible());
+            assertEquals(409, assertThrows(ServiceException.class, () -> observation.lineageEvidence(8L)).getCode());
+            assertNull(observation.lineageEvidence(7L));
+            assertEquals(400, assertThrows(ServiceException.class, () -> observation.readiness(31L)).getCode());
+            return observation;
+        });
+
+        verify(ledger, times(2)).generation();
+        verify(mapper).usableIds(eq(List.of(7L, 9L)), anyString());
+        verify(mapper, times(1)).usableIds(anyList(), anyString());
+        if (preparing) {
+            for (Long id : ids) { verify(validator).validateCheck(context, id); }
+        } else {
+            verifyNoInteractions(validator);
+        }
+        assertThrows(IllegalStateException.class, () -> closed.readiness(7L));
+        assertFalse(gate.held());
+        verify(mapper, never()).changeState(anyLong(), anyLong(), anyString(), anyString());
+    }
+
+    @Test void nonPreparingObservationRejectsUnresolvedApprovalsWithoutWritingThem() {
+        var before = new ReviewModels.Snapshot("7", "0", "DRAFT", KbQuestionFingerprint.content(question), mapper.facts(7L));
+        var after = new ReviewModels.Snapshot("7", "1", "READY", before.contentHash(), before.facts());
+        ledger.prepare(new ReviewModels.Prepared("unresolved", "a".repeat(64), "APPROVE", "teacher", "test",
+                ReviewPolicies.PUBLICATION, before, after, null));
+
+        assertEquals(503, assertThrows(ServiceException.class,
+                () -> bridge.observe(context, false, List.of(7L), observed -> observed.readiness(7L))).getCode());
+        assertNull(ledger.terminal("unresolved"));
+        assertFalse(gate.held());
+        verify(mapper, never()).changeState(anyLong(), anyLong(), anyString(), anyString());
+    }
+
+    @Test void observationRejectsAnOutOfBandLedgerChangeBeforeReturning() {
+        assertEquals(503, assertThrows(ServiceException.class,
+                () -> bridge.observe(context, false, List.of(7L), observed -> {
+                    var readiness = observed.readiness(7L);
+                    try {
+                        Files.writeString(directory.resolve("c".repeat(64) + ".binding.json"), "broken");
+                    } catch (java.io.IOException e) { throw new AssertionError(e); }
+                    return readiness;
+                })).getCode());
+        assertFalse(gate.held());
+    }
+
+    @Test void competingQuestionReadProceedsAfterAnExceptionalObservationReleasesTheGate() throws Exception {
+        var insideObservation = new CountDownLatch(1);
+        var questionStarted = new CountDownLatch(1);
+        var exitObservation = new CountDownLatch(1);
+        var callers = Executors.newFixedThreadPool(2);
+        try {
+            var release = callers.submit(() -> bridge.observe(context, false, List.of(7L), observed -> {
+                observed.readiness(7L);
+                insideObservation.countDown();
+                try {
+                    if (!exitObservation.await(5, TimeUnit.SECONDS)) { throw new AssertionError("Observation was not released"); }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); throw new AssertionError(e);
+                }
+                throw new ServiceException("校验依赖暂不可用", 503);
+            }));
+            assertTrue(insideObservation.await(5, TimeUnit.SECONDS));
+            var readQuestion = callers.submit(() -> {
+                questionStarted.countDown();
+                return reviews.readiness(7L);
+            });
+            assertTrue(questionStarted.await(5, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> readQuestion.get(200, TimeUnit.MILLISECONDS));
+            exitObservation.countDown();
+            var failure = assertThrows(ExecutionException.class, () -> release.get(5, TimeUnit.SECONDS));
+            assertEquals(503, assertInstanceOf(ServiceException.class, failure.getCause()).getCode());
+            assertEquals("7", readQuestion.get(5, TimeUnit.SECONDS).questionId());
+        } finally {
+            exitObservation.countDown();
+            callers.shutdownNow();
+        }
     }
 
     private ReviewModels.Command command(String identity, Long version) {

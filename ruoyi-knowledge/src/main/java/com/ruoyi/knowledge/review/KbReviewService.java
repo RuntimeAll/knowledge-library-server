@@ -17,8 +17,12 @@ import com.ruoyi.knowledge.service.impl.QuestionContentRules;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Predicate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.TransientDataAccessException;
@@ -96,20 +100,98 @@ public class KbReviewService {
         try {
             assertResolved();
             KbQuestion question = current(id, false);
-            ReviewModels.Prepared approved = approval(id);
-            String evaluationPolicy = "READY".equals(question.getStatus()) && approved != null
-                    ? approved.policyVersion() : policy;
-            List<ReviewModels.Check> checks = checks(question, evaluationPolicy);
-            boolean eligible = approved != null && "READY".equals(question.getStatus())
-                    && snapshot(question).equals(approved.after()) && proofs.evidenceValid(approved)
-                    && mapper.usableIds(List.of(id), approvalJson()).contains(id);
-            return new ReviewModels.Readiness(id.toString(), question.getRowVersion().toString(),
-                    question.getStatus(), eligible, "DRAFT".equals(question.getStatus())
-                    && checks.stream().allMatch(ReviewModels.Check::passed), evaluationPolicy, checks,
-                    mapper.impact(id), approved == null ? null : receipt(approved, "CONFIRMED"), proofs.basis(question),
-                    approved == null ? null : KbReviewLedger.hash(JSON.toJSONBytes(
-                            List.of(approved.after().contentHash(), approved.after().facts()))));
+            return readiness(question, policy, approval(id), proofs::evidenceValid,
+                    candidate -> mapper.usableIds(List.of(candidate), approvalJson()).contains(candidate));
         } finally { gate.leave(); }
+    }
+
+    private ReviewModels.Readiness readiness(KbQuestion question, String policy, ReviewModels.Prepared approved,
+            Predicate<ReviewModels.Prepared> evidenceValid, Predicate<Long> usable) {
+        Long id = question.getId();
+        String evaluationPolicy = "READY".equals(question.getStatus()) && approved != null
+                ? approved.policyVersion() : policy;
+        List<ReviewModels.Check> checks = checks(question, evaluationPolicy);
+        boolean eligible = approved != null && "READY".equals(question.getStatus())
+                && snapshot(question).equals(approved.after()) && evidenceValid.test(approved)
+                && usable.test(id);
+        return new ReviewModels.Readiness(id.toString(), question.getRowVersion().toString(),
+                question.getStatus(), eligible, "DRAFT".equals(question.getStatus())
+                && checks.stream().allMatch(ReviewModels.Check::passed), evaluationPolicy, checks,
+                mapper.impact(id), approved == null ? null : receipt(approved, "CONFIRMED"), proofs.basis(question),
+                approved == null ? null : KbReviewLedger.hash(JSON.toJSONBytes(
+                        List.of(approved.after().contentHash(), approved.after().facts()))));
+    }
+
+    /** Snapshot for one read-only publication check while its caller owns the quality gate. */
+    PublicationReadinessObservation observePublicationReadiness(Set<Long> ids, boolean recovering) {
+        requireEnabled();
+        if (!gate.held()) { throw new IllegalStateException("Publication observation requires outer gate"); }
+        long generation = recovering ? recoverGeneration() : ledger.generation();
+        List<ReviewModels.Prepared> operations = ledger.operations();
+        var confirmed = new ArrayList<ReviewModels.Prepared>();
+        var selected = new HashMap<Long, ReviewModels.Prepared>();
+        for (ReviewModels.Prepared prepared : operations) {
+            ReviewModels.Terminal terminal = ledger.terminal(prepared.operationId());
+            if (terminal == null) { throw unresolvedApproval(); }
+            if (!isApprovalAction(prepared.action()) || !ReviewPolicies.supported(prepared.policyVersion())
+                    || !"CONFIRMED".equals(terminal.outcome())) { continue; }
+            confirmed.add(prepared);
+            Long id = Long.valueOf(prepared.after().questionId());
+            if (ids.contains(id)) { selected.merge(id, prepared, KbReviewService::newerApproval); }
+        }
+        return new PublicationReadinessObservation(generation, operations, confirmed, selected);
+    }
+
+    private static ReviewModels.Prepared newerApproval(ReviewModels.Prepared first, ReviewModels.Prepared second) {
+        return Long.parseLong(first.after().rowVersion()) >= Long.parseLong(second.after().rowVersion()) ? first : second;
+    }
+
+    final class PublicationReadinessObservation {
+        private final long generation;
+        private final List<ReviewModels.Prepared> operations;
+        private final List<ReviewModels.Prepared> confirmed;
+        private final Map<Long, ReviewModels.Prepared> selected;
+        private Predicate<ReviewModels.Prepared> evidenceValid;
+        private Set<Long> usable;
+
+        private PublicationReadinessObservation(long generation, List<ReviewModels.Prepared> operations,
+                List<ReviewModels.Prepared> confirmed, Map<Long, ReviewModels.Prepared> selected) {
+            this.generation = generation;
+            this.operations = operations;
+            this.confirmed = confirmed;
+            this.selected = selected;
+        }
+
+        ReviewModels.Readiness readiness(Long id) {
+            KbQuestion question = current(id, false);
+            return KbReviewService.this.readiness(question, ReviewPolicies.PUBLICATION, selected.get(id),
+                    this::evidenceValid, this::usable);
+        }
+
+        void verifyCurrent() {
+            if (generation != ledger.generation()) {
+                throw new ServiceException("审核账册在发布核对期间变化，请重新自检", 503);
+            }
+        }
+
+        private boolean evidenceValid(ReviewModels.Prepared approval) {
+            if (evidenceValid == null) { evidenceValid = proofs.projectionEvidenceValidator(operations); }
+            return evidenceValid.test(approval);
+        }
+
+        private boolean usable(Long id) {
+            if (usable == null) {
+                String approvals = generation == projectionGeneration && projectionJson != null
+                        ? projectionJson : approvalProjection(confirmed, this::evidenceValid);
+                List<Long> ids = selected.keySet().stream().sorted().toList();
+                Set<Long> matched = new HashSet<>();
+                for (int start = 0; start < ids.size(); start += 500) {
+                    matched.addAll(mapper.usableIds(ids.subList(start, Math.min(start + 500, ids.size())), approvals));
+                }
+                usable = matched;
+            }
+            return usable.contains(id);
+        }
     }
 
     public ReviewModels.Receipt act(Long id, String action, ReviewModels.Command command) {
@@ -447,10 +529,15 @@ public class KbReviewService {
 
     /** Caller holds the global gate before opening any transaction. */
     public void recover() {
-        if (!enabled && !ledger.configured()) { return; }
+        recoverGeneration();
+    }
+
+    private long recoverGeneration() {
+        if (!enabled && !ledger.configured()) { return -1; }
         if (!gate.held()) { throw new IllegalStateException("Review recovery requires outer gate"); }
         requireOutsideTransaction();
-        ledger.generation();
+        long generation = ledger.generation();
+        boolean recovered = false;
         for (ReviewModels.Prepared prepared : ledger.operations()) {
             if (ledger.terminal(prepared.operationId()) != null) { continue; }
             String outcome = transaction.execute(status -> {
@@ -468,7 +555,9 @@ public class KbReviewService {
                 throw pending(prepared.operationId());
             });
             ledger.finish(prepared.operationId(), outcome);
+            recovered = true;
         }
+        return recovered ? ledger.generation() : generation;
     }
 
     /** Pure ledger projection; must run before the paginated mapper's first SQL. */
@@ -479,10 +568,19 @@ public class KbReviewService {
         List<ReviewModels.Prepared> operations = ledger.operations();
         assertResolved(operations);
         var evidenceValid = proofs.projectionEvidenceValidator(operations);
+        List<ReviewModels.Prepared> confirmed = operations.stream()
+                .filter(p -> isApprovalAction(p.action()) && ReviewPolicies.supported(p.policyVersion())
+                        && "CONFIRMED".equals(ledger.terminal(p.operationId()).outcome())).toList();
+        String json = approvalProjection(confirmed, evidenceValid);
+        projectionJson = json;
+        projectionGeneration = ledger.generation();
+        return json;
+    }
+
+    private static String approvalProjection(List<ReviewModels.Prepared> confirmed,
+            Predicate<ReviewModels.Prepared> evidenceValid) {
         var approvals = new HashMap<String, ReviewModels.Approval>();
-        for (ReviewModels.Prepared prepared : operations) {
-            if (!isApprovalAction(prepared.action()) || !ReviewPolicies.supported(prepared.policyVersion())
-                    || !"CONFIRMED".equals(ledger.terminal(prepared.operationId()).outcome())) { continue; }
+        for (ReviewModels.Prepared prepared : confirmed) {
             if (!evidenceValid.test(prepared)) { continue; }
             ReviewModels.Snapshot after = prepared.after();
             ReviewModels.Approval old = approvals.get(after.questionId());
@@ -493,8 +591,6 @@ public class KbReviewService {
         String json = JSON.toJSONString(approvals.values().stream().sorted(Comparator.comparing(ReviewModels.Approval::questionId)).toList());
         if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8 * 1024 * 1024)
             { throw new ServiceException("审核投影超过已验证上限，需调整查询方案；不会返回截断题库", 503); }
-        projectionJson = json;
-        projectionGeneration = ledger.generation();
         return json;
     }
 
@@ -642,8 +738,13 @@ public class KbReviewService {
 
     private void assertResolved(List<ReviewModels.Prepared> operations) {
         if (operations.stream().anyMatch(p -> ledger.terminal(p.operationId()) == null))
-            { throw new ServiceException("存在未决审核操作，请同键重试完成对账", 503); }
+            { throw unresolvedApproval(); }
     }
+
+    private static ServiceException unresolvedApproval() {
+        return new ServiceException("存在未决审核操作，请同键重试完成对账", 503);
+    }
+
     private void requireEnabled() { if (!enabled) { throw new ServiceException("质量审批尚未启用，需完成隔离验收后配置", 503); } }
     private static boolean notBlank(String value) { return value != null && !value.isBlank(); }
     private static void requireOutsideTransaction() {

@@ -2,8 +2,11 @@ package com.ruoyi.knowledge.review;
 
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -27,8 +30,7 @@ public class KbPublicationReviewBridge {
     }
 
     public ReviewModels.Readiness inspect(ReviewModels.PublicationContext context, Long questionId) {
-        if (!SecurityUtils.hasPermi("knowledge:publication:check") && !SecurityUtils.hasPermi("knowledge:publication:sale"))
-            { throw new ServiceException("缺少发布自检权限", 403); }
+        requireCheckPermission();
         validateContext(context, questionId);
         outsideTransaction();
         gate.enter();
@@ -37,6 +39,72 @@ public class KbPublicationReviewBridge {
             reviews.recover();
             return reviews.publicationReadiness(questionId);
         } finally { gate.leave(); }
+    }
+
+    /** Holds the same gate throughout one read-only check. Never retain the observation across mutations. */
+    public <T> T observe(ReviewModels.PublicationContext context, boolean preparing, List<Long> questionIds,
+            Function<Observation, T> action) {
+        outsideTransaction();
+        gate.enter();
+        try (var observation = new Observation(context, preparing, new HashSet<>(questionIds))) {
+            T result = action.apply(observation);
+            observation.verifyCurrent();
+            return result;
+        } finally { gate.leave(); }
+    }
+
+    public final class Observation implements AutoCloseable {
+        private final ReviewModels.PublicationContext context;
+        private final boolean preparing;
+        private final Set<Long> questionIds;
+        private final Set<Long> observed = new HashSet<>();
+        private final Thread owner = Thread.currentThread();
+        private KbReviewService.PublicationReadinessObservation readiness;
+        private boolean closed;
+
+        private Observation(ReviewModels.PublicationContext context, boolean preparing, Set<Long> questionIds) {
+            this.context = context;
+            this.preparing = preparing;
+            this.questionIds = questionIds;
+        }
+
+        public ReviewModels.Readiness readiness(Long questionId) {
+            requireQuestion(questionId);
+            if (preparing) {
+                requireCheckPermission();
+                validateContext(context, questionId);
+                validator().validateCheck(context, questionId);
+            }
+            ReviewModels.Readiness value = readiness().readiness(questionId);
+            observed.add(questionId);
+            return value;
+        }
+
+        public ReviewModels.PublicationLineageEvidence lineageEvidence(Long questionId) {
+            requireQuestion(questionId);
+            if (!observed.contains(questionId))
+                { throw new IllegalStateException("Readiness must precede lineage observation"); }
+            return proofs.publicationLineage(questionId);
+        }
+
+        private KbReviewService.PublicationReadinessObservation readiness() {
+            if (readiness == null) { readiness = reviews.observePublicationReadiness(questionIds, preparing); }
+            return readiness;
+        }
+
+        private void verifyCurrent() {
+            if (readiness != null) { readiness.verifyCurrent(); }
+        }
+
+        private void requireQuestion(Long questionId) {
+            if (closed || Thread.currentThread() != owner || !gate.held())
+                { throw new IllegalStateException("Publication observation is not active"); }
+            if (questionId == null || questionId <= 0 || !questionIds.contains(questionId))
+                { throw new ServiceException("题目ID无效", 400); }
+        }
+
+        @Override
+        public void close() { closed = true; }
     }
 
     public ReviewModels.PublicationApprovalResult approveOrReuse(ReviewModels.PublicationContext context,
@@ -123,6 +191,11 @@ public class KbPublicationReviewBridge {
                 || command.reason().length() > 2000 || command.expectedContentHash() == null
                 || !command.expectedContentHash().matches("[a-f0-9]{64}"))
             { throw new ServiceException("发布批准须携带稳定操作身份、当前版本、原因和完整摘要", 400); }
+    }
+
+    private static void requireCheckPermission() {
+        if (!SecurityUtils.hasPermi("knowledge:publication:check") && !SecurityUtils.hasPermi("knowledge:publication:sale"))
+            { throw new ServiceException("缺少发布自检权限", 403); }
     }
 
     private static void requireSalePermission() {
