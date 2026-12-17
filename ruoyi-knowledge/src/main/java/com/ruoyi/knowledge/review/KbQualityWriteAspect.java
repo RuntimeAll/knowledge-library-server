@@ -10,6 +10,7 @@ import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import com.ruoyi.knowledge.domain.KbSource;
+import com.ruoyi.knowledge.dto.KbQuestionQuery;
 import com.ruoyi.knowledge.mapper.KbOutlineMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import com.ruoyi.knowledge.service.impl.KnowledgeRules;
@@ -89,8 +90,13 @@ public class KbQualityWriteAspect {
         } finally { gate.leave(); }
     }
 
-    @Around("@annotation(com.ruoyi.knowledge.review.KbQualityRead)")
-    public Object read(ProceedingJoinPoint invocation) throws Throwable {
+    @Around("@annotation(command)")
+    public Object read(ProceedingJoinPoint invocation, KbQualityRead command) throws Throwable {
+        Object[] args = invocation.getArgs();
+        if (command.allowExplicitMaintenanceLookup() && args.length == 1 && args[0] instanceof KbQuestionQuery query
+                && "MAINTENANCE".equals(query.getPurpose()) && query.getIds() != null && !query.getIds().isEmpty()) {
+            return invocation.proceed();
+        }
         gate.enter();
         try { return invocation.proceed(); }
         finally { gate.leave(); }

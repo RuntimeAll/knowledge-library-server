@@ -20,6 +20,7 @@ import com.ruoyi.knowledge.domain.KbOccurrence;
 import com.ruoyi.knowledge.domain.KbOutline;
 import com.ruoyi.knowledge.domain.KbOutlineNode;
 import com.ruoyi.knowledge.domain.KbSource;
+import com.ruoyi.knowledge.dto.KbQuestionQuery;
 import com.ruoyi.knowledge.mapper.KbOutlineMapper;
 import com.ruoyi.knowledge.mapper.KbOutlineNodeMapper;
 import com.ruoyi.knowledge.mapper.KbReviewMapper;
@@ -41,12 +42,37 @@ class KbQualityWriteAspectTest {
     private final KbOutlineNodeMapper nodes = mock(KbOutlineNodeMapper.class);
     private final KbReviewMapper reviews = mock(KbReviewMapper.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
-    private final KbQualityWriteAspect aspect = new KbQualityWriteAspect(new KbReviewGate(),
+    private final KbReviewGate gate = new KbReviewGate();
+    private final KbQualityWriteAspect aspect = new KbQualityWriteAspect(gate,
             mock(KbReviewService.class), reviews, outlines, nodes, transactions);
 
     @BeforeEach
     void setupTransaction() {
         when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+    }
+
+    @Test
+    void onlyExplicitMaintenanceLookupCanReadWithoutTakingTheQualityGate() throws Throwable {
+        var lookup = mock(KbQualityRead.class);
+        when(lookup.allowExplicitMaintenanceLookup()).thenReturn(true);
+        var guarded = mock(KbQualityRead.class);
+        var query = new KbQuestionQuery();
+        query.setIds(List.of(31L));
+        query.setPurpose("MAINTENANCE");
+        var invocation = mock(ProceedingJoinPoint.class);
+        when(invocation.getArgs()).thenReturn(new Object[]{query});
+        when(invocation.proceed()).thenAnswer(call -> gate.held());
+
+        assertEquals(false, aspect.read(invocation, lookup));
+        assertEquals(true, aspect.read(invocation, guarded));
+
+        query.setPurpose("NORMAL");
+        assertEquals(true, aspect.read(invocation, lookup));
+
+        query.setPurpose("MAINTENANCE");
+        query.setIds(null);
+        assertEquals(true, aspect.read(invocation, lookup));
+        assertFalse(gate.held());
     }
 
     @Test

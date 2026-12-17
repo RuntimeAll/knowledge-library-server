@@ -113,7 +113,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         }
     }
 
-    @com.ruoyi.knowledge.review.KbQualityRead
+    @com.ruoyi.knowledge.review.KbQualityRead(allowExplicitMaintenanceLookup = true)
     @Transactional(readOnly = true)
     public List<KbQuestion> list(KbQuestionQuery query) {
         query.setPurpose(choice(query.getPurpose(), "NORMAL", "NORMAL", "MAINTENANCE"));
@@ -121,7 +121,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         if ("NORMAL".equals(query.getPurpose())) {
             if (query.getStatus() != null && !"READY".equals(query.getStatus()))
                 { throw new ServiceException("NORMAL用途不能筛选非正常状态", 400); }
-            query.setApprovalJson(reviews.approvalJson());
+            query.setApprovalJson(reviews.approvalJson(query.getIds()));
         } else {
             com.ruoyi.common.utils.SecurityUtils.getLoginUser();
             if (!com.ruoyi.common.utils.SecurityUtils.hasPermi("knowledge:question:query"))

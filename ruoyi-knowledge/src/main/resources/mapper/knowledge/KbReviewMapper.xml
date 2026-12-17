@@ -204,9 +204,13 @@
     AND <include refid="teacherEligible"/> ORDER BY kb_question.id
   </select>
   <select id="usableIds" resultType="long">
-    SELECT kb_question.id FROM kb_question WHERE kb_question.id IN
+    SELECT DISTINCT kb_question.id
+    FROM <include refid="approvalRows"/>
+    STRAIGHT_JOIN kb_question ON kb_question.id=a.question_id AND kb_question.row_version=a.row_version
+    WHERE kb_question.id IN
     <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
-    AND <include refid="eligible"/> ORDER BY kb_question.id
+    AND kb_question.status='READY' AND <include refid="approvalFactsMatch"/>
+    ORDER BY kb_question.id
   </select>
   <select id="frozenParentMatches" resultType="int">SELECT COUNT(*) FROM kb_question_derivation WHERE child_question_id=#{questionId} AND parent_question_id=#{parentId} AND is_primary=1 AND COALESCE(operation,'')!='' AND COALESCE(change_note,'')!='' AND COALESCE(preserved_note,'')!=''</select>
   <select id="importIdentityMatches" resultType="int">

@@ -241,8 +241,10 @@ class KbPublicationReviewBridgeTest {
     @Test void corruptBindingStillClosesProjectionForAnApprovalWithoutAncestry() throws Exception {
         bridge.approveOrReuse(context, "sale", 7L, command("ordinary", 0L));
         assertEquals(1, JSON.parseArray(reviews.approvalJson(), ReviewModels.Approval.class).size());
+        assertEquals(reviews.approvalJson(), reviews.approvalJson(List.of(42L, 7L, 7L)));
+        assertEquals("[]", reviews.approvalJson(List.of(42L)));
         Files.writeString(directory.resolve("c".repeat(64) + ".binding.json"), "broken");
-        assertEquals(503, assertThrows(ServiceException.class, reviews::approvalJson).getCode());
+        assertEquals(503, assertThrows(ServiceException.class, () -> reviews.approvalJson(List.of(42L))).getCode());
     }
 
     @Test void presentButIncompleteGroupedAnswerStillBlocksPublicationApproval() {

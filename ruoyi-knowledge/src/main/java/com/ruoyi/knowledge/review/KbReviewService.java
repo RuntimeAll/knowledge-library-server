@@ -51,8 +51,9 @@ public class KbReviewService {
     private long automaticReviewUserId = DEFAULT_AUTOMATIC_REVIEW_USER_ID;
     private KbAutomaticReviewQualification automaticQualification;
     private final KbReviewProofs proofs;
-    private long projectionGeneration = -1;
-    private String projectionJson;
+    private ApprovalProjection projection;
+
+    private record ApprovalProjection(long generation, String json, Map<String, ReviewModels.Approval> byQuestionId) {}
 
     public KbReviewService(KbReviewLedger ledger, KbReviewGate gate, KbQuestionMapper questions,
             KbReviewMapper mapper, KnowledgeDictionary dictionary, KbReviewProofs proofs, PlatformTransactionManager manager,
@@ -101,7 +102,7 @@ public class KbReviewService {
             assertResolved();
             KbQuestion question = current(id, false);
             return readiness(question, policy, approval(id), proofs::evidenceValid,
-                    candidate -> mapper.usableIds(List.of(candidate), approvalJson()).contains(candidate));
+                    candidate -> mapper.usableIds(List.of(candidate), approvalJson(List.of(candidate))).contains(candidate));
         } finally { gate.leave(); }
     }
 
@@ -181,12 +182,13 @@ public class KbReviewService {
 
         private boolean usable(Long id) {
             if (usable == null) {
-                String approvals = generation == projectionGeneration && projectionJson != null
-                        ? projectionJson : approvalProjection(confirmed, this::evidenceValid);
                 List<Long> ids = selected.keySet().stream().sorted().toList();
+                Map<String, ReviewModels.Approval> approvals = projection != null && generation == projection.generation()
+                        ? projection.byQuestionId() : approvalProjection(confirmed, this::evidenceValid);
                 Set<Long> matched = new HashSet<>();
                 for (int start = 0; start < ids.size(); start += 500) {
-                    matched.addAll(mapper.usableIds(ids.subList(start, Math.min(start + 500, ids.size())), approvals));
+                    List<Long> batch = ids.subList(start, Math.min(start + 500, ids.size()));
+                    matched.addAll(mapper.usableIds(batch, encodeApprovals(batch, approvals)));
                 }
                 usable = matched;
             }
@@ -517,7 +519,7 @@ public class KbReviewService {
 
     private boolean currentApproval(KbQuestion question, ReviewModels.Prepared approved) {
         return proofs.evidenceValid(approved)
-                && mapper.usableIds(List.of(question.getId()), approvalJson()).contains(question.getId());
+                && mapper.usableIds(List.of(question.getId()), approvalJson(List.of(question.getId()))).contains(question.getId());
     }
 
     private static AutoItemResult autoResult(AutoBatchItem item, String operationId, String status, String reason,
@@ -562,22 +564,35 @@ public class KbReviewService {
 
     /** Pure ledger projection; must run before the paginated mapper's first SQL. */
     public String approvalJson() {
+        return currentApprovalProjection().json();
+    }
+
+    /** Explicit-ID queries only send the approvals that can match their SQL predicate. */
+    public String approvalJson(List<Long> ids) {
+        ApprovalProjection current = currentApprovalProjection();
+        return ids == null ? current.json() : encodeApprovals(ids, current.byQuestionId());
+    }
+
+    private ApprovalProjection currentApprovalProjection() {
         requireEnabled();
         long generation = ledger.generation();
-        if (generation == projectionGeneration && projectionJson != null) { return projectionJson; }
+        if (projection != null && generation == projection.generation()) { return projection; }
         List<ReviewModels.Prepared> operations = ledger.operations();
         assertResolved(operations);
         var evidenceValid = proofs.projectionEvidenceValidator(operations);
         List<ReviewModels.Prepared> confirmed = operations.stream()
                 .filter(p -> isApprovalAction(p.action()) && ReviewPolicies.supported(p.policyVersion())
                         && "CONFIRMED".equals(ledger.terminal(p.operationId()).outcome())).toList();
-        String json = approvalProjection(confirmed, evidenceValid);
-        projectionJson = json;
-        projectionGeneration = ledger.generation();
-        return json;
+        var approvals = Map.copyOf(approvalProjection(confirmed, evidenceValid));
+        String json = encodeApprovals(approvals.values().stream());
+        if (generation != ledger.generation()) {
+            throw new ServiceException("审核账册在查询期间变化，请重试", 503);
+        }
+        projection = new ApprovalProjection(generation, json, approvals);
+        return projection;
     }
 
-    private static String approvalProjection(List<ReviewModels.Prepared> confirmed,
+    private static Map<String, ReviewModels.Approval> approvalProjection(List<ReviewModels.Prepared> confirmed,
             Predicate<ReviewModels.Prepared> evidenceValid) {
         var approvals = new HashMap<String, ReviewModels.Approval>();
         for (ReviewModels.Prepared prepared : confirmed) {
@@ -588,7 +603,16 @@ public class KbReviewService {
                 { approvals.put(after.questionId(), new ReviewModels.Approval(after.questionId(),
                         after.rowVersion(), after.contentHash(), after.facts())); }
         }
-        String json = JSON.toJSONString(approvals.values().stream().sorted(Comparator.comparing(ReviewModels.Approval::questionId)).toList());
+        return approvals;
+    }
+
+    private static String encodeApprovals(List<Long> ids, Map<String, ReviewModels.Approval> approvals) {
+        return encodeApprovals(ids.stream().distinct()
+                .map(id -> approvals.get(id.toString())).filter(Objects::nonNull));
+    }
+
+    private static String encodeApprovals(java.util.stream.Stream<ReviewModels.Approval> approvals) {
+        String json = JSON.toJSONString(approvals.sorted(Comparator.comparing(ReviewModels.Approval::questionId)).toList());
         if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8 * 1024 * 1024)
             { throw new ServiceException("审核投影超过已验证上限，需调整查询方案；不会返回截断题库", 503); }
         return json;
@@ -609,7 +633,7 @@ public class KbReviewService {
         gate.enter();
         try {
             List<Long> unique = ids.stream().distinct().toList();
-            String approvals = approvalJson();
+            String approvals = approvalJson(unique);
             var usable = new java.util.HashSet<>(includeMisiai
                     ? mapper.teacherUsableIds(unique, approvals, true) : mapper.usableIds(unique, approvals));
             return unique.stream().filter(id -> !usable.contains(id)).toList();
