@@ -45,13 +45,16 @@ public class KbCompositionController extends BaseController {
     @com.ruoyi.web.core.docs.CoreApi(value = "reference.compositionCatalogue", response = KbCompositionQuery.Entry.class,
             shape = com.ruoyi.web.core.docs.CoreApi.Shape.PAGE, published = false,
             queryFields = {"title", "type", "status", "subject", "textbookVersion", "grade", "term",
-                    "pageNum", "pageSize"})
+                    "examYear", "regionCode", "examType", "pageNum", "pageSize"})
     public CataloguePage catalogue(@RequestParam(required = false) String title,
             @RequestParam(required = false) String type, @RequestParam(required = false) String status,
             @RequestParam(required = false) String subject, @RequestParam(required = false) String textbookVersion,
             @RequestParam(required = false) String grade, @RequestParam(required = false) String term,
+            @RequestParam(required = false) Integer examYear, @RequestParam(required = false) String regionCode,
+            @RequestParam(required = false) String examType,
             @RequestParam(defaultValue = "1") int pageNum, @RequestParam(defaultValue = "20") int pageSize) {
-        var filters = new KbCompositionQuery.Filters(title, type, status, subject, textbookVersion, grade, term);
+        var filters = new KbCompositionQuery.Filters(title, type, status, subject, textbookVersion, grade, term,
+                examYear, regionCode, examType);
         var page = catalog.list(filters, pageNum, pageSize);
         return new CataloguePage(page.rows(), page.total(), HttpStatus.SUCCESS, "查询成功",
                 filters.textbookFiltered());

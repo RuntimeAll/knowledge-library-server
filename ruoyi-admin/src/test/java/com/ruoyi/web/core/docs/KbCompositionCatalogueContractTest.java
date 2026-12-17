@@ -24,12 +24,14 @@ class KbCompositionCatalogueContractTest {
     void documentsTheOptionalTextbookFiltersAndAppliedMarker() throws Exception {
         var controller = new KbCompositionController(null, null, null);
         var method = KbCompositionController.class.getMethod("catalogue", String.class, String.class, String.class,
-                String.class, String.class, String.class, String.class, int.class, int.class);
+                String.class, String.class, String.class, String.class, Integer.class, String.class,
+                String.class, int.class, int.class);
         var operation = new CoreApiDocumentation(new CoreApiContracts(), false)
                 .customize(new Operation(), new HandlerMethod(controller, method));
 
         assertEquals("reference.compositionCatalogue", operation.getOperationId());
-        for (String field : List.of("subject", "textbookVersion", "grade", "term")) {
+        for (String field : List.of("subject", "textbookVersion", "grade", "term", "examYear", "regionCode",
+                "examType")) {
             assertTrue(operation.getParameters().stream().anyMatch(parameter ->
                     field.equals(parameter.getName()) && !Boolean.TRUE.equals(parameter.getRequired())));
         }
@@ -37,6 +39,30 @@ class KbCompositionCatalogueContractTest {
         Schema<?> schema = (Schema<?>) envelope.getOneOf().get(0);
         assertTrue(schema.getProperties().containsKey("textbookFiltersApplied"));
         assertTrue(schema.getRequired().containsAll(List.of("rows", "total", "textbookFiltersApplied")));
+    }
+
+    @Test
+    void bindsCombinableExamFiltersAndLeavesUnfilteredSqlUnchanged() {
+        var configuration = new Configuration();
+        configuration.addMapper(KbCompositionCatalogMapper.class);
+        var statement = configuration.getMappedStatement(KbCompositionCatalogMapper.class.getName() + ".list");
+        var filters = new KbCompositionQuery.Filters("期末", "EXAM", null, "MATH", "ZHEJIAO", "G7", "FIRST",
+                2025, "33010000", "FINAL");
+        var filtered = statement.getBoundSql(Map.of("filters", filters, "regionCodes", List.of("33010000", "33010800")));
+        assertTrue(filtered.getSql().contains("COALESCE(ed.academic_year_start, e.exam_year) = ?"));
+        assertTrue(filtered.getSql().contains("NULLIF(e.exam_type, ''), CASE"));
+        assertTrue(filtered.getSql().indexOf("THEN 'FINAL'") < filtered.getSql().indexOf("THEN 'MOCK'"));
+        assertTrue(filtered.getSql().contains("region.source_id = ref.source_id"));
+        var parameters = filtered.getParameterMappings();
+        assertEquals("filters.examType", parameters.get(parameters.size() - 1).getProperty());
+        assertEquals(2, filtered.getParameterMappings().stream()
+                .filter(parameter -> parameter.getProperty().startsWith("__frch_code")).count());
+        assertThrows(ServiceException.class, () -> new KbCompositionQuery.Filters(
+                null, null, null, null, null, null, null, 2025, "Hangzhou", "FINAL"));
+        assertThrows(ServiceException.class, () -> new KbCompositionQuery.Filters(
+                null, null, null, null, null, null, null, 22, null, "FINAL"));
+        assertThrows(ServiceException.class, () -> new KbCompositionQuery.Filters(
+                null, null, null, null, null, null, null, 2025, null, "UNKNOWN"));
     }
 
     @Test

@@ -13,6 +13,8 @@ public final class KbCompositionQuery {
     private static final Set<String> STATUSES = Set.of("DRAFT", "FINALIZED");
     private static final Set<String> SUBJECTS = Set.of("MATH", "SCIENCE");
     private static final Set<String> TERMS = Set.of("FIRST", "SECOND");
+    private static final Set<String> EXAM_TYPES = Set.of("UNIT", "WEEKLY", "MONTHLY", "MIDTERM",
+            "FINAL", "ENTRANCE", "PLACEMENT", "DIAGNOSTIC", "MOCK", "COMPETITION", "OTHER");
     private static final List<String> GRADE_LABELS = List.of(
             "一年级", "二年级", "三年级", "四年级", "五年级", "六年级", "七年级", "八年级", "九年级");
 
@@ -20,9 +22,15 @@ public final class KbCompositionQuery {
     }
 
     public record Filters(String title, String type, String status, String subject,
-            String textbookVersion, String grade, String term) {
+            String textbookVersion, String grade, String term, Integer examYear, String regionCode,
+            String examType) {
         public Filters(String title, String type, String status) {
             this(title, type, status, null, null, null, null);
+        }
+
+        public Filters(String title, String type, String status, String subject,
+                String textbookVersion, String grade, String term) {
+            this(title, type, status, subject, textbookVersion, grade, term, null, null, null);
         }
 
         public Filters {
@@ -40,6 +48,8 @@ public final class KbCompositionQuery {
             textbookVersion = optional(textbookVersion);
             grade = optional(grade);
             term = optional(term);
+            regionCode = optional(regionCode);
+            examType = optional(examType);
             if (subject != null && !SUBJECTS.contains(subject)) {
                 throw new ServiceException("卷库学科无效", 400);
             }
@@ -52,10 +62,23 @@ public final class KbCompositionQuery {
             if (term != null && !TERMS.contains(term)) {
                 throw new ServiceException("卷库册别需为 FIRST 或 SECOND", 400);
             }
+            if (examYear != null && (examYear < 1900 || examYear > 2100)) {
+                throw new ServiceException("卷库年份需为 1900 至 2100", 400);
+            }
+            if (regionCode != null && !regionCode.matches("CN|[0-9]{8}")) {
+                throw new ServiceException("卷库地区代码无效", 400);
+            }
+            if (examType != null && !EXAM_TYPES.contains(examType)) {
+                throw new ServiceException("卷库考试类型无效", 400);
+            }
         }
 
         public boolean textbookFiltered() {
             return subject != null || textbookVersion != null || grade != null || term != null;
+        }
+
+        public boolean sourceFiltered() {
+            return textbookFiltered() || examYear != null || regionCode != null || examType != null;
         }
 
         public String gradeLabel() {

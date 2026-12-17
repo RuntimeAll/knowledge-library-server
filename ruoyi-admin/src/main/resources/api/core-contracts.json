@@ -4994,7 +4994,7 @@
       "group": "reference",
       "action": "READ",
       "summary": "查询卷库",
-      "responsibility": "查询当前版本的卷库目录和题位数。支持标题、类型、状态与来源学科、已确认教材版本、年级和册别组合筛选，按卷ID降序。",
+      "responsibility": "查询当前版本的卷库目录和题位数。支持标题、类型、状态与同一原卷来源的学科、教材版本、年级、册别、年份、地区和考试类型组合筛选，按卷ID降序。",
       "prdRefs": [
         "PRD-108-04",
         "PRD-112-02"
@@ -5051,7 +5051,10 @@
         "subject": "可选，MATH 或 SCIENCE。",
         "textbookVersion": "可选，现有已确认教材版本键。",
         "grade": "可选，G1 至 G9。",
-        "term": "可选，FIRST 上册、SECOND 下册。"
+        "term": "可选，FIRST 上册、SECOND 下册。",
+        "examYear": "可选，1900 至 2100 的整数。优先使用学年起始年，缺失时使用考试年。",
+        "regionCode": "可选，CN 或八位地区代码。省市包含其下级地区。CN 表示全国范围，省市筛选使用来源登记的地区。",
+        "examType": "可选，采用知识库考试类型字典。以正式字段为准，旧来源没有类型时兼容题名中的期末、期中、模拟。"
       },
       "successExample": {
         "code": 200,
@@ -5077,6 +5080,9 @@
         "status": "DRAFT",
         "grade": "G9",
         "term": "FIRST",
+        "examYear": 2025,
+        "regionCode": "33010000",
+        "examType": "FINAL",
         "pageNum": 1,
         "pageSize": 20
       }
