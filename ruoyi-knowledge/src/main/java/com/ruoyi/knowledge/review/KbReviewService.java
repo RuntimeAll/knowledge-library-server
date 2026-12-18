@@ -488,7 +488,7 @@ public class KbReviewService {
         }
     }
 
-    private boolean explicitlyGoverned(Long questionId) {
+    boolean explicitlyGoverned(Long questionId) {
         String id = questionId.toString();
         return ledger.operations().stream().anyMatch(operation -> {
             if (isApprovalAction(operation.action())) { return false; }
@@ -517,7 +517,7 @@ public class KbReviewService {
                 && proofs.evidenceValid(approved);
     }
 
-    private boolean currentApproval(KbQuestion question, ReviewModels.Prepared approved) {
+    boolean currentApproval(KbQuestion question, ReviewModels.Prepared approved) {
         return proofs.evidenceValid(approved)
                 && mapper.usableIds(List.of(question.getId()), approvalJson(List.of(question.getId()))).contains(question.getId());
     }
@@ -698,7 +698,28 @@ public class KbReviewService {
         proofs.bindImport(saved, input, actor, fingerprint);
     }
 
+    void requireAutomaticReviewer() {
+        if (!Long.valueOf(automaticReviewUserId).equals(SecurityUtils.getUserId())
+                || !SecurityUtils.hasPermi("knowledge:question:approve")
+                || !SecurityUtils.hasPermi("knowledge:question:edit")) {
+            throw new ServiceException("同版修订须由配置的资料账号使用既有题目编辑与批准权限", 403);
+        }
+        requireEnabled();
+        if (!automaticApprovalEnabled) {
+            throw new ServiceException("系统自动审校暂不可用", 503);
+        }
+        requireOutsideTransaction();
+    }
+
+    List<ReviewModels.Check> revisionChecks(KbQuestion question, boolean sameBasisException) {
+        return checks(question, ReviewPolicies.STANDARD, sameBasisException);
+    }
+
     private List<ReviewModels.Check> checks(KbQuestion question, String policy) {
+        return checks(question, policy, false);
+    }
+
+    private List<ReviewModels.Check> checks(KbQuestion question, String policy, boolean sameBasisException) {
         List<ReviewModels.Check> checks = new ArrayList<>();
         checks.add(new ReviewModels.Check("CONTENT", "题干须有完整可见内容", QuestionContentRules.hasContent(question.getStemHtml())));
         checks.add(new ReviewModels.Check("CLASSIFICATION", "须填写学科、内容类型和题型", notBlank(question.getSubject())
@@ -714,7 +735,7 @@ public class KbReviewService {
                 ? "允许未提供答案；已有答案须有效完整" : "练习须有完整答案", ReviewPolicies.answerValid(question, policy)));
         checks.add(new ReviewModels.Check("ASSETS", "必要资产须完整且READY", mapper.invalidAssets(question.getId()) == 0));
         int count = KbHtmlLayout.validateParts(question.getStemHtml(), question.getAnswerHtml(), question.getAnalysisHtml()).itemCount();
-        checks.add(new ReviewModels.Check("GRANULARITY", "计算练习需至少3道完整小题或有效专项例外", !"CALCULATION".equals(question.getQuestionType()) || count >= 3 || hasException(question)));
+        checks.add(new ReviewModels.Check("GRANULARITY", "计算练习需至少3道完整小题或有效专项例外", !"CALCULATION".equals(question.getQuestionType()) || count >= 3 || sameBasisException || hasException(question)));
         dictionary.validate("kb_subject", question.getSubject(), "学科");
         dictionary.validate("kb_question_type", question.getQuestionType(), "题型");
         return List.copyOf(checks);
@@ -727,7 +748,7 @@ public class KbReviewService {
                 && approved.granularityExceptionId() != null && proofs.evidenceValid(approved);
     }
 
-    private KbQuestion current(Long id, boolean lock) {
+    KbQuestion current(Long id, boolean lock) {
         KbQuestion question = lock ? questions.lockById(id) : questions.selectById(id);
         if (question == null) { throw new ServiceException("题目不存在", 404); }
         question.setKpIds(questions.selectKpIds(id));
@@ -735,12 +756,12 @@ public class KbReviewService {
         return question;
     }
 
-    private ReviewModels.Snapshot snapshot(KbQuestion question) {
+    ReviewModels.Snapshot snapshot(KbQuestion question) {
         return new ReviewModels.Snapshot(question.getId().toString(), question.getRowVersion().toString(),
                 question.getStatus(), KbQuestionFingerprint.content(question), mapper.facts(question.getId()));
     }
 
-    private ReviewModels.Prepared approval(Long id) {
+    ReviewModels.Prepared approval(Long id) {
         return ledger.operations().stream().filter(p -> isApprovalAction(p.action()) && ReviewPolicies.supported(p.policyVersion())
                 && id.toString().equals(p.after().questionId()) && ledger.terminal(p.operationId()) != null
                 && "CONFIRMED".equals(ledger.terminal(p.operationId()).outcome()))

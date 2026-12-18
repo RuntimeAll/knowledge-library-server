@@ -6558,6 +6558,110 @@
         "data.items[].contentHash": "当前完整内容及依赖摘要。"
       }
     },
+    "review.approvedRevision": {
+      "group": "review",
+      "action": "REVIEW",
+      "summary": "公共转录题同版审核与正式修订",
+      "responsibility": "配置的资料账号锁定现行公共题及依赖，预检候选并在同一事务写入已复核的修订和批准。已有效批准的历史题可在正文和行版本不变时补共享修订头。保持考试核真状态。",
+      "prdRefs": [
+        "PRD-109-01",
+        "PRD-012-02"
+      ],
+      "contractRefs": [
+        "docs/QUESTION-QUALITY.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:approve') and @ss.hasPermi('knowledge:question:edit')",
+      "invocationRules": {
+        "limits": "每请求一题，patch 仅接受难度、考点章节、答案解析、小问及已经核对的题源。",
+        "idempotency": "使用原 operationId 和原请求重试。原审批不再是当前版本时返回阻断。",
+        "concurrency": "质量门闩包住版本锁、候选检查、题源变更、共享内容和批准准备。预检及拒绝均回滚。",
+        "recovery": "按原键恢复批准。版本或候选摘要变化后重新核对。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "命令身份或同版证据缺失",
+          "message": "提交须提供候选同版摘要及分别核对的原件、正式解题与独立复核证据",
+          "retryable": false,
+          "recovery": "按预检候选重新核对。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "权限或资料账号不匹配",
+          "message": "同版修订须由配置的资料账号使用既有题目编辑与批准权限",
+          "retryable": false,
+          "recovery": "核对当前登录身份和既有权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "操作键已对应其他请求",
+          "message": "operationId 已用于其他请求",
+          "retryable": false,
+          "recovery": "读取现行题目和原回执。"
+        }
+      ],
+      "requestExample": {
+        "operationId": "docs:reviewed-revision:900040",
+        "questionId": "900040",
+        "expectedRowVersion": "3",
+        "expectedContentRevisionId": null,
+        "expectedContentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "dryRun": true,
+        "patch": {
+          "difficulty": "MEDIUM",
+          "kpIds": [
+            "23"
+          ],
+          "primaryKpId": "23",
+          "chapterRefs": [
+            {
+              "nodeId": "25",
+              "role": "PRIMARY"
+            }
+          ]
+        }
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "questionId": "900040",
+          "status": "READY_TO_APPROVE",
+          "operationId": "docs:reviewed-revision:900040",
+          "rowVersion": "3",
+          "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "candidateContentHash": "1111111111111111111111111111111111111111111111111111111111111111",
+          "checks": [
+            {
+              "code": "ANSWER",
+              "message": "练习须有完整答案",
+              "passed": true
+            }
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "同版修订须由配置的资料账号使用既有题目编辑与批准权限"
+      },
+      "parameterDescriptions": {
+        "operationId": "复用原请求的稳定操作键，最长128个字符。",
+        "questionId": "公共题号的十进制字符串。",
+        "expectedRowVersion": "预检基础版本，使用十进制字符串。",
+        "expectedContentRevisionId": "当前共享内容修订。历史题无共享修订时提供 null。",
+        "expectedContentHash": "当前完整题面和依赖摘要。",
+        "candidateContentHash": "提交须携带成功预检返回的候选摘要。",
+        "patch": "允许 difficulty、kpIds、primaryKpId、chapterRefs、answerHtml、analysisHtml、parts 和 origins。",
+        "dryRun": "true 预检后回滚，false 携真实同版证据提交。",
+        "evidence": "提交时提供 reviewerId、sourceSha256、solutionSha256 和 reviewSha256。",
+        "data.status": "READY_TO_APPROVE、APPROVED、ALREADY_APPROVED、ALREADY_READY、SHARED_HEAD_IMPORTED、SHARED_HEAD_EXISTS 或 BLOCKED。",
+        "data.contentHash": "返回版本对应的完整题面和依赖摘要。",
+        "data.candidateContentHash": "预检候选摘要，版本和依赖任何变化都须重新审核。"
+      }
+    },
     "review.approveBatch": {
       "group": "review",
       "action": "REVIEW",
@@ -16276,6 +16380,137 @@
         "data.items[].sourceEvidence[].sourceId": "证据冻结的来源资料 ID 字符串。",
         "data.items[].sourceEvidence[].relationId": "真实出处 occurrence ID 字符串。",
         "data.operation.deliveryMode": "交付模式：PUBLIC_PAGE为受控网页；OSS_DOWNLOAD为离线ZIP下载。本期配置OSS_DOWNLOAD，不返回公网shareUrl或缓存OSS签名。"
+      }
+    },
+    "publication.freezeRoster": {
+      "group": "review",
+      "action": "REVIEW",
+      "summary": "补冻已在售成品的完整题单",
+      "responsibility": "校验原印件、公开物料、发售记录和正式题目批准，原子完成成品题单和新增发布版本，沿用原取用地址。",
+      "prdRefs": [
+        "PRD-012"
+      ],
+      "contractRefs": [
+        ".prd_ccw/PRD-012/PRD-012-01-发布台融入知识库/对接接口/发布台接口契约.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:product:edit') and @ss.hasPermi('knowledge:publication:sale')",
+      "invocationRules": {
+        "pagination": "不适用，按单个已在售发布资料办理。",
+        "limits": "完整提交原成品与配图清单。至多 500 道不同正式题目。另校验发布查询、编辑、自检权限及原发布管理范围。",
+        "idempotency": "同操作者原操作键和相同完整请求返回原回执。",
+        "concurrency": "比对发布行版本、内容版本、原发售、固定成品版本和当前题目版本。",
+        "partialSuccess": "成品题单、当前发布题单、自检、发售和取用回执一起提交或回滚。",
+        "recovery": "查原操作键后，按未经修改的原请求继续。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "当前账号缺少发布台或成品权限。",
+          "message": "FORBIDDEN",
+          "retryable": false,
+          "recovery": "通过具备正式权限的本人身份执行。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "未核实的原印件、变化的题目版本或冲突操作。",
+          "message": "ROSTER_FREEZE_CONFLICT",
+          "retryable": false,
+          "recovery": "比对原已售实件、来源证据与当前正式题目版本。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 422,
+          "condition": "新增版本未通过常规自检。",
+          "message": "CHECK_BLOCKED",
+          "retryable": false,
+          "recovery": "核对实际阻断项后重新运行。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "operationId": "900101",
+          "publicationId": "900012",
+          "previousSaleOperationId": "900020",
+          "saleOperationId": "900102",
+          "generationOperationId": "900103",
+          "contentVersion": "4",
+          "checkId": "900100",
+          "frozenPositionCount": 1,
+          "shareUrl": "https://example.test/p/00112233445566778899aabbccddeeff"
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "原印件核验与待冻结题单不符",
+        "data": {
+          "errorCode": "ROSTER_FREEZE_CONFLICT",
+          "retryable": false,
+          "issues": [],
+          "operation": null
+        }
+      },
+      "requestExample": {
+        "operationKey": "publication-roster-example-1",
+        "expectedRowVersion": 5,
+        "contentVersion": 3,
+        "saleOperationId": 900020,
+        "reason": "核对已在售印件及同版正式题目。",
+        "images": [
+          {
+            "assetId": 900030,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "products": [
+          {
+            "productId": 900040,
+            "versionNo": 3,
+            "expectedProductRowVersion": 0,
+            "pdf": {
+              "assetId": 900050,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "pdfReviewSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rosterSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "questions": [
+              {
+                "seq": 1,
+                "questionId": 900060,
+                "questionRowVersion": 2,
+                "stemHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "contentHash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "itemLocator": "第1页第1题",
+                "answerEvidenceNote": "第2页参考答案。"
+              }
+            ]
+          }
+        ]
+      },
+      "parameterDescriptions": {
+        "id": "原发布资料 ID。",
+        "code": "若依业务码。",
+        "msg": "业务提示。",
+        "operationKey": "同批稳定操作键。",
+        "expectedRowVersion": "当前发布记录行版本。",
+        "contentVersion": "原发售的内容版本。",
+        "saleOperationId": "原成功发售编号。",
+        "reason": "本次复核原因。",
+        "images": "原发售配图有序清单与资产摘要。",
+        "products": "原发售成品有序清单、PDF 和题位证据。",
+        "data.operationId": "本次冻结操作编号。",
+        "data.publicationId": "原发布资料编号。",
+        "data.previousSaleOperationId": "原成功发售编号。",
+        "data.saleOperationId": "新增版本的成功发售编号。",
+        "data.generationOperationId": "本版沿用原取用页的回执编号。",
+        "data.contentVersion": "新增发布内容版本。",
+        "data.checkId": "本版通过的常规自检编号。",
+        "data.frozenPositionCount": "本次实际冻结的总题位数。",
+        "data.shareUrl": "保持原有的取用网址。",
+        "data.errorCode": "稳定业务错误标识。"
       }
     },
     "publication.catalogContinuityBaseline": {

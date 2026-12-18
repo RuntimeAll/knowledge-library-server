@@ -121,7 +121,12 @@ public class QuestionV2Writer {
         KbQuestion input = projection(canonical, old, batch, record, key, provenance);
         QuestionV2IntakeContent.pruneResourceAliases((ObjectNode) canonical.path("sourceSnapshot"), input.getAssetIds());
         boolean contentChanged = !update || !sameRecord(old, canonical);
-        if (update && contentChanged) validateChapterSubjects(canonicalMetadata, key);
+        if (update && contentChanged) {
+            if ("READY".equals(old.getStatus())) {
+                throw new ServiceException(key + " 正式题请使用同版审校修订；停用后可按草稿修订", 409);
+            }
+            validateChapterSubjects(canonicalMetadata, key);
+        }
         KbQuestion saved;
         if (update) {
             for (KbOccurrence current : sources.occurrences(old.getId(), null)) {

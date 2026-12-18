@@ -71,7 +71,11 @@ public class PublicationCheckService {
         });
     }
     public CheckResult evaluate(Publication row, boolean preparing) {
-        Input input = service.graph.read(row); CheckResult result = new CheckResult();
+        return evaluate(row, service.graph.read(row), preparing);
+    }
+
+    CheckResult evaluate(Publication row, Input input, boolean preparing) {
+        CheckResult result = new CheckResult();
         result.publicationId = row.id; result.contentVersion = row.contentVersion; result.policyVersion = POLICY;
         result.status = "PASSED"; result.issues.addAll(materialIssues(input, result.notices));
         result.noticeCount = result.notices.size();

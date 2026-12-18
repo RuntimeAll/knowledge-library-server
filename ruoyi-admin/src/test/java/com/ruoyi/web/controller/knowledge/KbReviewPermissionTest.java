@@ -22,9 +22,10 @@ class KbReviewPermissionTest {
         org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(new org.springframework.web.context.request.ServletRequestAttributes(new org.springframework.mock.web.MockHttpServletRequest()));
         try(var context=new AnnotationConfigApplicationContext()) {
             var service=mock(KbReviewService.class);var proofs=mock(KbReviewProofs.class);
+            var revisions=mock(KbReviewedQuestionRevisionService.class);
             context.register(SecurityConfiguration.class);
             context.registerBean("ss",PermissionService.class,PermissionService::new);
-            context.registerBean(KbReviewController.class,()->new KbReviewController(service,proofs));
+            context.registerBean(KbReviewController.class,()->new KbReviewController(service,proofs,revisions));
             context.registerBean(KbCandidateController.class,()->new KbCandidateController(proofs));context.refresh();
             login(Set.of("knowledge:question:query","knowledge:question:edit","knowledge:import:execute"));
             var controller=context.getBean(KbReviewController.class);
@@ -34,7 +35,8 @@ class KbReviewPermissionTest {
             assertThrows(AccessDeniedException.class,()->controller.autoApproveBatch(new ReviewModels.AutoBatchCommand(true,"batch",null,List.of())));
             assertThrows(AccessDeniedException.class,()->controller.exception(new ReviewModels.ExceptionCommand("e","reason",1L,0L,null,null,null)));
             assertThrows(AccessDeniedException.class,()->controller.restore(1L,command));
-            verifyNoInteractions(service,proofs);
+            assertThrows(AccessDeniedException.class,()->controller.approvedRevision(null));
+            verifyNoInteractions(service,proofs,revisions);
             controller.readiness(1L);verify(service).readiness(1L);
             context.getBean(KbCandidateController.class).candidate("run","key");verify(proofs).candidate("run","key");
             login(Set.of("knowledge:question:approve"));controller.approve(1L,command);verify(service).act(1L,"APPROVE",command);

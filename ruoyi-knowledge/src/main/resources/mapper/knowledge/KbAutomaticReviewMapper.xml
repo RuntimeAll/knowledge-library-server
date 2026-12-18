@@ -49,6 +49,20 @@
         LEFT JOIN kb_asset evidence ON evidence.asset_id=occurrence.evidence_asset_id AND evidence.status='READY'
         WHERE occurrence.question_id=#{questionId}
     </select>
+    <select id="hasLocatedOriginal" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM kb_question_source occurrence
+            JOIN kb_question question ON question.id=occurrence.question_id
+            JOIN kb_source source ON source.id=occurrence.source_id
+            JOIN kb_source_asset attachment ON attachment.source_id=source.id AND attachment.role='ORIGINAL'
+            JOIN kb_asset asset ON asset.asset_id=attachment.asset_id AND asset.status='READY'
+            WHERE occurrence.question_id=#{questionId} AND occurrence.match_status&lt;&gt;'REJECTED'
+                AND (NULLIF(TRIM(occurrence.question_no),'') IS NOT NULL OR occurrence.page_from IS NOT NULL)
+                AND REGEXP_LIKE(asset.sha256,'^[0-9a-f]{64}$','c')
+                AND (NOT #{requireCurrentStem} OR (occurrence.match_status='VERIFIED'
+                    AND occurrence.matched_stem_hash=question.stem_hash))
+        )
+    </select>
     <select id="declaredSource" resultType="com.ruoyi.knowledge.mapper.KbAutomaticReviewMapper$DeclaredSource">
         SELECT COALESCE(exam.authenticity_status='REJECTED',FALSE) AS rejected,
             EXISTS(

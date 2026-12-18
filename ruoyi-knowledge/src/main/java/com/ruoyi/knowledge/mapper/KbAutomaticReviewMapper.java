@@ -16,6 +16,8 @@ public interface KbAutomaticReviewMapper {
 
     List<SourceEvidence> sourceEvidence(@Param("questionId") long questionId);
 
+    boolean hasLocatedOriginal(@Param("questionId") long questionId, @Param("requireCurrentStem") boolean requireCurrentStem);
+
     DeclaredSource declaredSource(@Param("questionId") long questionId, @Param("sourceId") long sourceId);
 
     boolean hasPriorExactStem(@Param("questionId") long questionId, @Param("subject") String subject,

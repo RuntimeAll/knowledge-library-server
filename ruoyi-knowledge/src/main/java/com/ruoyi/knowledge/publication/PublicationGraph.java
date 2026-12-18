@@ -193,6 +193,23 @@ public class PublicationGraph {
         }
         for (ShareInput i : input.baiduShares) { writeShare(id, i, products); }
     }
+    void freezeRosters(Long publicationId, List<ProductInput> input) {
+        List<PublicationProduct> rows = mapper.products(publicationId);
+        for (ProductInput source : input) {
+            PublicationProduct row = rows.stream().filter(p -> p.productId.equals(source.productId)).findFirst().orElseThrow();
+            row.questionListStatus = source.questionListStatus;
+            row.note = source.note;
+            row.verifiedBy = support.actor();
+            row.verifiedAt = new java.util.Date();
+            support.updated(row);
+            PublicationService.changed(mapper.updatePublicationProduct(row));
+            for (QuestionInput question : source.questions) {
+                PublicationQuestion ref = support.stamp(support.json.convertValue(question, PublicationQuestion.class));
+                ref.publicationProductId = row.id;
+                PublicationService.changed(mapper.insertPublicationQuestion(ref));
+            }
+        }
+    }
     private List<PublicationProduct> writeProducts(Long id, List<ProductInput> input) {
         List<PublicationProduct> results = new ArrayList<>();
         for (ProductInput i : input) {

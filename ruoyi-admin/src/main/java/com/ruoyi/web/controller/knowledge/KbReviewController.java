@@ -6,6 +6,8 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.review.KbReviewProofs;
+import com.ruoyi.knowledge.review.KbReviewedQuestionRevisionService;
+import com.ruoyi.knowledge.review.ReviewedQuestionRevision;
 import com.ruoyi.knowledge.review.ReviewModels;
 import com.ruoyi.web.core.docs.CoreApi;
 import jakarta.validation.Valid;
@@ -23,7 +25,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class KbReviewController extends BaseController {
     private final KbReviewService service;
     private final KbReviewProofs proofs;
-    public KbReviewController(KbReviewService service, KbReviewProofs proofs) { this.service = service; this.proofs = proofs; }
+    private final KbReviewedQuestionRevisionService revisions;
+
+    public KbReviewController(KbReviewService service, KbReviewProofs proofs,
+            KbReviewedQuestionRevisionService revisions) {
+        this.service = service;
+        this.proofs = proofs;
+        this.revisions = revisions;
+    }
 
     @GetMapping("/{id}/readiness")
     @PreAuthorize("@ss.hasPermi('knowledge:question:query')")
@@ -50,6 +59,14 @@ public class KbReviewController extends BaseController {
     @CoreApi(value = "review.autoApproveBatch", response = ReviewModels.AutoBatchResult.class, published = false)
     public AjaxResult autoApproveBatch(@Valid @RequestBody ReviewModels.AutoBatchCommand command) {
         return success(service.autoApproveBatch(command));
+    }
+
+    @PostMapping("/approved-revision")
+    @PreAuthorize("@ss.hasPermi('knowledge:question:approve') and @ss.hasPermi('knowledge:question:edit')")
+    @Log(title = "公共题同版审校修订", businessType = BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
+    @CoreApi(value = "review.approvedRevision", response = ReviewedQuestionRevision.Result.class, published = false)
+    public AjaxResult approvedRevision(@RequestBody ReviewedQuestionRevision.Command command) {
+        return success(revisions.revise(command));
     }
 
     @PostMapping("/{id}/return-to-draft")

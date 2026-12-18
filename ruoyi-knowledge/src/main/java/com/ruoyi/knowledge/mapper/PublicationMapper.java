@@ -26,6 +26,7 @@ import com.ruoyi.knowledge.publication.PublicationModels.RelationLink;
 public interface PublicationMapper {
     int insertPublication(Publication row);
     int updatePublication(Publication row);
+    boolean hasOtherPublicationProduct(@Param("publicationId") Long publicationId, @Param("productId") Long productId);
     int insertPublicationProduct(PublicationProduct row);
     int updatePublicationProduct(PublicationProduct row);
     int insertPublicationQuestion(PublicationQuestion row);

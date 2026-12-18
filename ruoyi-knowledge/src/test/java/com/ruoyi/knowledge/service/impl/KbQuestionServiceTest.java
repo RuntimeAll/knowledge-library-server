@@ -195,7 +195,23 @@ class KbQuestionServiceTest {
     }
 
     @Test
+    void ordinaryImportCannotDemoteAReadyQuestion() {
+        var input = new KbQuestion();
+        input.setId(1L);
+        input.setRowVersion(3L);
+        input.setStemHtml("<p>1+2</p>");
+        input.setAnswerHtml("3");
+        input.setStemHash("new-hash");
+
+        var failure = assertThrows(ServiceException.class, () -> service.updateImportedQuestion(input));
+        assertEquals(409, failure.getCode());
+        assertTrue(failure.getMessage().contains("同版审校修订"));
+        verify(mapper, never()).update(any());
+    }
+
+    @Test
     void importWithoutMetadataRetainsMetadataAndRelations() {
+        persisted.setStatus("DRAFT");
         persisted.setContentKind("KNOWLEDGE");
         persisted.setQuestionType("KNOWLEDGE_EXPLANATION");
         persisted.setLayoutMode("STRUCTURED");

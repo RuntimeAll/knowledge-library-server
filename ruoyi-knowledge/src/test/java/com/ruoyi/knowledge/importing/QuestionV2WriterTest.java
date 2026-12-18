@@ -100,7 +100,7 @@ class QuestionV2WriterTest {
         old.setId(12L);
         old.setRowVersion(3L);
         old.setKpIds(List.of());
-        old.setStatus("READY");
+        old.setStatus("DRAFT");
         old.setCreationKind("EXTRACTED");
         old.setV2RecordJson("""
                 {"creationKind":"EXTRACTED","stem":"1+2","stemHtml":"<p>1+2</p>",

@@ -112,7 +112,8 @@ final class KbReviewLineage {
     }
 
     private boolean validEvidence(ReviewModels.Prepared prepared, Traversal traversal, int depth) {
-        if (prepared == null || depth > MAX_DEPTH || !KbAutomaticReviewBatch.validLedgerEntry(prepared)) { return false; }
+        if (prepared == null || depth > MAX_DEPTH || !KbAutomaticReviewBatch.validLedgerEntry(prepared)
+                || ReviewedQuestionRevision.isRevisionApproval(prepared) && ledger.revisionEvidence(prepared) == null) { return false; }
         if (prepared.granularityExceptionId() != null && ledger.exception(prepared.granularityExceptionId()) == null)
             { return false; }
         for (ReviewModels.Evidence evidence : prepared.evidence() == null ? List.<ReviewModels.Evidence>of() : prepared.evidence()) {

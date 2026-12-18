@@ -153,7 +153,7 @@ public class PublicationReadGate {
             throw e;
         }
     }
-    private static boolean matches(QuestionCheck frozen, ReviewModels.ApprovalEvidence current, QuestionResult committed) {
+    static boolean matches(QuestionCheck frozen, ReviewModels.ApprovalEvidence current, QuestionResult committed) {
         if (current == null || committed == null) { return false; }
         String basis = KbReviewLedger.hash(JSON.toJSONBytes(List.of(current.contentHash(), current.facts())));
         return Objects.equals(current.operationId(), committed.approvalOperationId())

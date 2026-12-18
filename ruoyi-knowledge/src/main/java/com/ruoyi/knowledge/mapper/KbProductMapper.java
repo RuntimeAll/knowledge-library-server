@@ -16,6 +16,10 @@ public interface KbProductMapper {
 
     int update(KbProduct entity);
 
+    int completeQuestionRoster(KbProduct entity);
+
+    int markQuestionRosterDeclared(@Param("id") Long id, @Param("actor") String actor);
+
     int deleteById(Long id);
 
     int initializeRoot(Long id);

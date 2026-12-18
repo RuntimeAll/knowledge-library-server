@@ -109,6 +109,10 @@ final class QuestionV2IntakeContent {
     }
 
     String region(JsonNode record, String name) {
+        return region(record, name, html);
+    }
+
+    static String region(JsonNode record, String name, KbHtmlCodec html) {
         Element outside = new Element("section").attr("data-part", "stemHtml".equals(name) ? "stem"
                 : "answerHtml".equals(name) ? "answer" : "analysis");
         outside.html(record.path(name).asString());
@@ -125,7 +129,7 @@ final class QuestionV2IntakeContent {
         return html.sanitize(outside);
     }
 
-    private void renderOptions(Element parent, JsonNode options, boolean nested) {
+    private static void renderOptions(Element parent, JsonNode options, boolean nested) {
         Element container = parent.appendElement(nested ? "ol" : "div");
         if (!nested) container.attr("data-kb-role", "options");
         for (JsonNode option : options) {

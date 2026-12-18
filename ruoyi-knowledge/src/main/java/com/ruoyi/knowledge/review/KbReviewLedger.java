@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class KbReviewLedger implements AutoCloseable {
     private final Path directory;
+    private final Path revisionEvidenceDirectory;
     private FileChannel owner;
     private FileLock lease;
     private boolean failed;
@@ -43,6 +44,18 @@ public class KbReviewLedger implements AutoCloseable {
                 if (path.getFileName().toString().endsWith(".terminal.json") && !Files.exists(path.resolveSibling(path.getFileName().toString().replace(".terminal.json",".prepare.json")))) { throw unavailable(); }
             }
         } catch (IOException error) { failed=true; throw unavailable(); }
+        if (Files.exists(revisionEvidenceDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(revisionEvidenceDirectory, LinkOption.NOFOLLOW_LINKS)) { throw unavailable(); }
+            try (var paths = Files.list(revisionEvidenceDirectory)) {
+                for (Path path : paths.filter(value -> value.getFileName().toString()
+                        .matches("[0-9a-f]{64}\\.revision-evidence\\.json")).toList()) {
+                    if (Files.isSymbolicLink(path)) { throw unavailable(); }
+                    var attrs = Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class,
+                            LinkOption.NOFOLLOW_LINKS);
+                    current.put(path, attrs.size() + ":" + attrs.lastModifiedTime() + ":" + attrs.fileKey());
+                }
+            } catch (IOException error) { failed = true; throw unavailable(); }
+        }
         if (!current.equals(inventory)) { invalidate(); inventory=java.util.Map.copyOf(current); }
         return generation;
     }
@@ -50,6 +63,7 @@ public class KbReviewLedger implements AutoCloseable {
 
     public KbReviewLedger(@Value("${knowledge.review.directory:}") String path) {
         directory = path == null || path.isBlank() ? null : Path.of(path).toAbsolutePath().normalize();
+        revisionEvidenceDirectory = directory == null ? null : directory.resolveSibling("knowledge-revision-evidence");
     }
 
     public boolean configured() {
@@ -127,6 +141,37 @@ public class KbReviewLedger implements AutoCloseable {
         return snapshot;
     }
 
+    public synchronized String saveRevisionEvidence(ReviewedQuestionRevision.ArchivedEvidence evidence) {
+        String id = hash(JSON.toJSONBytes(evidence));
+        open();
+        try {
+            if (!Files.exists(revisionEvidenceDirectory, LinkOption.NOFOLLOW_LINKS)) {
+                Files.createDirectory(revisionEvidenceDirectory);
+            }
+            if (!Files.isDirectory(revisionEvidenceDirectory, LinkOption.NOFOLLOW_LINKS)) { throw unavailable(); }
+        } catch (IOException failure) { failed = true; throw unavailable(); }
+        write(revisionEvidenceFile(id), evidence);
+        return ReviewedQuestionRevision.CATEGORY_PREFIX + id;
+    }
+
+    public synchronized ReviewedQuestionRevision.ArchivedEvidence revisionEvidence(ReviewModels.Prepared prepared) {
+        if (!ReviewedQuestionRevision.isRevisionApproval(prepared)) { return null; }
+        open();
+        String id = prepared.reasonCategory().substring(ReviewedQuestionRevision.CATEGORY_PREFIX.length());
+        Path path = revisionEvidenceFile(id);
+        var value = Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+                ? read(path, ReviewedQuestionRevision.ArchivedEvidence.class) : null;
+        if (!ReviewedQuestionRevision.validArchive(prepared, value, id)) { throw unavailable(); }
+        return value;
+    }
+
+    private Path revisionEvidenceFile(String id) {
+        if (!id.matches("[0-9a-f]{64}") || !Files.isDirectory(revisionEvidenceDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            throw unavailable();
+        }
+        return revisionEvidenceDirectory.resolve(id + ".revision-evidence.json");
+    }
+
     public synchronized void saveException(ReviewModels.GranularityException value) {
         write(file(value.exceptionId(), "exception"), value);
     }
@@ -176,7 +221,8 @@ public class KbReviewLedger implements AutoCloseable {
                     { throw new ServiceException("操作身份已对应其他内容", 409); }
                 return;
             }
-            Path temporary = Files.createTempFile(directory, ".pending-", ".json");
+            Path parentDirectory = target.getParent();
+            Path temporary = Files.createTempFile(parentDirectory, ".pending-", ".json");
             try {
                 try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
                     ByteBuffer buffer = ByteBuffer.wrap(bytes);
@@ -185,7 +231,7 @@ public class KbReviewLedger implements AutoCloseable {
                 }
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
                 invalidate();
-                try (FileChannel parent = FileChannel.open(directory, StandardOpenOption.READ)) { parent.force(true); }
+                try (FileChannel parent = FileChannel.open(parentDirectory, StandardOpenOption.READ)) { parent.force(true); }
             } finally { Files.deleteIfExists(temporary); }
         } catch (IOException exception) { failed = true; throw unavailable(); }
     }
@@ -210,6 +256,7 @@ public class KbReviewLedger implements AutoCloseable {
                 || Long.parseLong(value.after().rowVersion()) != Long.parseLong(value.before().rowVersion()) + 1
                 || value.before().facts()==null || value.after().facts()==null
                 || !KbAutomaticReviewBatch.validLedgerEntry(value)) { throw unavailable(); }
+        if (ReviewedQuestionRevision.isRevisionApproval(value)) { revisionEvidence(value); }
     }
 
     public static String hash(byte[] bytes) {

@@ -211,18 +211,21 @@ class CoreApiExportTest {
         var intakeRoutes = Set.of("POST /knowledge/import/intake", "GET /knowledge/import/intake/environment",
                 "GET /knowledge/import/intake/source/{sourceId}/preflight", "GET /knowledge/import/intake/{batchId}");
         assertTrue(exported.containsAll(intakeRoutes));
-        var automaticReviewRoutes = Set.of("POST /knowledge/question/auto-approve-batch");
+        var automaticReviewRoutes = Set.of("POST /knowledge/question/auto-approve-batch",
+                "POST /knowledge/question/approved-revision");
         assertTrue(exported.containsAll(automaticReviewRoutes));
+        var frozenRosterRoutes = Set.of("POST /knowledge/publications/{id}/freeze-roster");
+        assertTrue(exported.containsAll(frozenRosterRoutes));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
-                        + automaticReviewRoutes.size() + 1, exported.size());
+                        + automaticReviewRoutes.size() + frozenRosterRoutes.size() + 1, exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());
         assertTrue(exported.contains("POST /knowledge/client/tasks"));
         assertTrue(exported.contains("POST /knowledge/client/executions/claim"));
         assertTrue(exported.contains("GET /knowledge/experience-versions/options"));
-        assertEquals(27 + continuityRoutes.size(),
+        assertEquals(27 + continuityRoutes.size() + frozenRosterRoutes.size(),
                 exported.stream().filter(route -> route.contains("/publications") || route.equals("GET /p/{shareCode}")).count());
         assertTrue(exported.contains("POST /knowledge/question/{id}/approve"));
         assertFalse(exported.contains("GET /knowledge/question/list"));

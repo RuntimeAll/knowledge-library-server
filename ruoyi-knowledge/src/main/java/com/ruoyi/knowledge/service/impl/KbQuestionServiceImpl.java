@@ -363,6 +363,9 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
             input.setStatus(previousStatus);
             return get(input.getId());
         }
+        if ("READY".equals(previousStatus)) {
+            throw new ServiceException("正式题请使用同版审校修订；停用后可按草稿修订", 409);
+        }
         changed(mapper.update(input));
         relations(input);
         return get(input.getId());

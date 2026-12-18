@@ -35,6 +35,11 @@ public class QuestionSharedContentService {
         return head == null ? null : head.revisionId();
     }
 
+    boolean publicSnapshotMatches(long questionId, String expectedHash) {
+        var head = mapper.publicHead(questionId);
+        return head != null && head.revisionId() != null && Objects.equals(head.contentHash(), expectedHash);
+    }
+
     public Long personalRevisionId(long copyId) {
         var head = mapper.personalHead(copyId);
         return head == null ? null : head.revisionId();
@@ -72,11 +77,15 @@ public class QuestionSharedContentService {
         return snapshot;
     }
 
+    static String snapshotHash(ObjectNode canonical) {
+        return QuestionIntakeService.fingerprint(QuestionV2Validator.JSON.writeValueAsBytes(ordered(snapshot(canonical))));
+    }
+
     private Long save(Long publicId, Long personalId, long rowVersion, ObjectNode canonical, String stemHash,
                       List<Long> assetIds, String actor) {
         ObjectNode snapshot = snapshot(canonical);
         List<Long> assets = assetIds.stream().distinct().sorted().toList();
-        String hash = QuestionIntakeService.fingerprint(QuestionV2Validator.JSON.writeValueAsBytes(ordered(snapshot)));
+        String hash = snapshotHash(canonical);
         var head = publicId != null ? mapper.publicHead(publicId) : mapper.personalHead(personalId);
         if (head != null && Objects.equals(hash, head.contentHash()) && head.revisionId() != null
                 && assets.equals(mapper.assets(head.id()))) {
