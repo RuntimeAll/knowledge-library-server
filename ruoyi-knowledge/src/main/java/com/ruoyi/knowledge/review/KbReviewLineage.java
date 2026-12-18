@@ -65,6 +65,24 @@ final class KbReviewLineage {
         return null;
     }
 
+    /** Called before staging while the old parent still supplies the present live ancestry. */
+    boolean preservesCurrentChildren(Long parentId, ReviewModels.Prepared priorApproval) {
+        var children = questions.selectChildren(parentId);
+        if (children.size() > MAX_NODES) { return false; }
+        for (var child : children) {
+            var binding = validBinding(full(child.getChildQuestionId()));
+            if (binding == null) { continue; }
+            var parents = binding.parentFreezes() == null ? List.of(binding.parentFreeze()) : binding.parentFreezes();
+            for (var frozen : parents) {
+                if (parentId.toString().equals(frozen.questionId())
+                        && !sharesFrozenApproval(priorApproval, frozen.approvalOperationId())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     ReviewModels.PublicationLineageEvidence publicationEvidence(KbQuestion child) {
         ReviewModels.ImportBinding root = validBinding(child);
         if (root == null) { return null; }
@@ -161,7 +179,8 @@ final class KbReviewLineage {
         if (traversal.live) {
             KbQuestion parent = full(Long.valueOf(frozen.questionId()));
             List<ReviewModels.Fact> currentFacts = mapper.facts(parent.getId());
-            if (!frozen.facts().equals(currentFacts) || !frozen.contentHash().equals(basis(parent, currentFacts))) { return false; }
+            if ((!frozen.facts().equals(currentFacts) || !frozen.contentHash().equals(basis(parent, currentFacts)))
+                    && !isCurrentCompatibleRevision(frozen, parent, currentFacts, traversal, depth)) { return false; }
         }
         traversal.active.add(frozen.questionId());
         boolean valid;
@@ -169,6 +188,38 @@ final class KbReviewLineage {
         finally { traversal.active.remove(frozen.questionId()); }
         traversal.completed.put(memoKey, valid);
         return valid;
+    }
+
+    private boolean isCurrentCompatibleRevision(ReviewModels.ParentFreeze frozen, KbQuestion parent,
+            List<ReviewModels.Fact> currentFacts, Traversal traversal, int depth) {
+        if (!"READY".equals(parent.getStatus()) || parent.getContentRevisionId() == null) { return false; }
+        var actual = new ReviewModels.Snapshot(parent.getId().toString(), parent.getRowVersion().toString(),
+                parent.getStatus(), KbQuestionFingerprint.content(parent), currentFacts);
+        var current = traversal.index.operations.stream()
+                .filter(ReviewedQuestionRevision::isRevisionApproval)
+                .filter(operation -> actual.equals(operation.after()) && confirmedApproval(operation))
+                .findFirst().orElse(null);
+        if (current == null || ledger.revisionEvidence(current).contentRevisionId() != parent.getContentRevisionId()
+                || !sharesFrozenApproval(current, frozen.approvalOperationId())) { return false; }
+        var approval = new ReviewModels.Approval(actual.questionId(), actual.rowVersion(), actual.contentHash(), actual.facts());
+        if (!mapper.usableIds(List.of(parent.getId()), JSON.toJSONString(List.of(approval))).contains(parent.getId())) {
+            return false;
+        }
+        return validEvidence(current, traversal, depth);
+    }
+
+    private boolean sharesFrozenApproval(ReviewModels.Prepared current, String frozenOperationId) {
+        for (int step = 0; step < MAX_DEPTH; step++) {
+            if (frozenOperationId.equals(current.operationId())) { return true; }
+            if (!ReviewedQuestionRevision.isRevisionApproval(current)
+                    || !ReviewedQuestionRevision.sameFrozenDependencies(current.before(), current.after())) { return false; }
+            String previousId = ReviewedQuestionRevision.compatiblePriorApprovalId(current);
+            if (previousId == null) { return false; }
+            var previous = ledger.prepared(previousId);
+            if (!confirmedApproval(previous) || !current.before().equals(previous.after())) { return false; }
+            current = previous;
+        }
+        return false;
     }
 
     private boolean matchesApproval(ReviewModels.ParentFreeze frozen, ReviewModels.Prepared approval) {

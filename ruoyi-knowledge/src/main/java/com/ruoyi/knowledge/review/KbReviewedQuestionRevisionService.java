@@ -124,12 +124,7 @@ public class KbReviewedQuestionRevisionService {
         catch (ServiceException rejection) {
             return blocked(command, old, oldRevision, oldBasis, "PATCH_INVALID", rejection.getMessage());
         }
-        if ((!Objects.equals(old.getAnswerHtml(), candidate.answer())
-                || !Objects.equals(old.getAnalysisHtml(), candidate.analysis()))
-                && dependencies.impact(old.getId()).childCount() > 0) {
-            return blocked(command, old, oldRevision, oldBasis, "DEPENDENT_QUESTIONS",
-                    "答案或解析变更涉及已有派生题，请先核对其受影响的父题依赖");
-        }
+        boolean preservesChildren = currentApproval && proofs.preservesCurrentChildren(old.getId(), previousApproval);
         String originDigest = null;
         if (requestedOrigins != null) {
             originDigest = occurrences.apply(old.getId(), JSON.parseArray(requestedOrigins.toString()), actor);
@@ -145,6 +140,16 @@ public class KbReviewedQuestionRevisionService {
         KbQuestion staged = reviews.current(old.getId(), true);
         Snapshot after = reviews.snapshot(staged);
         String newBasis = proofs.basis(staged);
+        boolean sameTeachingAndDependencies = ReviewedQuestionRevision.sameFrozenDependencies(before, after)
+                && ReviewedQuestionRevision.teachingContentMatches(old, staged);
+        String compatiblePriorApproval = currentApproval && sameTeachingAndDependencies
+                ? previousApproval.operationId() : null;
+        if ((!sameTeachingAndDependencies || !oldBasis.equals(newBasis) && !preservesChildren)
+                && dependencies.impact(old.getId()).childCount() > 0) {
+            tx.setRollbackOnly();
+            return blocked(command, old, oldRevision, oldBasis, "DEPENDENT_QUESTIONS",
+                    "修订会改变已有派生题的冻结母题内容、来源或资格依赖");
+        }
         // Preview inserts roll back, but still consume auto-increment occurrence ids.
         Object dependencyIdentity = originDigest == null ? newBasis : List.of(originDigest,
                 after.facts().stream().filter(fact -> !"OCCURRENCE".equals(fact.kind())).toList());
@@ -174,7 +179,7 @@ public class KbReviewedQuestionRevisionService {
         String auditCategory = ledger.saveRevisionEvidence(new ReviewedQuestionRevision.ArchivedEvidence(
                 command.operationId(), identity, revision, candidateHash, command.evidence()));
         ledger.prepare(new Prepared(command.operationId(), identity, "APPROVE", actor,
-                "同版核对原件、解题和独立复核后正式应用公共题修订", ReviewPolicies.STANDARD, before, after,
+                ReviewedQuestionRevision.reason(compatiblePriorApproval), ReviewPolicies.STANDARD, before, after,
                 exception == null ? null : exception.exceptionId(), auditCategory, List.of(), List.of(), evidence));
         return result(command, staged, revision, newBasis, candidateHash, checks, "APPROVED", null, null);
     }

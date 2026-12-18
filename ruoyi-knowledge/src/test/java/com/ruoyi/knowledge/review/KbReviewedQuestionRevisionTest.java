@@ -32,6 +32,7 @@ class KbReviewedQuestionRevisionTest {
     void existingReadyQuestionSurvivesPreflightAndRejectedCandidateAndApprovedReceiptReopens() throws Exception {
         var beforeQuestion = question(9L);
         var afterQuestion = question(10L);
+        beforeQuestion.setDifficulty(null);
         String oldHash = "a".repeat(64);
         String newHash = "b".repeat(64);
         String operationId = "same-version-revision";
@@ -56,6 +57,13 @@ class KbReviewedQuestionRevisionTest {
         when(proofs.basis(afterQuestion)).thenReturn(newHash);
         var before = new Snapshot("41", "9", "READY", oldHash, List.of());
         var after = new Snapshot("41", "10", "READY", newHash, List.of());
+        var previous = new ReviewModels.Prepared("legacy-approval", "a".repeat(64), "APPROVE", "reviewer",
+                "Prior approved version", ReviewPolicies.STANDARD, new Snapshot("41", "8", "DRAFT", oldHash, List.of()),
+                before, null);
+        when(reviews.approval(41L)).thenReturn(previous);
+        when(reviews.currentApproval(beforeQuestion, previous)).thenReturn(true);
+        when(proofs.preservesCurrentChildren(41L, previous)).thenReturn(true);
+        when(dependencies.impact(41L)).thenReturn(new ReviewModels.Impact(0, 0, 1));
         when(reviews.snapshot(beforeQuestion)).thenReturn(before);
         when(reviews.snapshot(afterQuestion)).thenReturn(after);
         when(reviews.current(41L, true)).thenReturn(beforeQuestion, afterQuestion);
@@ -100,6 +108,7 @@ class KbReviewedQuestionRevisionTest {
             var journal = ledger.prepared(operationId);
             assertEquals("APPROVE", journal.action());
             assertEquals(proof, ledger.revisionEvidence(journal).evidence());
+            assertEquals("legacy-approval", ReviewedQuestionRevision.compatiblePriorApprovalId(journal));
             assertEquals("CONFIRMED", ledger.terminal(operationId).outcome());
             try (var files = Files.list(reviewDirectory)) {
                 assertTrue(files.noneMatch(path -> path.getFileName().toString().contains("revision-evidence")));
@@ -108,6 +117,24 @@ class KbReviewedQuestionRevisionTest {
             when(reviews.currentApproval(afterQuestion, journal)).thenReturn(true);
             assertEquals("ALREADY_APPROVED", service.revise(request).status());
             verify(writer).saveShared(afterQuestion, candidate, "materials");
+
+            when(reviews.current(41L, true)).thenReturn(beforeQuestion, afterQuestion);
+            when(writer.revisionId(41L)).thenReturn(null);
+            var changedSource = new Snapshot("41", "10", "READY", newHash,
+                    List.of(new ReviewModels.Fact("SOURCE", "32", "new-source")));
+            when(reviews.snapshot(afterQuestion)).thenReturn(changedSource);
+            var incompatible = service.revise(command("source-revision", oldHash, true, patch, null, null));
+            assertEquals("DEPENDENT_QUESTIONS", incompatible.reasonCode());
+            assertEquals(List.of(true, true, false, true), outcomes);
+            assertNull(ledger.prepared("source-revision"));
+
+            when(reviews.current(41L, true)).thenReturn(beforeQuestion, afterQuestion);
+            when(reviews.snapshot(afterQuestion)).thenReturn(after);
+            when(proofs.preservesCurrentChildren(41L, previous)).thenReturn(false);
+            var interruptedChain = service.revise(command("missing-frozen-anchor", oldHash, true, patch, null, null));
+            assertEquals("DEPENDENT_QUESTIONS", interruptedChain.reasonCode());
+            assertEquals(List.of(true, true, false, true, true), outcomes);
+            assertNull(ledger.prepared("missing-frozen-anchor"));
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -125,6 +152,7 @@ class KbReviewedQuestionRevisionTest {
         question.setStatus("READY");
         question.setCreationKind("EXTRACTED");
         question.setDifficulty("MEDIUM");
+        question.setV2RecordJson("{\"schemaVersion\":\"kb-question-records/v2\",\"metadata\":{}}");
         question.setRowVersion(rowVersion);
         return question;
     }

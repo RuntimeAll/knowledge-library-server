@@ -186,6 +186,10 @@ public class KbReviewProofs {
         return lineage.validBinding(child) != null;
     }
 
+    boolean preservesCurrentChildren(Long parentId, ReviewModels.Prepared priorApproval) {
+        return lineage.preservesCurrentChildren(parentId, priorApproval);
+    }
+
     ReviewModels.PublicationLineageEvidence publicationLineage(Long questionId) {
         KbQuestion question = fullQuestion(questionId);
         if (!"DERIVED".equals(question.getCreationKind())) { return null; }

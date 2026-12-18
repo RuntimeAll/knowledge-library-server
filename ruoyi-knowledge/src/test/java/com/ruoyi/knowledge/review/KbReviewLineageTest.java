@@ -177,6 +177,91 @@ class KbReviewLineageTest {
         assertNull(graph.lineage.publicationEvidence(graph.frozen.get(0).question()));
     }
 
+    @Test
+    void frozenChildAcceptsOnlyCompatibleConfirmedRevisionsOfUsableParent() {
+        var graph = graph(2, false, false);
+        var oldParent = graph.approvals.get("approve-2");
+        var child = graph.frozen.get(0).question();
+        var parent = new KbQuestion();
+        parent.setId(2L);
+        parent.setRowVersion(3L);
+        parent.setStatus("READY");
+        parent.setCreationKind("AUTHORED");
+        parent.setDifficulty("HARD");
+        parent.setContentRevisionId(702L);
+        var originalFacts = oldParent.after().facts();
+        var finalFacts = new ArrayList<>(originalFacts);
+        finalFacts.add(new ReviewModels.Fact("CONTENT", "2", "updated-difficulty"));
+        var first = reviewedApproval("change-1", oldParent.operationId(), oldParent.after(),
+                new ReviewModels.Snapshot("2", "2", "READY", "intermediate", originalFacts));
+        var second = reviewedApproval("change-2", first.operationId(), first.after(),
+                new ReviewModels.Snapshot("2", "3", "READY", KbQuestionFingerprint.content(parent), finalFacts));
+        graph.approvals.put(first.operationId(), first);
+        graph.approvals.put(second.operationId(), second);
+        when(graph.ledger.revisionEvidence(first)).thenReturn(archived(first, 701L));
+        when(graph.ledger.revisionEvidence(second)).thenReturn(archived(second, 702L));
+        when(graph.mapper.facts(1L)).thenReturn(graph.frozen.get(0).facts());
+        when(graph.mapper.facts(2L)).thenReturn(finalFacts);
+        when(graph.questions.selectById(2L)).thenReturn(parent);
+        when(graph.questions.selectKpIds(2L)).thenReturn(null);
+        when(graph.questions.selectAssetIds(2L)).thenReturn(null);
+        when(graph.mapper.importIdentityMatches(any())).thenReturn(1);
+        when(graph.mapper.frozenParentMatches(1L, 2L)).thenReturn(1);
+        when(graph.mapper.usableIds(org.mockito.ArgumentMatchers.eq(List.of(2L)), anyString())).thenReturn(List.of(2L));
+
+        assertEquals("binding-1", graph.lineage.validBinding(child).bindingId());
+        parent.setStatus("RETIRED");
+        assertNull(graph.lineage.validBinding(child));
+        parent.setStatus("READY");
+        when(graph.mapper.usableIds(org.mockito.ArgumentMatchers.eq(List.of(2L)), anyString())).thenReturn(List.of());
+        assertNull(graph.lineage.validBinding(child));
+        when(graph.mapper.usableIds(org.mockito.ArgumentMatchers.eq(List.of(2L)), anyString())).thenReturn(List.of(2L));
+        when(graph.ledger.terminal(first.operationId())).thenReturn(new ReviewModels.Terminal(first.operationId(), "a", "ABORTED"));
+        assertNull(graph.lineage.validBinding(child));
+        when(graph.ledger.terminal(first.operationId())).thenReturn(new ReviewModels.Terminal(first.operationId(), "a", "CONFIRMED"));
+        var unrelated = reviewedApproval(first.operationId(), null, first.before(), first.after());
+        graph.approvals.put(unrelated.operationId(), unrelated);
+        when(graph.ledger.revisionEvidence(unrelated)).thenReturn(archived(unrelated, 701L));
+        assertNull(graph.lineage.validBinding(child));
+    }
+
+    @Test
+    void currentChildCanRequireAnOlderFreezeThanTheLatestApproval() {
+        var graph = graph(2, false, false);
+        var parent = graph.frozen.get(1);
+        var child = graph.frozen.get(0);
+        var direct = new com.ruoyi.knowledge.domain.KbDerivation();
+        direct.setChildQuestionId(1L);
+        when(graph.questions.selectById(1L)).thenReturn(child.question());
+        when(graph.questions.selectById(2L)).thenReturn(parent.question());
+        when(graph.questions.selectChildren(2L)).thenReturn(List.of(direct));
+        when(graph.questions.selectKpIds(2L)).thenReturn(null);
+        when(graph.questions.selectAssetIds(2L)).thenReturn(null);
+        when(graph.mapper.facts(1L)).thenReturn(child.facts());
+        when(graph.mapper.facts(2L)).thenReturn(parent.facts());
+        when(graph.mapper.importIdentityMatches(any())).thenReturn(1);
+        when(graph.mapper.frozenParentMatches(1L, 2L)).thenReturn(1);
+
+        var approvedAtFreeze = graph.approvals.get("approve-2");
+        var anotherApproval = new ReviewModels.Prepared("manual-reapproval", approvedAtFreeze.requestHash(), "APPROVE",
+                "reviewer", "Manual approval", ReviewPolicies.STANDARD, approvedAtFreeze.before(),
+                new ReviewModels.Snapshot("2", "3", "READY", approvedAtFreeze.after().contentHash(), parent.facts()), null);
+        assertTrue(graph.lineage.preservesCurrentChildren(2L, approvedAtFreeze));
+        assertFalse(graph.lineage.preservesCurrentChildren(2L, anotherApproval));
+    }
+
+    private static ReviewModels.Prepared reviewedApproval(String id, String priorId,
+            ReviewModels.Snapshot before, ReviewModels.Snapshot after) {
+        return new ReviewModels.Prepared(id, "a".repeat(64), "APPROVE", "material-account", ReviewedQuestionRevision.reason(priorId),
+                ReviewPolicies.STANDARD, before, after, null, ReviewedQuestionRevision.CATEGORY_PREFIX + "b".repeat(64),
+                List.of(), List.of(), List.of());
+    }
+
+    private static ReviewedQuestionRevision.ArchivedEvidence archived(ReviewModels.Prepared approval, long revisionId) {
+        return new ReviewedQuestionRevision.ArchivedEvidence(approval.operationId(), approval.requestHash(), revisionId,
+                "c".repeat(64), new ReviewedQuestionRevision.Evidence("reviewer", "1".repeat(64), "2".repeat(64), "3".repeat(64)));
+    }
+
     private static Graph graph(int count, boolean cycle, boolean legacy) {
         return graph(count, cycle, legacy, true);
     }
