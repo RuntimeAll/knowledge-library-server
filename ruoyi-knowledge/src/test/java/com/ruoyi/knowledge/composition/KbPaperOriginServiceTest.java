@@ -5,7 +5,10 @@ import com.ruoyi.knowledge.domain.*;
 import com.ruoyi.knowledge.mapper.*;
 import com.ruoyi.knowledge.service.IKbSourceService;
 import com.ruoyi.knowledge.service.IKbCatalogService;
-import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.KbAssetServiceImpl;
+import com.ruoyi.knowledge.storage.domain.KbAsset;
+import com.ruoyi.knowledge.storage.mapper.KbAssetMapper;
+import org.springframework.transaction.PlatformTransactionManager;
 import com.ruoyi.knowledge.catalog.KbExamDetail;
 import com.ruoyi.knowledge.catalog.KbRegion;
 import com.ruoyi.knowledge.catalog.KbRegionLink;
@@ -21,7 +24,9 @@ class KbPaperOriginServiceTest {
     private final KbOccurrenceMapper occurrences = mock(KbOccurrenceMapper.class);
     private final KbQuestionMapper questions = mock(KbQuestionMapper.class);
     private final IKbCatalogService catalog = mock(IKbCatalogService.class);
-    private final IKbAssetService assets = mock(IKbAssetService.class);
+    private final KbAssetMapper assetRows = mock(KbAssetMapper.class);
+    private final KbAssetServiceImpl assets = new KbAssetServiceImpl(
+            assetRows, null, null, mock(PlatformTransactionManager.class));
     private final KbSource source = new KbSource();
     private final KbQuestion q = new KbQuestion();
     private final KbPaperOriginService service = new KbPaperOriginService(papers, materials, sources,
@@ -31,6 +36,22 @@ class KbPaperOriginServiceTest {
         when(papers.currentVersion(5)).thenReturn(2);
         assertThrows(ServiceException.class, () -> service.read(5, 1));
         verifyNoInteractions(sources);
+    }
+
+    @Test void rejectsAConcurrentStructureReplacementOrSourceRebinding() {
+        setup();
+        when(papers.currentVersion(5)).thenReturn(2, 3);
+        assertThrows(ServiceException.class, () -> service.read(5, 2));
+        verify(papers, times(2)).currentVersion(5);
+
+        when(papers.currentVersion(5)).thenReturn(2);
+        var old = new KbMaterialReference();
+        old.setSourceId(13L);
+        var replacement = new KbMaterialReference();
+        replacement.setSourceId(57L);
+        when(materials.selectReferences(5L)).thenReturn(List.of(old), List.of(replacement));
+        assertThrows(ServiceException.class, () -> service.read(5, 2));
+        verify(assetRows, never()).selectByIdForUpdate(any());
     }
 
     private void setup() {
@@ -56,6 +77,7 @@ class KbPaperOriginServiceTest {
         source.setSubject("MATH");
         source.setRowVersion(1L);
         source.setAttachments(List.of(original));
+        when(assetRows.selectById(11L)).thenReturn(asset(11L, "SOURCE_ORIGINAL", "READY"));
         source.setRegions(List.of());
         when(sources.get(13L)).thenReturn(source);
         q.setStemHash("f".repeat(64));
@@ -131,8 +153,44 @@ class KbPaperOriginServiceTest {
         when(occurrences.forQuestions(List.of(4L))).thenReturn(List.of(rejected));
         assertThrows(ServiceException.class, () -> service.read(5, 2));
         when(occurrences.forQuestions(List.of(4L))).thenReturn(List.of());
-        when(assets.requireOriginal(11L)).thenThrow(new ServiceException("资产未就绪", 409));
+        when(assetRows.selectById(11L)).thenReturn(asset(11L, "SOURCE_ORIGINAL", "DELETED"));
         assertThrows(ServiceException.class, () -> service.read(5, 2));
+        when(assetRows.selectById(11L)).thenReturn(asset(11L, "QUESTION_IMAGE", "READY"));
+        assertThrows(ServiceException.class, () -> service.read(5, 2));
+        verify(assetRows, never()).selectByIdForUpdate(any());
+    }
+
+    @Test void originalAndDistinctVerificationEvidenceUseOnlyNonLockingReads() {
+        setup();
+        var proof = new KbSourceAttachment();
+        proof.setAssetId(17L);
+        proof.setRole("EVIDENCE");
+        proof.setSourceId(13L);
+        source.setAttachments(List.of(source.getAttachments().get(0), proof));
+        var exam = new KbExamDetail();
+        exam.setEvidenceAssetId(17L);
+        source.setExamDetail(exam);
+        when(catalog.realExam(source)).thenReturn(true);
+        when(occurrences.forQuestions(List.of(4L))).thenReturn(List.of(verifiedRef(10, 13)));
+        when(assetRows.selectById(17L)).thenReturn(asset(17L, "SOURCE_ORIGINAL", "READY"));
+
+        var origin = service.read(5, 2);
+        assertTrue(origin.positions().get(0).verifiedExam());
+        verify(assetRows).selectById(11L);
+        verify(assetRows).selectById(17L);
+        verify(assetRows, never()).selectByIdForUpdate(any());
+
+        when(assetRows.selectById(17L)).thenReturn(asset(17L, "SOURCE_ORIGINAL", "DELETED"));
+        assertThrows(ServiceException.class, () -> service.read(5, 2));
+        verify(assetRows, never()).selectByIdForUpdate(any());
+    }
+
+    private static KbAsset asset(Long id, String purpose, String status) {
+        var row = new KbAsset();
+        row.setAssetId(id);
+        row.setPurpose(purpose);
+        row.setStatus(status);
+        return row;
     }
 
     @Test void conflictingExamFieldsDoNotSilentlyOverrideTheCatalogue() {

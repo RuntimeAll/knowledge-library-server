@@ -8,13 +8,13 @@ import com.ruoyi.knowledge.domain.KbOccurrence;
 import com.ruoyi.knowledge.domain.KbSource;
 import com.ruoyi.knowledge.service.IKbCatalogService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.domain.KbAsset;
 import com.ruoyi.knowledge.mapper.KbCompositionMapper;
 import com.ruoyi.knowledge.mapper.KbMaterialMapper;
 import com.ruoyi.knowledge.mapper.KbOccurrenceMapper;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
 import com.ruoyi.knowledge.service.IKbSourceService;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -55,14 +55,11 @@ public class KbPaperOriginService {
                          String authenticityStatus, List<Region> regions, List<String> originalAssetIds,
                          List<Position> positions, Archive importArchive) {}
 
-    @Transactional(readOnly = true)
     public Origin read(long id, int version) {
         if (id <= 0 || version <= 0) throw new ServiceException("卷号和结构版本必须是正整数", 400);
         // The reference table is keyed by material, not version. Never project its current link onto an old revision.
         require(Objects.equals(papers.currentVersion(id), version), "原卷绑定只适用于当前结构版本");
-        var links = materials.selectReferences(id);
-        require(links.size() == 1 && links.get(0).getSourceId() != null, "缺少唯一原卷来源");
-        long sourceId = links.get(0).getSourceId();
+        long sourceId = boundSourceId(id);
         var source = sources.get(sourceId);
         require(source != null && Objects.equals(source.getId(), sourceId) && source.getRowVersion() != null
                 && "EXAM".equals(source.getSourceKind()) && !blank(source.getSubject()) && !blank(source.getTitle())
@@ -74,12 +71,14 @@ public class KbPaperOriginService {
                 .filter(a -> Objects.equals(a.getSourceId(), sourceId) && a.getAssetId() != null)
                 .map(a -> a.getAssetId().toString()).distinct().toList();
         require(!originals.isEmpty(), "来源缺少原件");
-        originals.forEach(assetId -> assets.requireOriginal(Long.valueOf(assetId)));
+        originals.forEach(assetId -> requireReadableOriginal(Long.valueOf(assetId)));
         // A catalogue label alone is not a current verification. Check the source's own identity and evidence.
         boolean verifiedSource = catalog.realExam(source) && exam != null && exam.getEvidenceAssetId() != null
                 && source.getAttachments().stream().anyMatch(a -> Objects.equals(a.getSourceId(), sourceId)
                         && Objects.equals(a.getAssetId(), exam.getEvidenceAssetId()));
-        if (verifiedSource) assets.requireReady(exam.getEvidenceAssetId());
+        if (verifiedSource && !originals.contains(exam.getEvidenceAssetId().toString())) {
+            readReadyAsset(exam.getEvidenceAssetId());
+        }
         var body = JSON.parseObject(papers.version(id, version));
         var slots = slots(body);
         require(!slots.isEmpty(), "试卷没有题位");
@@ -127,11 +126,38 @@ public class KbPaperOriginService {
                     : title.contains("模拟") ? "MOCK" : null;
             basis = purpose == null ? "UNKNOWN" : "TITLE";
         }
+        var regions = regions(source);
+        var importArchive = archive(id, version, body, slots);
+        // This read spans multiple independent queries. Detect a concurrent rebind or structure replacement.
+        require(boundSourceId(id) == sourceId && Objects.equals(papers.currentVersion(id), version),
+                "原卷结构版本或来源绑定已变化");
         return new Origin(Long.toString(id), version, Long.toString(sourceId), source.getRowVersion().toString(),
                 source.getTitle(), source.getSubject(), grade, exam == null ? null : exam.getTerm(),
                 exam == null ? null : exam.getAcademicYearStart(), year, purpose, basis,
-                exam == null ? null : exam.getPaperNature(), source.getAuthenticityStatus(), regions(source),
-                originals, List.copyOf(positions), archive(id, version, body, slots));
+                exam == null ? null : exam.getPaperNature(), source.getAuthenticityStatus(), regions,
+                originals, List.copyOf(positions), importArchive);
+    }
+
+    private long boundSourceId(long id) {
+        var links = materials.selectReferences(id);
+        require(links.size() == 1 && links.get(0).getSourceId() != null, "缺少唯一原卷来源");
+        return links.get(0).getSourceId();
+    }
+
+    private void requireReadableOriginal(Long assetId) {
+        var asset = readReadyAsset(assetId);
+        if (!"SOURCE_ORIGINAL".equals(asset.getPurpose()) && !"PRODUCT_ORIGINAL".equals(asset.getPurpose())) {
+            throw new ServiceException("来源和成品须引用原件资产，题图或导入中间文件不能作为原件", 400);
+        }
+    }
+
+    private KbAsset readReadyAsset(Long assetId) {
+        // Write-side guards lock the asset row. A provenance snapshot reads the same state without taking a write lock.
+        var asset = assets.getAsset(assetId);
+        if (!"READY".equals(asset.getStatus())) {
+            throw new ServiceException("文件尚未就绪或已删除");
+        }
+        return asset;
     }
 
     private static <T> T consistent(T legacy, T current, String field) {
