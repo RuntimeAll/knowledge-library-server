@@ -14822,6 +14822,283 @@
         "rows[].topicKeywords[]": "单个纯关键词。"
       }
     },
+    "publication.xhsFeedbackWrite": {
+      "group": "product",
+      "action": "WRITE",
+      "summary": "记录小红书销售与笔记观测",
+      "responsibility": "按原发布稿与版本追加单个商品及关联笔记的脱敏快照，区分订单检索结果、支付与退款。",
+      "prdRefs": [
+        "PRD-018",
+        "PRD-012"
+      ],
+      "contractRefs": [
+        "docs/XIAOHONGSHU-LEDGER.md",
+        ".prd_ccw/PRD-018/bug/KBM-080-接口交付.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:publication:edit')",
+      "invocationRules": {
+        "limits": "单批 1 MiB 以内，一个商品，最多 40 条笔记。仅提交脱敏汇总，金额为人民币分。未知值保留 null，零表示确实观测到零。",
+        "idempotency": "相同采样键及内容复用原记录，内容不一致时拒绝覆盖。",
+        "recovery": "超时先按原键查询，核实后再决定是否续办。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "无相应发布稿或账号访问权限。",
+          "recovery": "核对业务身份、原发布稿以及老师与账号的绑定。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "同一批次已有不同内容。",
+          "recovery": "用原发布稿 ID 和原批次键查证后再操作。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "请求结构、时点、字段值或采样证据有误。",
+          "recovery": "核对脱敏记录、原始采样时间与版本。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 413,
+          "condition": "请求超过 1 MiB。",
+          "recovery": "仅提交本批的指标和证据摘要。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "batchKey": "f055de12e4e8de4addfa01e3d8e7affc5da2880dae097b92085a94cb804b186b",
+          "publicationId": "900012",
+          "contentVersion": 3,
+          "status": "RECORDED",
+          "observation": {
+            "batchKey": "f055de12e4e8de4addfa01e3d8e7affc5da2880dae097b92085a94cb804b186b",
+            "contentVersion": 3,
+            "capturedAt": "2026-01-01T08:00:00+08:00",
+            "salesAsOf": "2026-01-01T08:00:00+08:00",
+            "slot": "AM",
+            "evidenceSha256": "50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c",
+            "accountSold": null,
+            "followers": null,
+            "product": {
+              "key": "sale-900012-v3",
+              "name": "示例专项",
+              "priceFen": 690,
+              "source": "个人售卖-我卖出的",
+              "orderMatches": 0,
+              "actual_transaction_sales": null,
+              "paid_orders": null,
+              "paid_units": null,
+              "completed_orders": null,
+              "refund_orders": null,
+              "refund_units": null,
+              "paid_amount": null,
+              "refund_amount": null,
+              "net_received": null
+            },
+            "notes": [
+              {
+                "key": "2025-12-31-PM",
+                "title": "示例题",
+                "topic": "示例专项",
+                "url": "https://xhslink.com/o/EXAMPLE",
+                "publishedAt": "2025-12-31T20:00:00+08:00",
+                "source": "创作者中心-笔记分析详情",
+                "reads": 5,
+                "impressions": null,
+                "likes": 1,
+                "favorites": null,
+                "comments": 0,
+                "clicks": null,
+                "attributedPaid": null
+              }
+            ]
+          },
+          "metricCount": 19
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "同一批次已有不同内容",
+        "data": {
+          "errorCode": "OBSERVATION_CONFLICT",
+          "retryable": false,
+          "issues": [],
+          "operation": null
+        }
+      },
+      "requestExample": {
+        "batchKey": "f055de12e4e8de4addfa01e3d8e7affc5da2880dae097b92085a94cb804b186b",
+        "contentVersion": 3,
+        "capturedAt": "2026-01-01T08:00:00+08:00",
+        "salesAsOf": "2026-01-01T08:00:00+08:00",
+        "slot": "AM",
+        "evidenceSha256": "50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c",
+        "accountSold": null,
+        "followers": null,
+        "product": {
+          "key": "sale-900012-v3",
+          "name": "示例专项",
+          "priceFen": 690,
+          "source": "个人售卖-我卖出的",
+          "orderMatches": 0,
+          "actual_transaction_sales": null,
+          "paid_orders": null,
+          "paid_units": null,
+          "completed_orders": null,
+          "refund_orders": null,
+          "refund_units": null,
+          "paid_amount": null,
+          "refund_amount": null,
+          "net_received": null
+        },
+        "notes": [
+          {
+            "key": "2025-12-31-PM",
+            "title": "示例题",
+            "topic": "示例专项",
+            "url": "https://xhslink.com/o/EXAMPLE",
+            "publishedAt": "2025-12-31T20:00:00+08:00",
+            "source": "创作者中心-笔记分析详情",
+            "reads": 5,
+            "impressions": null,
+            "likes": 1,
+            "favorites": null,
+            "comments": 0,
+            "clicks": null,
+            "attributedPaid": null
+          }
+        ]
+      },
+      "parameterDescriptions": {
+        "id": "知识库发布稿 ID。",
+        "batchKey": "由发布稿 ID、内容版本和 UTC 观测时间确定的 64 位十六进制批次键。",
+        "contentVersion": "观测指向的发布稿内容版本。",
+        "capturedAt": "带 +08:00 时区的北京时间。",
+        "salesAsOf": "当批商品销售核验的北京时间。",
+        "evidenceSha256": "原始观测证据的 SHA-256。",
+        "data.status": "RECORDED 为已记录，UNCHANGED 为相同请求，VERIFIED 为查回。",
+        "data.metricCount": "本批记录的指标数。",
+        "data.observation": "脱敏的原观测。"
+      }
+    },
+    "publication.xhsFeedbackRead": {
+      "group": "product",
+      "action": "READ",
+      "summary": "按批次查回小红书观测",
+      "responsibility": "核对账号和原发布稿的访问范围，按批次读取已记录的观测回执。",
+      "prdRefs": [
+        "PRD-018",
+        "PRD-012"
+      ],
+      "contractRefs": [
+        "docs/XIAOHONGSHU-LEDGER.md",
+        ".prd_ccw/PRD-018/bug/KBM-080-接口交付.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:publication:query')",
+      "invocationRules": {
+        "limits": "仅查指定发布稿下的指定批次，无分页。",
+        "idempotency": "只读，不改动销售台账。",
+        "recovery": "超时先按原键查询，核实后再决定是否续办。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "无相应发布稿或账号访问权限。",
+          "recovery": "核对业务身份、原发布稿以及老师与账号的绑定。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "未找到回流记录。",
+          "recovery": "用原发布稿 ID 和原批次键查证后再操作。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "batchKey": "f055de12e4e8de4addfa01e3d8e7affc5da2880dae097b92085a94cb804b186b",
+          "publicationId": "900012",
+          "contentVersion": 3,
+          "status": "VERIFIED",
+          "observation": {
+            "batchKey": "f055de12e4e8de4addfa01e3d8e7affc5da2880dae097b92085a94cb804b186b",
+            "contentVersion": 3,
+            "capturedAt": "2026-01-01T08:00:00+08:00",
+            "salesAsOf": "2026-01-01T08:00:00+08:00",
+            "slot": "AM",
+            "evidenceSha256": "50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c",
+            "accountSold": null,
+            "followers": null,
+            "product": {
+              "key": "sale-900012-v3",
+              "name": "示例专项",
+              "priceFen": 690,
+              "source": "个人售卖-我卖出的",
+              "orderMatches": 0,
+              "actual_transaction_sales": null,
+              "paid_orders": null,
+              "paid_units": null,
+              "completed_orders": null,
+              "refund_orders": null,
+              "refund_units": null,
+              "paid_amount": null,
+              "refund_amount": null,
+              "net_received": null
+            },
+            "notes": [
+              {
+                "key": "2025-12-31-PM",
+                "title": "示例题",
+                "topic": "示例专项",
+                "url": "https://xhslink.com/o/EXAMPLE",
+                "publishedAt": "2025-12-31T20:00:00+08:00",
+                "source": "创作者中心-笔记分析详情",
+                "reads": 5,
+                "impressions": null,
+                "likes": 1,
+                "favorites": null,
+                "comments": 0,
+                "clicks": null,
+                "attributedPaid": null
+              }
+            ]
+          },
+          "metricCount": 19
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "未找到回流记录",
+        "data": {
+          "errorCode": "NOT_FOUND",
+          "retryable": false,
+          "issues": [],
+          "operation": null
+        }
+      },
+      "requestExample": {
+        "id": "900012",
+        "batchKey": "f055de12e4e8de4addfa01e3d8e7affc5da2880dae097b92085a94cb804b186b"
+      },
+      "parameterDescriptions": {
+        "id": "知识库发布稿 ID。",
+        "batchKey": "由发布稿 ID、内容版本和 UTC 观测时间确定的 64 位十六进制批次键。",
+        "contentVersion": "观测指向的发布稿内容版本。",
+        "capturedAt": "带 +08:00 时区的北京时间。",
+        "salesAsOf": "当批商品销售核验的北京时间。",
+        "evidenceSha256": "原始观测证据的 SHA-256。",
+        "data.status": "RECORDED 为已记录，UNCHANGED 为相同请求，VERIFIED 为查回。",
+        "data.metricCount": "本批记录的指标数。",
+        "data.observation": "脱敏的原观测。"
+      }
+    },
     "publication.get": {
       "group": "product",
       "action": "READ",

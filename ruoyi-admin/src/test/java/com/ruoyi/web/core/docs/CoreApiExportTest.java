@@ -107,6 +107,7 @@ class CoreApiExportTest {
         assertFalse(document.contains("/pipeline/"));
         assertFalse(document.contains("/approve"));
         assertFalse(document.contains("/internal-contract-fixture"));
+        assertFalse(document.contains("/xhs-feedback"));
         assertFalse(document.contains("/catalog-continuity/"));
         Path root = projectRoot();
         String digest = sourceDigest(root);
@@ -183,6 +184,9 @@ class CoreApiExportTest {
                 "GET /public/publications/material-links/{id}/{operationId}/{token}/materials",
                 "GET /public/publications/material-links/{id}/{operationId}/{token}/assets/{assetId}");
         assertTrue(exported.containsAll(expedited));
+        var xhsFeedbackRoutes = Set.of("POST /knowledge/publications/{id}/xhs-feedback",
+                "GET /knowledge/publications/{id}/xhs-feedback/{batchKey}");
+        assertTrue(exported.containsAll(xhsFeedbackRoutes));
         var continuityRoutes = Set.of("POST /knowledge/publications/{id}/catalog-continuity/baseline",
                 "POST /knowledge/publications/{id}/catalog-continuity/confirm");
         assertTrue(exported.containsAll(continuityRoutes));
@@ -216,7 +220,7 @@ class CoreApiExportTest {
         assertTrue(exported.containsAll(automaticReviewRoutes));
         var frozenRosterRoutes = Set.of("POST /knowledge/publications/{id}/freeze-roster");
         assertTrue(exported.containsAll(frozenRosterRoutes));
-        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + continuityRoutes.size()
+        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
                         + automaticReviewRoutes.size() + frozenRosterRoutes.size() + 1, exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
@@ -225,7 +229,7 @@ class CoreApiExportTest {
         assertTrue(exported.contains("POST /knowledge/client/tasks"));
         assertTrue(exported.contains("POST /knowledge/client/executions/claim"));
         assertTrue(exported.contains("GET /knowledge/experience-versions/options"));
-        assertEquals(27 + continuityRoutes.size() + frozenRosterRoutes.size(),
+        assertEquals(27 + xhsFeedbackRoutes.size() + continuityRoutes.size() + frozenRosterRoutes.size(),
                 exported.stream().filter(route -> route.contains("/publications") || route.equals("GET /p/{shareCode}")).count());
         assertTrue(exported.contains("POST /knowledge/question/{id}/approve"));
         assertFalse(exported.contains("GET /knowledge/question/list"));
@@ -236,6 +240,13 @@ class CoreApiExportTest {
         Path specification = output.resolve("backend-internal-openapi.json");
         Files.writeString(specification, io.swagger.v3.core.util.Json31.pretty(spec) + "\n");
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
+        var feedback = exportedSpec.path("paths").path("/knowledge/publications/{id}/xhs-feedback").path("post");
+        assertEquals("publication.xhsFeedbackWrite", feedback.path("operationId").asText());
+        assertEquals("@ss.hasPermi('knowledge:publication:edit')", feedback.path("x-kb-permission-rule").asText());
+        assertTrue(feedback.at("/requestBody/required").asBoolean());
+        var lookup = exportedSpec.path("paths").path("/knowledge/publications/{id}/xhs-feedback/{batchKey}").path("get");
+        assertEquals("publication.xhsFeedbackRead", lookup.path("operationId").asText());
+        assertEquals("@ss.hasPermi('knowledge:publication:query')", lookup.path("x-kb-permission-rule").asText());
         assertUniqueOperationParameters(exportedSpec);
         var deleteBlockers = exportedSpec.path("paths").path("/knowledge/experiences/{id}/delete-blockers").path("get");
         assertEquals("experience.deleteBlockers", deleteBlockers.path("operationId").asText());
