@@ -1,0 +1,1004 @@
+{
+  "records": {
+    "A": {
+      "questionId": "72135",
+      "rowVersion": "1",
+      "contentRevisionId": "269",
+      "contentHash": "5b3d3976705596265f0bec1fe9e18d67998c9d1e98d605346069025501d909c6",
+      "wholeStatusAtRead": "READY",
+      "difficultyLevel": 2,
+      "subject": "MATH",
+      "questionType": "SOLVING",
+      "primaryKpId": "3259",
+      "chapterRefs": [
+        {
+          "nodeId": "259",
+          "role": "PRIMARY"
+        }
+      ],
+      "wholeMethods": [
+        {
+          "name": "用圆规转移长度后比较",
+          "role": "MAIN"
+        }
+      ],
+      "assetIds": [
+        "70696"
+      ],
+      "commonText": "只用圆规比较长度。AB 横放，CD 斜放。铅笔脚都沿比较线的箭头方向落点。",
+      "parts": {
+        "P1": "用圆规量取 AB，把针尖放在 O 点，在比较线上标出落点 P；再用同样的方法量取 CD，标出落点 Q。",
+        "P2": "AB 和 CD 哪条更长？"
+      }
+    },
+    "B": {
+      "questionId": "72151",
+      "rowVersion": "1",
+      "contentRevisionId": "288",
+      "contentHash": "0d4bdb1c8e21250133b0350716d81f3658603a9b633ff4f0efe2c78e0e1019f9",
+      "wholeStatusAtRead": "READY",
+      "difficultyLevel": 2,
+      "subject": "MATH",
+      "questionType": "SOLVING",
+      "primaryKpId": "3259",
+      "chapterRefs": [
+        {
+          "nodeId": "259",
+          "role": "PRIMARY"
+        }
+      ],
+      "wholeMethods": [
+        {
+          "name": "用圆规转移长度后比较",
+          "role": "MAIN"
+        }
+      ],
+      "assetIds": [
+        "70727"
+      ],
+      "commonText": "线段转个方向，仍可用圆规比长短。",
+      "parts": {
+        "P1": "用圆规比一比，把 EF、GH、JK 按从短到长的顺序写下来。",
+        "P2": "把最短的一条线段转成横放，长度会变吗？"
+      }
+    },
+    "C": {
+      "questionId": "72164",
+      "rowVersion": "1",
+      "contentRevisionId": "301",
+      "contentHash": "4c9955cdfd46b30d278bf4f3eef6ec6d788f1230e2bae3936f63b434d743346b",
+      "wholeStatusAtRead": "READY",
+      "difficultyLevel": 2,
+      "subject": "MATH",
+      "questionType": "SOLVING",
+      "primaryKpId": "3259",
+      "chapterRefs": [
+        {
+          "nodeId": "259",
+          "role": "PRIMARY"
+        }
+      ],
+      "wholeMethods": [
+        {
+          "name": "用圆规转移长度后比较",
+          "role": "MAIN"
+        }
+      ],
+      "assetIds": [
+        "70750"
+      ],
+      "commonText": "甲、乙各画了圆规移动前后的样子，箭头表示移到另一处。",
+      "parts": {
+        "P1": "哪一次把开口变大了？",
+        "P2": "移动时要保持什么不变？"
+      }
+    }
+  },
+  "solutions": {
+    "S1": {
+      "target": "B/P1",
+      "revision": "288",
+      "verified": true,
+      "complete": true,
+      "main": "SIM_COMMON_START",
+      "aux": [
+        "SIM_CHECK"
+      ],
+      "steps": "同一起点转移三段，按终点顺序排序。"
+    },
+    "S2": {
+      "target": "B/P1",
+      "revision": "288",
+      "verified": true,
+      "complete": true,
+      "main": "SIM_PAIRWISE",
+      "aux": [],
+      "steps": "逐对比较并合并先后关系，不画公共比较线。"
+    },
+    "S3": {
+      "target": "B/P1",
+      "revision": "288",
+      "verified": true,
+      "complete": false,
+      "main": "SIM_CHECK",
+      "aux": [],
+      "steps": "只抽验其中一对。"
+    },
+    "S4": {
+      "target": "B/P2",
+      "revision": "288",
+      "verified": true,
+      "complete": true,
+      "main": "SIM_DIRECTION",
+      "aux": [],
+      "steps": "讨论转向对长度的影响。"
+    },
+    "S5": {
+      "target": "B/P1",
+      "revision": "SIM_OLD",
+      "verified": true,
+      "complete": true,
+      "main": "SIM_PAIRWISE",
+      "aux": [],
+      "steps": "先前版本的一份逐对比较讲解。"
+    },
+    "S6": {
+      "target": "B/P1",
+      "revision": "288",
+      "verified": false,
+      "complete": true,
+      "main": "SIM_PAIRWISE",
+      "aux": [],
+      "steps": "未经复核的逐对比较讲解。"
+    }
+  },
+  "cases": [
+    {
+      "id": "R01",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "用圆规比长短，最好是三条线段从短到长排序",
+        "requested": 2,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "context": {
+          "quantity": "上次已指定两题",
+          "delivery": "保留作图前提和原图"
+        }
+      },
+      "expected": {
+        "must": [
+          "本问实际用圆规比较长度"
+        ],
+        "prefer": [
+          "三条线段从短到长"
+        ],
+        "exclude": [],
+        "exact": [
+          "B/P1",
+          "A/P2"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 2,
+        "gap": 0,
+        "delivery": {
+          "A/P2": {
+            "requiresPartKeys": [
+              "P1"
+            ],
+            "assetIds": [
+              "70696"
+            ]
+          },
+          "B/P1": {
+            "assetIds": [
+              "70727"
+            ]
+          }
+        },
+        "reason": "“最好”影响顺序。两条比较仍满足必需条件。只考开口或方向的问不计数。"
+      }
+    },
+    {
+      "id": "R02",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "只要用圆规把三条线段从短到长排的，找两题。",
+        "requested": 2,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ]
+      },
+      "expected": {
+        "must": [
+          "实际用圆规比较",
+          "正好三条",
+          "从短到长排序"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [
+          "B/P1"
+        ],
+        "near": [
+          "A/P2"
+        ],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 1,
+        "gap": 1,
+        "reason": "A/P2 只有两条，保留差异说明。仍缺一题，不能把少一条的题补进计数。"
+      }
+    },
+    {
+      "id": "R03",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "用圆规比长短，别给我排序题，也不要只问开口的，找两道。",
+        "requested": 2,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ]
+      },
+      "expected": {
+        "must": [
+          "实际比较长度",
+          "用圆规"
+        ],
+        "prefer": [],
+        "exclude": [
+          "要求排序",
+          "只问开口"
+        ],
+        "exact": [
+          "A/P2"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 1,
+        "gap": 1,
+        "reason": "B/P1 命中排除项，不能以相近题回填。C 两问都不满足所求。"
+      }
+    },
+    {
+      "id": "R04",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "照这道的第二问再找两道，用圆规实际比长短。",
+        "requested": 2,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "context": {
+          "anchor": "A/P2",
+          "filters": "observed.anchored.request.filters"
+        }
+      },
+      "expected": {
+        "must": [
+          "本问实际用圆规比较长度"
+        ],
+        "prefer": [],
+        "exclude": [
+          "参照题本身"
+        ],
+        "exact": [
+          "B/P1"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "A/P2",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 1,
+        "gap": 1,
+        "reason": "参考 A/P2 时排除整个 A。C 虽在旧相似列表排首位，未要求实际比较。"
+      }
+    },
+    {
+      "id": "R05",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "找一道移动圆规时要保持什么不变的题。不要判断哪次开口变大。",
+        "requested": 1,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ]
+      },
+      "expected": {
+        "must": [
+          "说出移动圆规须保持不变的量"
+        ],
+        "prefer": [],
+        "exclude": [
+          "判断哪次开口变大"
+        ],
+        "exact": [
+          "C/P2"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1"
+        ],
+        "count": 1,
+        "gap": 0,
+        "reason": "同题 P1 被排除，不影响同版 P2。只展示符合的一问及必要共用材料。"
+      }
+    },
+    {
+      "id": "R06",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "找两道用圆规比长短的，最好用生活购物的情境。",
+        "requested": 2,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ]
+      },
+      "expected": {
+        "must": [
+          "本问实际用圆规比较长度"
+        ],
+        "prefer": [
+          "购物语境"
+        ],
+        "exclude": [],
+        "exact": [
+          "A/P2",
+          "B/P1"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 2,
+        "gap": 0,
+        "unordered": true,
+        "reason": "不因缺少 contextType 拦截候选。题面未体现购物，不给购物加分，两个命中不强制先后。"
+      }
+    },
+    {
+      "id": "R07",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "就找一道第 1 问要把三条线段排序、第 2 问要判断方向变化的题。",
+        "requested": 1,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ]
+      },
+      "expected": {
+        "must": [
+          "P1 三条线段排序",
+          "P2 方向变化是否影响长度",
+          "同题同版两问分别满足"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [
+          "B/P1",
+          "B/P2"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "A/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 1,
+        "gap": 0,
+        "unordered": true,
+        "reason": "明确指定同题两问，合并为一条结果并保留两问。"
+      }
+    },
+    {
+      "id": "R08",
+      "source": "snapshotReview",
+      "input": {
+        "utterance": "找一道在同一问里既要把三条线段排序，又要说方向变了长度变不变的题。",
+        "requested": 1,
+        "pool": [
+          "B/P1",
+          "B/P2"
+        ]
+      },
+      "expected": {
+        "must": [
+          "同一问三条线段排序",
+          "同一问解释方向变化对长度的影响"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [],
+        "near": [
+          "B/P1",
+          "B/P2"
+        ],
+        "pending": [],
+        "excluded": [],
+        "count": 0,
+        "gap": 1,
+        "reason": "B 的两个要求分属不同问，可单列差异，不得拼成完全符合。"
+      }
+    },
+    {
+      "id": "S01",
+      "source": "synthetic",
+      "input": {
+        "utterance": "找一道用圆规把三条线段排序的，只要二档。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "missing": [
+            "difficultyLevel",
+            "同版核定档位回执"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "实际用圆规排序三条线段",
+          "二档"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [],
+        "near": [],
+        "pending": [
+          "B/P1"
+        ],
+        "excluded": [],
+        "count": 0,
+        "gap": 1,
+        "reason": "二档是必需项。假设难度缺失且查不到同版依据，标待核，不能默认中档。"
+      }
+    },
+    {
+      "id": "S02",
+      "source": "synthetic",
+      "input": {
+        "utterance": "找一道用圆规把三条线段排序的，最好二档。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "missing": [
+            "difficultyLevel",
+            "同版核定档位回执"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "实际用圆规排序三条线段"
+        ],
+        "prefer": [
+          "二档"
+        ],
+        "exclude": [],
+        "exact": [
+          "B/P1"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [],
+        "count": 1,
+        "gap": 0,
+        "reason": "与 S01 使用相同缺值。难度只作偏好，注明未知，仍可计入。"
+      }
+    },
+    {
+      "id": "S03",
+      "source": "synthetic",
+      "input": {
+        "utterance": "这道排序题要有两种能独立讲完的解法。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "solutionRows": [
+            "S1",
+            "S2",
+            "S3"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "同版同问",
+          "两份独立完整且已核解答"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [
+          "B/P1"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [],
+        "count": 1,
+        "gap": 0,
+        "solutionIds": [
+          "S1",
+          "S2"
+        ],
+        "reason": "两解各自可独立完成。保留两份讲法，只计一道题。"
+      }
+    },
+    {
+      "id": "S04",
+      "source": "synthetic",
+      "input": {
+        "utterance": "这道排序题要有两种能独立讲完的解法。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "solutionRows": [
+            "S1",
+            "S3",
+            "S4",
+            "S5",
+            "S6"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "同版同问",
+          "两份独立完整且已核解答"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [],
+        "near": [],
+        "pending": [
+          "B/P1"
+        ],
+        "excluded": [],
+        "count": 0,
+        "gap": 1,
+        "verifiedSolutionIds": [
+          "S1"
+        ],
+        "reason": "只有 S1 已证。S3 仅验算，S4 是另一问，S5 属旧版，S6 未核，缺少第二份可用解答。"
+      }
+    },
+    {
+      "id": "S05",
+      "source": "synthetic",
+      "input": {
+        "utterance": "讲这道排序题，用逐对比较来讲，不要画公共比较线。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "solutionRows": [
+            "S1",
+            "S2"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "所选完整解答以逐对比较为主"
+        ],
+        "prefer": [],
+        "exclude": [
+          "本次讲法画公共比较线"
+        ],
+        "exact": [
+          "B/P1"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [],
+        "count": 1,
+        "gap": 0,
+        "solutionIds": [
+          "S2"
+        ],
+        "reason": "只给 S2。另一解 S1 用公共线，不据此整题剔除。"
+      }
+    },
+    {
+      "id": "S06",
+      "source": "synthetic",
+      "input": {
+        "utterance": "我只要把验算当主解法的那份完整讲解。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "solutionRows": [
+            "S1",
+            "S3"
+          ],
+          "solutionSetComplete": true
+        }
+      },
+      "expected": {
+        "must": [
+          "完整解答内 SIM_CHECK 为 MAIN"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "B/P1"
+        ],
+        "count": 0,
+        "gap": 1,
+        "solutionIds": [],
+        "reason": "S1 中验算只作辅助，S3 虽标主法但并非完整解答。已知本例解答全集仅这两行，不得跨记录拼接。",
+        "auditOnly": "此例全集给定且完整，未匹配达到要求的解答。"
+      }
+    },
+    {
+      "id": "S07",
+      "source": "synthetic",
+      "input": {
+        "utterance": "找一道不用公共比较线就能讲清楚的圆规排序题。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "solutionRows": [],
+          "solutionSetComplete": false,
+          "missing": [
+            "同版同问完整解答步骤"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "同问有完整已核讲法"
+        ],
+        "prefer": [],
+        "exclude": [
+          "所选讲法画公共比较线"
+        ],
+        "exact": [],
+        "near": [],
+        "pending": [
+          "B/P1"
+        ],
+        "excluded": [],
+        "count": 0,
+        "gap": 1,
+        "reason": "只见整题主法名称，假设拿不到已核步骤。没有看到禁止词不能证明整条讲法不用公共线。"
+      }
+    },
+    {
+      "id": "S08",
+      "source": "synthetic",
+      "input": {
+        "utterance": "找两道用圆规实际比长短的，最好从短到长排。",
+        "requested": 2,
+        "pool": [
+          "A/P2",
+          "B/P1",
+          "C/P1",
+          "C/P2"
+        ],
+        "simulate": {
+          "structured": [
+            "A/P2",
+            "B/P1",
+            "C/P1"
+          ],
+          "fullText": [
+            "B/P1",
+            "C/P2"
+          ],
+          "vector": "TIMEOUT"
+        }
+      },
+      "expected": {
+        "must": [
+          "实际用圆规比较长度"
+        ],
+        "prefer": [
+          "从短到长排序"
+        ],
+        "exclude": [],
+        "exact": [
+          "B/P1",
+          "A/P2"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 2,
+        "gap": 0,
+        "coverage": [
+          "条件",
+          "全文"
+        ],
+        "unavailable": [
+          "向量超时"
+        ],
+        "hitSources": {
+          "B/P1": [
+            "条件",
+            "全文"
+          ]
+        },
+        "reason": "向量超时仍合并条件和全文候选。展示已查范围和超时原因，B/P1 两路命中只计一次。"
+      }
+    },
+    {
+      "id": "S09",
+      "source": "synthetic",
+      "input": {
+        "utterance": "只要用圆规把三条线段从短到长排的，找两题。",
+        "requested": 2,
+        "pool": [
+          "A/P2",
+          "B/P1",
+          "C/P1"
+        ],
+        "simulate": {
+          "structured": [
+            "A/P2",
+            "B/P1"
+          ],
+          "fullText": [
+            "B/P1"
+          ],
+          "vector": [
+            "B/P1",
+            "C/P1"
+          ],
+          "currentEligibility": {
+            "B/P1": "TIMEOUT"
+          }
+        }
+      },
+      "expected": {
+        "must": [
+          "实际用圆规比较",
+          "三条",
+          "从短到长排序"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [],
+        "near": [
+          "A/P2"
+        ],
+        "pending": [
+          "B/P1"
+        ],
+        "excluded": [
+          "C/P1"
+        ],
+        "count": 0,
+        "gap": 2,
+        "unavailable": [
+          "B/P1 当前资格超时"
+        ],
+        "reason": "B/P1 已被召回但当前资格核验超时。高相似分不能代替核验。A/P2 仍差一条。"
+      }
+    },
+    {
+      "id": "S10",
+      "source": "synthetic",
+      "input": {
+        "utterance": "再查两道实际用圆规比长短的，最好是三条排序。",
+        "requested": 2,
+        "pool": [
+          "A/P1",
+          "A/P2",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "simulate": {
+          "sequence": [
+            "B/P1 曾命中",
+            "整题 B 撤回",
+            "旧索引仍返回 B/P1",
+            "重放撤回前的旧结果"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "实际用圆规比较长度"
+        ],
+        "prefer": [
+          "三条排序"
+        ],
+        "exclude": [],
+        "exact": [
+          "A/P2"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "A/P1",
+          "B/P1",
+          "B/P2",
+          "C/P1",
+          "C/P2"
+        ],
+        "count": 1,
+        "gap": 1,
+        "forbidden": [
+          "B/P1",
+          "B/P2"
+        ],
+        "historyUnchanged": true,
+        "reason": "撤回后立即排除 B，迟到的旧索引或重复响应不能让它恢复为可选。不修改历史题单和成品。"
+      }
+    },
+    {
+      "id": "S11",
+      "source": "synthetic",
+      "input": {
+        "utterance": "找一道用圆规给三条线段排序的。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "indexText": "NO_TEXT",
+          "structured": [
+            "B/P1"
+          ],
+          "fullText": [],
+          "vector": [],
+          "originalVerified": true
+        }
+      },
+      "expected": {
+        "must": [
+          "用圆规给三条线段排序"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [
+          "B/P1"
+        ],
+        "near": [],
+        "pending": [],
+        "excluded": [],
+        "count": 1,
+        "gap": 0,
+        "coverage": [
+          "条件",
+          "同版原题复核"
+        ],
+        "reason": "索引缺文字不等于题目不可用。条件找到后，已在同版原题和图上核实，可计入。"
+      }
+    },
+    {
+      "id": "S12",
+      "source": "synthetic",
+      "input": {
+        "utterance": "找一道圆规排序题，用逐对比较来讲。",
+        "requested": 1,
+        "pool": [
+          "B/P1"
+        ],
+        "simulate": {
+          "solutionRows": [
+            "S1",
+            "S2"
+          ],
+          "solutionSetComplete": true,
+          "withdrawnSolutionIds": [
+            "S2"
+          ],
+          "outdatedVectorFor": [
+            "S2"
+          ]
+        }
+      },
+      "expected": {
+        "must": [
+          "已核解答以逐对比较为主"
+        ],
+        "prefer": [],
+        "exclude": [],
+        "exact": [],
+        "near": [],
+        "pending": [],
+        "excluded": [
+          "B/P1"
+        ],
+        "count": 0,
+        "gap": 1,
+        "solutionIds": [],
+        "questionStillActive": true,
+        "reason": "仅撤回讲法 S2，S1 不满足指定主法。S2 的旧向量不再可用，原题本身仍可另查。",
+        "auditOnly": "此例全集给定且完整，未匹配达到要求的解答。"
+      }
+    }
+  ]
+}
