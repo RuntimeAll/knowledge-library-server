@@ -71,6 +71,8 @@ public class KbProduct extends com.ruoyi.knowledge.catalog.KbCatalogDocument {
         this.rowVersion = rowVersion;
     }
 
+    @tools.jackson.databind.annotation.JsonSerialize(
+            using = com.ruoyi.knowledge.delivery.DeliverySnapshotSerializer.class)
     public String getSnapshotJson() {
         return snapshotJson;
     }

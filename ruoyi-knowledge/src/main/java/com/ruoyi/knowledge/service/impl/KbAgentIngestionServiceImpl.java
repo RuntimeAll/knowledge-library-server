@@ -3,6 +3,7 @@ package com.ruoyi.knowledge.service.impl;
 import com.alibaba.fastjson2.JSON;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.domain.*;
+import com.ruoyi.knowledge.delivery.DeliveryEvidence;
 import com.ruoyi.knowledge.dto.KbAgentProductRequest;
 import com.ruoyi.knowledge.dto.KbAgentSourceRequest;
 import com.ruoyi.knowledge.layout.IKbExperienceService;
@@ -25,6 +26,7 @@ public class KbAgentIngestionServiceImpl implements IKbAgentIngestionService {
     private final IKbProductService products;
     private final IKbExperienceService experiences;
 
+    private record DeliveryProduct(KbProduct product, DeliveryEvidence deliveryEvidence) {}
     private record SourceTemplateProduct(KbProduct product, KbSourceTemplateArchive sourceTemplateArchive) {}
 
     public KbAgentIngestionServiceImpl(
@@ -74,6 +76,7 @@ public class KbAgentIngestionServiceImpl implements IKbAgentIngestionService {
     @Transactional
     public KbProduct saveProduct(KbAgentProductRequest request, String actor) {
         if (request == null || request.product() == null) throw new ServiceException("缺少成品内容", 400);
+        DeliveryEvidence.checkInput(request);
         KbProduct input = request.product();
         if (request.profile() != null) input.setProfile(request.profile());
         if (request.outlineScopes() != null) input.setOutlineScopes(request.outlineScopes());
@@ -88,11 +91,16 @@ public class KbAgentIngestionServiceImpl implements IKbAgentIngestionService {
         KbSourceTemplateArchive archive = request.sourceTemplateArchive();
         Long templateVersionId = archive == null ? null : archive.validatedVersionId();
         Object payload = archive == null ? input : new SourceTemplateProduct(input, archive);
+        if (request.deliveryEvidence() != null) {
+            payload = new DeliveryProduct(input, request.deliveryEvidence());
+        }
         KbAgentSubmission prior = claim(actor, "PRODUCT", request.externalKey(), payload);
         if (prior.getResourceId() != null) return products.get(prior.getResourceId());
         input.setCreateBy(actor);
         KbProduct saved;
-        if (archive == null) {
+        if (request.deliveryEvidence() != null) {
+            saved = products.createDelivery(input, request.deliveryEvidence());
+        } else if (archive == null) {
             saved = products.create(input);
         } else {
             archive.verifyVersion(experiences.usableVersionForArchive(

@@ -114,6 +114,11 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
             } else if (path != null) {
                 String name = name(path.name(), path.value(), parameter.getName());
                 parameters.add(parameter(name, "path", true, scalar(parameter.getParameterizedType(), name), contract));
+            } else if (query != null && api.queryFields().length > 0
+                    && parameter.getType() == org.springframework.util.MultiValueMap.class) {
+                for (String field : api.queryFields()) {
+                    parameters.add(parameter(field, "query", false, scalar(String.class, field), contract));
+                }
             } else if (query != null) {
                 String name = name(query.name(), query.value(), parameter.getName());
                 boolean file = MultipartFile.class.isAssignableFrom(parameter.getType());

@@ -1881,16 +1881,138 @@
         "data.attachments.role": "ORIGINAL/EXCERPT/EVIDENCE附件角色。"
       }
     },
+    "product.delivery": {
+      "group": "product",
+      "action": "READ",
+      "summary": "核对指定成品版本的文件和题位",
+      "responsibility": "按归档快照和当前账号查本版依据，区分正式题位、外部题单和缺项。保留旧件原状态，不补写历史，也不签发下载链接。",
+      "prdRefs": [
+        "PRD-114-05"
+      ],
+      "contractRefs": [
+        ".prd_ccw/PRD-114/PRD-114-05-选题组卷、双版交付和旧版取回/03-需求计划.md#成品版本反查"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:product:query')",
+      "invocationRules": {
+        "pagination": "单份成品一次返回可见题位。",
+        "limits": "版次和资产号成对，作品、版本、成员号同时填写。可带文件摘要。查询字段不得重复。模板、题位、卷和文件分别沿用原权限。",
+        "idempotency": "只读，无提交键。",
+        "concurrency": "查询时核实版本和文件归属，取件时另核权限。",
+        "partialSuccess": "PARTIAL 看 gaps。UNRECORDED 只说明未登记题位。",
+        "recovery": "按同一成品号重新核实原始记录，禁止自动替换为新版。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "选择条件无效",
+          "message": "选择条件无效",
+          "retryable": false,
+          "recovery": "核对题单所指版本和资产。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "没有查询权限",
+          "message": "没有查询权限",
+          "retryable": false,
+          "recovery": "核对当前账号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "未找到成品",
+          "message": "未找到成品",
+          "retryable": false,
+          "recovery": "核对本次原成品号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "版次或文件不一致",
+          "message": "版次或文件不一致",
+          "retryable": false,
+          "recovery": "保留原件，重新读取本版依据。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "productId": "9002627",
+          "versionNo": 1,
+          "assetId": "9012627",
+          "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "fileName": "旧件.pdf",
+          "size": 64002,
+          "workId": null,
+          "versionId": null,
+          "memberId": null,
+          "audienceRole": "COMBINED",
+          "catalogStatus": "DRAFT",
+          "sourceVisibility": "UNKNOWN",
+          "answerLayout": "UNKNOWN",
+          "template": {
+            "experienceId": "40",
+            "templateVersionId": "70",
+            "versionNo": 1,
+            "definitionHash": "8def31b93e2a79fcef5a286d12b91520cbe5ae305fc15ed69a8d3f67ed3606af",
+            "sourceAssetId": null,
+            "sourceSha256": null,
+            "binding": "MANUAL"
+          },
+          "status": "UNRECORDED",
+          "gaps": [
+            "ROSTER_MISSING",
+            "MANUAL_BINDING_ONLY",
+            "LAYOUT_UNKNOWN"
+          ],
+          "items": [],
+          "pageCount": null,
+          "rosterSha256": null,
+          "reviewRef": null,
+          "download": {
+            "kind": "ASSET"
+          }
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "版次或文件不一致"
+      },
+      "requestExample": {
+        "id": "9002627",
+        "assetId": "9012627",
+        "versionNo": "1"
+      },
+      "parameterDescriptions": {
+        "id": "成品编号",
+        "assetId": "本版原文件资产号",
+        "versionNo": "正整数成品版次",
+        "sha256": "原文件 SHA-256",
+        "workId": "作品编号",
+        "versionId": "作品版本编号",
+        "memberId": "成员编号",
+        "code": "业务结果码",
+        "msg": "结果说明",
+        "data": "本版可见的交付依据",
+        "data.status": "题位证据状态",
+        "data.items": "按原序列出的本版可见题位",
+        "data.gaps": "缺项和访问限制",
+        "data.download.kind": "原下载入口种类"
+      }
+    },
     "product.archive": {
       "group": "product",
       "action": "WRITE",
       "summary": "幂等归档成品原件",
-      "responsibility": "为已上传文件建立成品及独立版本链，冻结实际题单、参考来源和生成专项事实。未知题单可UNKNOWN归档；文件或题单变更需新成品版本，不改历史原字节。 显式题单或专项题单归档前统一验证当前完整批准资格；UNKNOWN无题单仍可归档。 PRD-012：成品与完整题单归档后可作为发布资料引用；可用性接受有效 PRD010 或受控 PRD012 批准，不能只看 READY。 PRD-015-03：旧product为不可变文件版本；主内容归档自动登记主成品，primaryProductId可明确答案父题目，未配对答案不生成独立主入口。可冻结本机出件使用的已发布源模板版本、入口文件及成品摘要。",
+      "responsibility": "为已上传文件建立成品及独立版本链，冻结实际题单、参考来源和生成专项事实。未知题单可UNKNOWN归档；文件或题单变更需新成品版本，不改历史原字节。 显式题单或专项题单归档前统一验证当前完整批准资格；UNKNOWN无题单仍可归档。 PRD-012：成品与完整题单归档后可作为发布资料引用；可用性接受有效 PRD010 或受控 PRD012 批准，不能只看 READY。 PRD-015-03：旧product为不可变文件版本；主内容归档自动登记主成品，primaryProductId可明确答案父题目，未配对答案不生成独立主入口。可冻结本机出件使用的已发布源模板版本、入口文件及成品摘要。自用打卡草稿可单独附 deliveryEvidence 制作依据，保留 UNKNOWN 和空冻结题单，同键替换依据会被拒绝。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
         "PRD-012",
-        "PRD-015"
+        "PRD-015",
+        "PRD-114-05"
       ],
       "contractRefs": [
         "docs/CATALOG-INTAKE.md",

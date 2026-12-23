@@ -10,6 +10,8 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONWriter;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.catalog.*;
+import com.ruoyi.knowledge.delivery.DeliveryEvidence;
+import com.ruoyi.knowledge.delivery.DeliveryVerifier;
 import com.ruoyi.knowledge.domain.KbMaterial;
 import com.ruoyi.knowledge.domain.KbProduct;
 import com.ruoyi.knowledge.layout.KbSourceTemplateArchive;
@@ -32,6 +34,7 @@ import java.util.LinkedHashMap;
 @Service
 public class KbProductServiceImpl implements IKbProductService {
     private final KbProductMapper mapper;
+    private final DeliveryVerifier delivery;
     private final KbMaterialMapper materials;
     private final IKbAssetService assets;
     private final IKbMaterialService materialService;
@@ -46,6 +49,15 @@ public class KbProductServiceImpl implements IKbProductService {
             IKbMaterialService materialService,
             IKbCatalogService catalog, com.ruoyi.knowledge.review.KbReviewService reviews,
             com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar library) {
+        this(mapper, materials, assets, materialService, catalog, reviews, library, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public KbProductServiceImpl(KbProductMapper mapper, KbMaterialMapper materials, IKbAssetService assets,
+            IKbMaterialService materialService, IKbCatalogService catalog,
+            com.ruoyi.knowledge.review.KbReviewService reviews,
+            com.ruoyi.knowledge.productlibrary.ProductLibraryRegistrar library, DeliveryVerifier delivery) {
+        this.delivery = delivery;
         this.mapper = mapper;
         this.materials = materials;
         this.assets = assets;
@@ -109,13 +121,20 @@ public class KbProductServiceImpl implements IKbProductService {
     @com.ruoyi.knowledge.review.KbQualityWrite
     @Transactional
     public KbProduct create(KbProduct data) {
-        return create(data, true, null);
+        return create(data, true, null, null);
+    }
+
+    @com.ruoyi.knowledge.review.KbQualityWrite
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public KbProduct createDelivery(KbProduct data, DeliveryEvidence evidence) {
+        delivery.verify(data, evidence);
+        return create(data, true, null, evidence);
     }
 
     @com.ruoyi.knowledge.review.KbQualityWrite
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public KbProduct create(KbProduct data, KbSourceTemplateArchive sourceTemplateArchive) {
-        return create(data, true, sourceTemplateArchive);
+        return create(data, true, sourceTemplateArchive, null);
     }
 
     @com.ruoyi.knowledge.review.KbQualityWrite
@@ -124,10 +143,11 @@ public class KbProductServiceImpl implements IKbProductService {
         if (data.getPrimaryProductId() != null) {
             throw new ServiceException("完整配套登记不能自动建立单件关联", 400);
         }
-        return create(data, false, null);
+        return create(data, false, null, null);
     }
 
-    private KbProduct create(KbProduct data, boolean registerStandalone, KbSourceTemplateArchive archive) {
+    private KbProduct create(KbProduct data, boolean registerStandalone, KbSourceTemplateArchive archive,
+                             DeliveryEvidence evidence) {
         if (data.getRenderJobId() != null || data.getRenderOutputKey() != null)
             throw new ServiceException("生成依据只允许由后台任务归档", 403);
         data.setTitle(text(data.getTitle(), "成品标题", 300));
@@ -179,10 +199,12 @@ public class KbProductServiceImpl implements IKbProductService {
             { reviews.assertUsable(data.getQuestionRefs().stream().map(KbProductQuestionRef::getQuestionId).distinct().toList()); }
         if (data.getPreviousProductId() != null) {
             KbProduct previous = get(data.getPreviousProductId());
+            if (evidence != null) { evidence.sameEditionAs(previous); }
             if (!java.util.Objects.equals(audienceRole(previous), audienceRole(data)))
                 throw new ServiceException("不同使用角色必须分别建立成品版本链", 409);
         }
         KbAsset asset = validate(data);
+        if (evidence != null) { delivery.verifyFile(data, evidence, asset); }
         if (archive != null) {
             archive.verifyFile(asset, audienceRole(data));
             if ("INLINE_ANSWER".equals(archive.role()) != (data.getPrimaryProductId() != null)) {
@@ -192,7 +214,11 @@ public class KbProductServiceImpl implements IKbProductService {
         if (data.getPrimaryProductId() != null) {
             verifyPairedSourceTemplate(data.getPrimaryProductId(), archive);
         }
-        data.setSnapshotJson(productSnapshot(data, material, archive));
+        data.setSnapshotJson(productSnapshot(data, material, archive, evidence));
+        return persistNewProduct(data, registerStandalone);
+    }
+
+    private KbProduct persistNewProduct(KbProduct data, boolean registerStandalone) {
         if (data.getPreviousProductId() != null) {
             KbProduct previous = found(mapper.selectById(data.getPreviousProductId()));
             data.setRootProductId(previous.getRootProductId());
@@ -227,7 +253,8 @@ public class KbProductServiceImpl implements IKbProductService {
         }
     }
 
-    private String productSnapshot(KbProduct data, KbMaterial material, KbSourceTemplateArchive archive) {
+    private String productSnapshot(KbProduct data, KbMaterial material, KbSourceTemplateArchive archive,
+                                   DeliveryEvidence evidence) {
         var catalogSnapshot = new KbProductCatalogSnapshot(
                 "kb-product-snapshot/v2",
                 data.getMaterialId(),
@@ -240,9 +267,13 @@ public class KbProductServiceImpl implements IKbProductService {
                 data.getQuestionRefs(),
                 data.getReferenceSources());
         String serialized = JSON.toJSONString(catalogSnapshot, JSONWriter.Feature.WriteLongAsString);
-        if (archive == null) return serialized;
+        if (archive == null && evidence == null) { return serialized; }
         var stored = JSON.parseObject(serialized);
-        stored.put("v2Archive", archive);
+        if (evidence != null) {
+            stored.put("deliveryEvidence", evidence);
+        } else {
+            stored.put("v2Archive", archive);
+        }
         return JSON.toJSONString(stored, JSONWriter.Feature.WriteLongAsString);
     }
 

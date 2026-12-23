@@ -220,9 +220,12 @@ class CoreApiExportTest {
         assertTrue(exported.containsAll(automaticReviewRoutes));
         var frozenRosterRoutes = Set.of("POST /knowledge/publications/{id}/freeze-roster");
         assertTrue(exported.containsAll(frozenRosterRoutes));
+        var deliveryRoutes = Set.of("GET /knowledge/product/{id}/delivery");
+        assertTrue(exported.containsAll(deliveryRoutes));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
-                        + automaticReviewRoutes.size() + frozenRosterRoutes.size() + 1, exported.size());
+                        + automaticReviewRoutes.size() + frozenRosterRoutes.size() + deliveryRoutes.size() + 1,
+                exported.size());
         assertEquals(36 + java.util.stream.Stream.concat(prd102.stream(), followupRoutes.stream())
                         .filter(route -> route.contains("/task-center/")).count(),
                 exported.stream().filter(route -> route.contains("/task-center/")).count());
@@ -240,6 +243,11 @@ class CoreApiExportTest {
         Path specification = output.resolve("backend-internal-openapi.json");
         Files.writeString(specification, io.swagger.v3.core.util.Json31.pretty(spec) + "\n");
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
+        var delivery = exportedSpec.path("paths").path("/knowledge/product/{id}/delivery").path("get");
+        assertEquals("product.delivery", delivery.path("operationId").asText());
+        var names = new java.util.HashSet<String>();
+        delivery.path("parameters").forEach(p -> names.add(p.path("name").asText()));
+        assertEquals(Set.of("id", "versionNo", "assetId", "sha256", "workId", "versionId", "memberId"), names);
         var feedback = exportedSpec.path("paths").path("/knowledge/publications/{id}/xhs-feedback").path("post");
         assertEquals("publication.xhsFeedbackWrite", feedback.path("operationId").asText());
         assertEquals("@ss.hasPermi('knowledge:publication:edit')", feedback.path("x-kb-permission-rule").asText());

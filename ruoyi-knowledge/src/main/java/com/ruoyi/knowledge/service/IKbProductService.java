@@ -1,5 +1,6 @@
 package com.ruoyi.knowledge.service;
 
+import com.ruoyi.knowledge.delivery.DeliveryEvidence;
 import com.ruoyi.knowledge.domain.KbProduct;
 import com.ruoyi.knowledge.layout.KbSourceTemplateArchive;
 
@@ -13,6 +14,7 @@ public interface IKbProductService {
     KbProduct get(Long id);
 
     KbProduct create(KbProduct data);
+    KbProduct createDelivery(KbProduct data, DeliveryEvidence evidence);
     KbProduct create(KbProduct data, KbSourceTemplateArchive sourceTemplateArchive);
 
     /** Used only inside a guarded transaction that registers the complete work version. */
