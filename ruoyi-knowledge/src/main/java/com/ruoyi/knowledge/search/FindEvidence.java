@@ -23,12 +23,12 @@ public class FindEvidence {
     public FindEvidence(DataSource source) { db = new JdbcTemplate(source); }
 
     private static final String METHODS = """
-            SELECT s.id,s.solution_key,s.solution_version,s.steps_json,s.review_status,
+            SELECT s.id,s.part_key,s.evidence_ref,s.solution_key,s.solution_version,s.steps_json,s.review_status,
                    m.id AS method_id,m.method_code,d.name,u.role,u.definition_version,u.step_ref,u.seq
             FROM (
-                SELECT id,solution_key,solution_version,steps_json,review_status,
-                    ROW_NUMBER() OVER(PARTITION BY solution_key ORDER BY solution_version DESC) AS rn
-                FROM kb_question_solution WHERE revision_id=? AND part_key=?
+                SELECT id,part_key,evidence_ref,solution_key,solution_version,steps_json,review_status,
+                    ROW_NUMBER() OVER(PARTITION BY part_key,solution_key ORDER BY solution_version DESC) AS rn
+                FROM kb_question_solution WHERE revision_id=? AND part_key IN (%s)
             ) s
             LEFT JOIN kb_question_solution_method u ON u.solution_revision_id=s.id
             LEFT JOIN kb_method m ON m.id=u.method_id AND m.subject=? AND m.status='ACTIVE'
@@ -39,6 +39,10 @@ public class FindEvidence {
             """;
 
     Facts read(Long revision,String part,String subject,List<Long> whole) {
+        return read(revision,part,subject,whole,List.of());
+    }
+
+    Facts read(Long revision,String part,String subject,List<Long> whole,List<String> prerequisites) {
         Set<Long> points = new LinkedHashSet<>();
         if (part.isEmpty() && whole!=null) { points.addAll(whole); }
         if (revision==null) { return new Facts(points,List.of(),false); }
@@ -49,9 +53,17 @@ public class FindEvidence {
         Map<Long,Path> paths = new LinkedHashMap<>();
         Set<Long> incomplete = new LinkedHashSet<>();
         boolean withdrawn = false;
-        for (Map<String,Object> row : db.queryForList(METHODS,revision,part,subject)) {
+        Map<Long,String> scopes = new LinkedHashMap<>();
+        List<Object> bind = new ArrayList<>();
+        bind.add(revision);
+        bind.add(part);
+        bind.addAll(prerequisites);
+        bind.add(subject);
+        String sql=METHODS.formatted(String.join(",",java.util.Collections.nCopies(prerequisites.size()+1,"?")));
+        for (Map<String,Object> row : db.queryForList(sql,bind.toArray())) {
+            if (conflicted(row)) { return new Facts(points,List.of(),true); }
             if (!"VERIFIED".equals(row.get("review_status"))) {
-                withdrawn |= "WITHDRAWN".equals(row.get("review_status"));
+                withdrawn |= part.equals(row.get("part_key")) && "WITHDRAWN".equals(row.get("review_status"));
                 continue;
             }
             long id = ((Number)row.get("id")).longValue();
@@ -59,6 +71,7 @@ public class FindEvidence {
                 incomplete.add(id);
                 continue;
             }
+            scopes.put(id,(String)row.get("part_key"));
             var path = paths.computeIfAbsent(id,unused -> new Path(
                     new Solution((String)row.get("solution_key"),((Number)row.get("solution_version")).intValue(),
                             new ArrayList<>(),new ArrayList<>()), String.valueOf(row.get("steps_json"))));
@@ -70,7 +83,23 @@ public class FindEvidence {
         }
         incomplete.forEach(paths::remove);
         paths.values().removeIf(p->p.summary().methodEvidence().stream().noneMatch(m->"MAIN".equals(m.role())));
+        Set<String> eligible = new LinkedHashSet<>();
+        paths.keySet().forEach(id -> eligible.add(scopes.get(id)));
+        if (!eligible.containsAll(prerequisites)) { return new Facts(points,List.of(),true); }
+        paths.keySet().removeIf(id -> !part.equals(scopes.get(id)));
         return new Facts(points,List.copyOf(paths.values()),withdrawn);
+    }
+
+    private static boolean conflicted(Map<String,Object> row) {
+        if ("CONFLICT".equals(row.get("review_status"))) { return true; }
+        String proof=String.valueOf(row.get("evidence_ref"));
+        if (!"PENDING".equals(row.get("review_status")) || !proof.startsWith("{")) { return false; }
+        try {
+            var gaps=com.alibaba.fastjson2.JSON.parseObject(proof).getJSONArray("gaps");
+            return gaps!=null && gaps.contains("CONFLICT");
+        } catch (com.alibaba.fastjson2.JSONException malformed) {
+            return true;
+        }
     }
 
     List<Long> connected(String kind,String code,String subject) {

@@ -113,7 +113,7 @@ class QuestionFinderTest {
                     inPool=true;
                     hits.add(new SearchIndex.Hit(id,p,"r:"+rev,"FULLTEXT",0.5));
                 }
-                when(proof.read(eq(rev),eq(p),eq("MATH"),any())).thenReturn(facts(sim,key,rev));
+                when(proof.read(eq(rev),eq(p),eq("MATH"),any(),any())).thenReturn(facts(sim,key,rev));
             }
             when(projections.read(q,null)).thenReturn(new KbCurrentPartProjection.Body(html.append("</div>").toString(),
                     null,keys,list(record,"assetIds"),null));
@@ -243,7 +243,7 @@ class QuestionFinderTest {
         var request=new LinkedHashMap<String,Object>(anchor);
         request.remove("partKey");
         request.put("contentHash",RECORDS.getJSONObject("A").getString("contentHash"));
-        when(proof.read(eq(269L),eq(""),eq("MATH"),any())).thenReturn(new FindEvidence.Facts(Set.of(),List.of(),false));
+        when(proof.read(eq(269L),eq(""),eq("MATH"),any(),any())).thenReturn(new FindEvidence.Facts(Set.of(),List.of(),false));
         assertEquals(null,bodies.detail(request).partKey());
         var old=questions.get(72135L);
         old.setContentRevisionId(null);

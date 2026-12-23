@@ -132,7 +132,7 @@ public class QuestionFinder {
             var channels=candidate.channels(piece.part());
             if (channels.isEmpty()) { continue; }
             var facts=plan.needsEvidence()
-                    ? evidence.read(q.getContentRevisionId(),piece.part(),q.getSubject(),q.getKpIds())
+                    ? evidence.read(q.getContentRevisionId(),piece.part(),q.getSubject(),q.getKpIds(),piece.requires())
                     : new FindEvidence.Facts(java.util.Set.of(),List.of(),false);
             var ruling=judge.check(new PartMatch.Input(piece.part(),piece.ordinal(),piece.common(),piece.prompt(),
                     q.getDifficultyLevel(),q.getQuestionType(),facts));

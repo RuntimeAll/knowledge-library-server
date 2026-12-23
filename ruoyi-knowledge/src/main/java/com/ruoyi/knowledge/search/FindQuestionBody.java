@@ -133,7 +133,7 @@ public class FindQuestionBody {
             stem.append("<div>").append(dependency.partHtml()).append("</div>");
             visible.addAll(dependency.assetIds());
         }
-        var paths=evidence.read(q.getContentRevisionId(),part,q.getSubject(),q.getKpIds()).paths();
+        var paths=evidence.read(q.getContentRevisionId(),part,q.getSubject(),q.getKpIds(),piece.requires()).paths();
         return new Detail(q.getId().toString(),q.getRowVersion().toString(),Objects.toString(q.getContentRevisionId(),null),
                 q.getContentHash(),part.isEmpty()?null:part,piece.requires(),stem.toString(),selected.partHtml(),
                 List.copyOf(visible),paths.stream().map(FindEvidence.Path::summary).toList(),true);
