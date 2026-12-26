@@ -175,7 +175,17 @@ public class SolutionLedger {
     }
 
     void decide(Entry row, Review review, Actor actor) {
-        var stamp = new Stamp(review.reviewRef(), Long.toString(actor.id()), review.decision(),
+        decide(row, review, Long.toString(actor.id()));
+    }
+
+    void certify(Entry row, Review review) {
+        current("PENDING".equals(row.status()) && "VERIFIED".equals(review.decision())
+                && !TeachingDefinitionStore.SYSTEM.equalsIgnoreCase(row.author()));
+        decide(row, review, TeachingDefinitionStore.SYSTEM);
+    }
+
+    private void decide(Entry row, Review review, String reviewer) {
+        var stamp = new Stamp(review.reviewRef(), reviewer, review.decision(),
                 Instant.now().toString(), row.stamp() == null ? null : JSON.toJSONString(row.stamp()));
         current(db.update("""
                 UPDATE kb_question_solution SET review_status=:newStatus,review_ref=:review

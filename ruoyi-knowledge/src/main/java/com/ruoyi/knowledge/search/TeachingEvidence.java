@@ -49,20 +49,15 @@ public class TeachingEvidence {
     public record Receipt(String id,int version,String status,boolean reused) {}
 
     public List<Definition> methods(String subject,String keyword) {
-        String word=text(keyword,160);
-        return db.query("""
-            SELECT m.id,m.method_code,m.subject,m.parent_code,m.status,d.definition_version,d.review_status,
-                   d.name,d.applies_when,d.reasoning,d.prerequisites,d.boundary_note
-            FROM kb_method m JOIN (
-                SELECT r.*,ROW_NUMBER() OVER (PARTITION BY r.method_id ORDER BY r.definition_version DESC) AS rn
-                FROM kb_method_revision r WHERE r.review_status='VERIFIED'
-            ) d ON d.method_id=m.id AND d.rn=1
-            WHERE m.subject=? AND m.status='ACTIVE'
-              AND (LOCATE(?,d.name)>0 OR CONVERT(m.method_code USING utf8mb4) COLLATE utf8mb4_bin=?)
-            ORDER BY m.id LIMIT 20
-            """,(r,i)->new Definition(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),
-                r.getInt(6),r.getString(7),r.getString(8),r.getString(9),r.getString(10),r.getString(11),r.getString(12)),
-                text(subject,40),word,word);
+        return methods(subject, keyword, false);
+    }
+
+    public List<Definition> methods(String subject, String keyword, boolean review) {
+        return new MethodDirectory(db).lookup(subject, keyword, review);
+    }
+
+    public MethodDirectory.Page examples(String subject, String code, String after, int limit, String author) {
+        return new MethodDirectory(db).examples(subject, code, after, limit, author);
     }
 
     private static void check(boolean ok) {

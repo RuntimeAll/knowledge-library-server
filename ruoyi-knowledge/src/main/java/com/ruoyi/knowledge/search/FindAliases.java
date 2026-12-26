@@ -67,6 +67,12 @@ public class FindAliases {
                 phrases.add(word);
             },subject,scope,input);
         }
+        if (choices.isEmpty() && input.endsWith("法")) {
+            db.query("SELECT id,name FROM (" + Kind.METHOD.query + ") names WHERE subject=? AND name=? LIMIT 21",
+                    rs -> {
+                        choices.add(new Choice("METHOD:" + rs.getString("id"), "讲法 · " + rs.getString("name")));
+                    }, subject, phrase.strip());
+        }
         if (phrases.stream().distinct().count()>1 && choices.stream().distinct().count()>1) {
             throw new ServiceException("原话同时命中不同别名，请分别指定考点或讲法，不会自动舍弃条件",400);
         }

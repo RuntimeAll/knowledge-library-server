@@ -13,6 +13,8 @@ class KbTeachingControllerTest {
         return method.getAnnotation(PreAuthorize.class).value();
     }
     @Test void lookupNeverGrantsWrite() {
+        assertTrue(gate("examples").contains("question:query"));
+        assertTrue(gate("examples").contains("question:list"));
         assertTrue(gate("methods").contains("question:query"));
         assertFalse(gate("methods").contains("question:edit"));
         assertTrue(gate("propose").contains("question:edit"));

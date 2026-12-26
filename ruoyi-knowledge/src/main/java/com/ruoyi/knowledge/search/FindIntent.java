@@ -100,7 +100,8 @@ final class FindIntent {
             intent.put(resolved.startsWith("KP:")?"POINT_ALIAS":"METHOD_ALIAS","已核别名 "+resolved,"must","本次澄清");
         }
         boolean grouped=intent.grade!=null && original.matches(".*\\s+.*");
-        if (!recognizedSubject && (resolved==null || grouped)) {
+        boolean codeOnly = request.method() != null && original.equals(request.method());
+        if (!codeOnly && !recognizedSubject && (resolved==null || grouped)) {
             String phrase = input.replaceAll("(?:必须是|只要|优先|最好是|最好)?(?:填空|选择|解答|计算|应用|探究)题?", "")
                     .replaceAll("(?:只要|最好|优先)?第?[一二两三四五1-5]档","").replaceAll("^[,。]+|[,。]+$","").replaceFirst("^(?:请|帮我|再)*(?:找(?!规律)|查|搜)(?:一下|[一二两三四五六七八九十0-9]+道)?","")
                     .replaceFirst("的?题[。?]?$","").replaceFirst("的$","");

@@ -120,7 +120,7 @@ public class SolutionService {
         return response(pin, refreshed, actor, row.id(), false, scope.ready());
     }
 
-    private static Entry latest(List<Entry> rows, Pin pin, String key) {
+    static Entry latest(List<Entry> rows, Pin pin, String key) {
         return rows.stream().filter(r -> pin.partKey().equals(r.part()) && key.equals(r.key()))
                 .findFirst().orElse(null);
     }
@@ -139,12 +139,12 @@ public class SolutionService {
         return new Saved(pin, path.strictEligible() ? "OK" : "INCOMPLETE", path.gaps(), path, reused);
     }
 
-    private static boolean conflicted(String key, List<Entry> rows) {
+    static boolean conflicted(String key, List<Entry> rows) {
         return rows.stream().filter(r -> r.part().equals(key)).anyMatch(r -> "CONFLICT".equals(r.status())
                 || ("PENDING".equals(r.status()) && r.evidence().gaps().contains("CONFLICT")));
     }
 
-    private static boolean blocked(Pin pin, List<Entry> rows) {
+    static boolean blocked(Pin pin, List<Entry> rows) {
         for (String required : pin.requiresPartKeys()) {
             if (conflicted(required, rows) || rows.stream().noneMatch(r -> r.part().equals(required)
                     && "VERIFIED".equals(r.status()) && gaps(r).isEmpty())) { return true; }
@@ -152,7 +152,7 @@ public class SolutionService {
         return false;
     }
 
-    private static Set<String> gaps(Entry row) {
+    static Set<String> gaps(Entry row) {
         var gaps = new LinkedHashSet<>(row.evidence().gaps());
         if ("CONFLICT".equals(row.status())) { gaps.add("CONFLICT"); }
         if (row.evidence().reference() == null || ("VERIFIED".equals(row.status())

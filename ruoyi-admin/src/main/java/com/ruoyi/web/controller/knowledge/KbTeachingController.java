@@ -29,8 +29,25 @@ public class KbTeachingController {
 
     @GetMapping("/methods")
     @PreAuthorize(READ)
-    public AjaxResult methods(@RequestParam String subject,@RequestParam String keyword) {
-        return AjaxResult.success(service.methods(subject,keyword));
+    public AjaxResult methods(@RequestParam String subject,@RequestParam String keyword,
+                              @RequestParam(required = false) String view) {
+        if (view != null && (!"REVIEW".equals(view) || !SecurityUtils.hasPermi("knowledge:question:edit"))) {
+            throw new com.ruoyi.common.exception.ServiceException("没有查看候选解法的权限", 403);
+        }
+        return AjaxResult.success(service.methods(subject, keyword, view != null));
+    }
+
+    @GetMapping("/examples")
+    @PreAuthorize(READ + " and @ss.hasPermi('knowledge:question:list')")
+    public AjaxResult examples(@RequestParam String subject, @RequestParam String methodCode,
+                               @RequestParam(defaultValue = "0") String after,
+                               @RequestParam(defaultValue = "20") int limit,
+                               @RequestParam(defaultValue = "false") boolean includeOwnDraft) {
+        if (includeOwnDraft && !SecurityUtils.hasPermi("knowledge:question:edit")) {
+            throw new com.ruoyi.common.exception.ServiceException("不能查看草稿", 403);
+        }
+        String author = includeOwnDraft ? SecurityUtils.getUsername() : null;
+        return AjaxResult.success(service.examples(subject, methodCode, after, limit, author));
     }
 
     @PostMapping("/methods")

@@ -76,8 +76,11 @@ class FindPool {
         Set<Long> direct=new LinkedHashSet<>();
         Map<Long,Entry> candidates=new LinkedHashMap<>();
         boolean limited=false;
+        boolean byCode = subject != null && request.method() != null && request.text().equals(request.method())
+                && plan.conditions().stream().anyMatch(c -> "METHOD_CODE".equals(c.key()) && "must".equals(c.mode()));
         try {
-            var recall=index.recall(request.text(),WINDOW);
+            var recall = byCode ? new SearchIndex.Recall(List.of(), List.of(), false)
+                    : index.recall(request.text(), WINDOW);
             limited=recall.limited();
             for (String msg:recall.gaps()) { gaps.add(describe(msg)); }
             for (var hit:recall.hits()) {
@@ -98,8 +101,8 @@ class FindPool {
                 direct.addAll(evidence.connected("METHOD",aliases.methodCode(target,subject),subject));
             }
         }
-        var ids=new LinkedHashSet<>(indexed.keySet());
-        ids.addAll(direct);
+        var ids = new LinkedHashSet<>(direct);
+        ids.addAll(indexed.keySet());
         if (!ids.isEmpty()) {
             var query=query(request,plan,subject);
             query.setIds(ids.stream().limit(96).toList());
@@ -122,7 +125,9 @@ class FindPool {
         if (anchor!=null) { candidates.remove(anchor.getId()); }
         if (points.size()>4) { limited=true; }
 
-        limited|=fallback(request,plan,subject,anchor,points,candidates,gaps,deadline);
+        if (!byCode) {
+            limited |= fallback(request, plan, subject, anchor, points, candidates, gaps, deadline);
+        }
         // Only the visible stem participates. A sibling, a solution or a whole-question tag cannot prove a match.
         var ranked=new ArrayList<Ranked>();
         for (var candidate:candidates.values()) {
