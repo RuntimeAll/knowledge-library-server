@@ -17,6 +17,11 @@ public final class LibraryModels {
     public record Outline(String outlineId, String title, String subject, String grade, String term,
                           String textbookVersion) {}
     public record Outlines(long total, List<Outline> rows) {}
+    public record ShelfNode(String id, String name) {}
+    public record ShelfRow(String id, String title, String resourceType, String currentVersionId,
+                           int currentVersionNo, List<ShelfNode> path, boolean full, boolean pure,
+                           boolean available, String reason, List<String> versionIds) {}
+    public record ShelfPage(List<ShelfRow> rows, long total, int pageNum, int pageSize) {}
     public record Revision(String draftId, String revision, JsonNode manifest, String previewBlobId) {}
     public record Preview(String spaceId, String previewBlobId) {}
     public record Part(int part, String sha256) {}
@@ -104,6 +109,9 @@ public final class LibraryModels {
         public String folderId;
     }
     public static final class FromProduct extends Write {
+        // Leave the v71 idempotency fingerprint unchanged for requests without this field.
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        public Boolean followShelf;
         public String workId;
         public String workVersionId;
         public String mainMemberId;
@@ -192,6 +200,8 @@ public final class LibraryModels {
         public boolean favorite;
         public String source;
         public String sourceWorkId;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        public String resourceType;
         public FileRef copiedFrom;
         public String latestEditionId;
         public String lastDraftId;

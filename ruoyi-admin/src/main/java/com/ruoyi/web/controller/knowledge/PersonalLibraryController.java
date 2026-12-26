@@ -19,6 +19,7 @@ import com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Revision;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.SetAnswers;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Snapshot;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfPage;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.SpaceRequest;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Upload;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Usage;
@@ -64,6 +65,13 @@ public class PersonalLibraryController {
     @GetMapping("/usage")
     @CoreApi(value="personalLibrary.usage",response=Usage.class,published=false)
     public AjaxResult usage(){return AjaxResult.success(service.usage());}
+    @GetMapping("/shelf")
+    @PreAuthorize("@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:product:list')"
+            + " and @ss.hasPermi('knowledge:product:query') and @ss.hasPermi('knowledge:asset:download')")
+    @CoreApi(value="personalLibrary.shelf",response=ShelfPage.class,published=false,queryFields={"pageNum","pageSize"})
+    public AjaxResult shelf(@RequestParam(defaultValue="1") int pageNum,@RequestParam(defaultValue="100") int pageSize){
+        return AjaxResult.success(service.shelf(pageNum,pageSize));
+    }
     @GetMapping("/outlines")
     @CoreApi(value="personalLibrary.outlines",response=Outlines.class,published=false,queryFields={"pageNum","pageSize","title"})
     public AjaxResult outlines(@RequestParam(defaultValue="1") int pageNum,@RequestParam(defaultValue="20") int pageSize,

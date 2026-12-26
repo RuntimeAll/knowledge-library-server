@@ -26,6 +26,7 @@ import com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Revision;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.SetAnswers;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Snapshot;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfPage;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.SpaceRequest;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Upload;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Usage;
@@ -72,6 +73,8 @@ public class PersonalLibraryService {
     }
     @Transactional(readOnly=true)
     public Outlines outlines(int page,int size,String title){return db.outlines(page,size,title);}
+    @Transactional(readOnly=true)
+    public ShelfPage shelf(int page,int size){return sources.shelf(page,size);}
     public Part part(String upload,int part,byte[] bytes){
         check(bytes.length<=PersonalBlobs.PART,"分段太大",413);
         return blobs.put(space(null,true).space,id(upload),part,bytes);

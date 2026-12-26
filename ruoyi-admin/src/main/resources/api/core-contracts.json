@@ -50321,11 +50321,125 @@
         "edition": "请求的具体版次标识。"
       }
     },
+    "personalLibrary.shelf": {
+      "group": "asset",
+      "action": "READ",
+      "summary": "查找可加入的书架成品",
+      "responsibility": "按登录权限分页读取书架成品，返回类型、来源路径、可加入版本和当前答案标记。不会创建个人资料。",
+      "prdRefs": [
+        "PRD-115-01"
+      ],
+      "contractRefs": [
+        "backend/docs/no225-personal-library.md",
+        ".prd_ccw/PRD-115/PRD-115-01-个人资料文件与可编辑笔迹同步/03-需求计划.md#接口清单"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:product:list') and @ss.hasPermi('knowledge:product:query') and @ss.hasPermi('knowledge:asset:download')",
+      "invocationRules": {
+        "pagination": "按 pageNum、pageSize 分页。",
+        "limits": "每页 1 至 100 条。作品标识和来源节点标识使用字符串。",
+        "idempotency": "只读，可重复请求。",
+        "concurrency": "结果对应当次读取，变更后重新核对。",
+        "partialSuccess": "不可用作品保留原因，加入时再次检查当前版本和主件。",
+        "recovery": "网络中断后保留原始请求，核对登录身份再重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "登录失效",
+          "message": "登录失效",
+          "retryable": false,
+          "recovery": "重新登录本人账号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "空间或资料未授权",
+          "message": "空间或资料未授权",
+          "retryable": false,
+          "recovery": "核对当前身份和角色权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "文件不存在或无有效关联",
+          "message": "文件不存在或无有效关联",
+          "retryable": false,
+          "recovery": "刷新本人清单，检查回收状态。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "操作内容或起始版本冲突",
+          "message": "操作内容或起始版本冲突",
+          "retryable": false,
+          "recovery": "保留本地数据，读取当前版本并确认差异。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数或文件类型无效",
+          "message": "参数或文件类型无效",
+          "retryable": false,
+          "recovery": "核对标识、内容类型及必需字段。"
+        }
+      ],
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 100
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "rows": [
+            {
+              "id": "120",
+              "title": "数学练习",
+              "resourceType": "WORKSHEET",
+              "currentVersionId": "123",
+              "currentVersionNo": 2,
+              "path": [
+                {
+                  "id": "subject:MATH",
+                  "name": "数学"
+                },
+                {
+                  "id": "outline:101",
+                  "name": "七上"
+                }
+              ],
+              "full": true,
+              "pure": false,
+              "available": true,
+              "versionIds": [
+                "123",
+                "122"
+              ]
+            }
+          ],
+          "total": 1,
+          "pageNum": 1,
+          "pageSize": 100
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "当前账号与空间不匹配"
+      },
+      "parameterDescriptions": {
+        "code": "业务返回码。",
+        "msg": "操作说明。",
+        "data": "该操作的回执或查询结果。",
+        "pageNum": "从 1 开始的页号。",
+        "pageSize": "每页 1 至 100 条，默认 100。"
+      }
+    },
     "personalLibrary.products": {
       "group": "product",
       "action": "WRITE",
       "summary": "加入授权书架版次",
-      "responsibility": "按授权引用书架成品指定版次和可读答案。",
+      "responsibility": "加入指定书架主件，或传 followShelf 为 true 按当前版本与授权路径加入本人资料并补齐历史。原有位置、稿件和本人维护的配套继续保留。",
       "prdRefs": [
         "PRD-115-01"
       ],
@@ -50338,7 +50452,7 @@
         "pagination": "单次返回，不含续页。",
         "limits": "限当前登录账号。文件长度受存储上限约束，标识最长 128 个字符。",
         "idempotency": "同一有效操作和 opId 返回原回执。",
-        "concurrency": "按身份和空间串行校验，冲突保留原数据。",
+        "concurrency": "自动归档需提交期望的当前版本。如已变更，刷新后重新确认。事务内补齐路径和可用版本。",
         "partialSuccess": "单次请求独立处理，已封存上传不代表已关联。",
         "recovery": "网络中断后保留原始请求，核对登录身份再重试。"
       },
@@ -50413,7 +50527,8 @@
         "data": "该操作的回执或查询结果。",
         "spaceId": "从当前账号初始化回执获得的空间。",
         "deviceId": "操作设备稳定标识。",
-        "opId": "同一请求重试时保持不变的操作号。"
+        "opId": "同一请求重试时保持不变的操作号。",
+        "followShelf": "可选。true 时由服务器解析当前主件、来源路径、资料类型和历史版本。省略时使用原有主件及文件夹参数。"
       }
     },
     "personalLibrary.draft": {

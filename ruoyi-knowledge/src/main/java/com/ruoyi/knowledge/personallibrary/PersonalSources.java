@@ -17,6 +17,7 @@ import com.ruoyi.knowledge.personallibrary.LibraryModels.Item;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Operation;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Slot;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfPage;
 import com.ruoyi.knowledge.productlibrary.ProductLibraryModels.ContentFile;
 import com.ruoyi.knowledge.productlibrary.ProductLibraryQueryService;
 import com.ruoyi.knowledge.service.IKbOutlineService;
@@ -36,7 +37,10 @@ final class PersonalSources {
     private final ProductLibraryQueryService products;
     private final IKbRenderService renders;
     private final IKbAssetService assets;
-    PersonalSources(IKbOutlineService outlines,ProductLibraryQueryService products,IKbRenderService renders,IKbAssetService assets) {
+    private final PersonalShelf shelf;
+    PersonalSources(IKbOutlineService outlines,ProductLibraryQueryService products,IKbRenderService renders,
+                    IKbAssetService assets,PersonalShelf shelf) {
+        this.shelf=shelf;
         this.outlines=outlines;this.products=products;this.renders=renders;this.assets=assets;
     }
     private String generated(LibraryTransaction t,String source,String parent,String name,Map<String,Folder> existing){
@@ -55,12 +59,10 @@ final class PersonalSources {
         Map<String,Folder> existing=new HashMap<>();
         for(var row:t.folders()) { if(row.outlineSourceKey!=null) { existing.put(row.outlineSourceKey,row); } }
         String subject=book.getSubject();
-        String label=Map.of("MATH","数学","SCIENCE","科学","CHINESE","语文","ENGLISH","英语","PHYSICS","物理","CHEMISTRY","化学").getOrDefault(subject,subject);
+        String label=ShelfPaths.subjectName(subject);
         if(parent==null) { parent=generated(t,"subject:"+subject,null,label,existing); }
         check(parent!=null,"先恢复已回收的学科目录",409);
-        String grade=book.getGrade();
-        String name=grade!=null && grade.matches("G[1-9]") && Set.of("FIRST","SECOND").contains(String.valueOf(book.getTerm())) ?
-                "〇一二三四五六七八九".charAt(grade.charAt(1)-'0')+("FIRST".equals(book.getTerm())?"上":"下"):book.getTitle();
+        String name=ShelfPaths.bookName(book.getGrade(),book.getTerm(),book.getTitle());
         String prefix="outline:"+book.getId();
         String root=generated(t,prefix,parent,name,existing);
         check(root!=null,"先恢复已回收的册次",409);
@@ -94,8 +96,15 @@ final class PersonalSources {
         check(Objects.equals(stored.getSha256(),expected.sha256()) && stored.getFileSize()==expected.size(),"成员摘要或大小不符",409);
         return file;
     }
+    ShelfPage shelf(int page,int size) {
+        permission();
+        check(SecurityUtils.hasPermi("knowledge:product:list"),"当前账号无权访问书架",403);
+        return shelf.list(page,size);
+    }
+
     Receipt join(LibraryTransaction t,FromProduct r){
         permission();
+        if (Boolean.TRUE.equals(r.followShelf)) { return follow(t, shelf.select(r)); }
         String work=id(r.workId),version=id(r.workVersionId),member=id(r.mainMemberId);
         var detail=products.detail(work);
         var edition=products.version(work,version);
@@ -120,13 +129,92 @@ final class PersonalSources {
                 try{verify(work,file);}catch(ServiceException unavailable){continue;}
             }
             String slot=slots.add(file.role())?file.role():file.role()+"-"+file.id();
-            e.files.add(new Slot(slot,null,file.id(),file.sha256(),""+file.size(),file.pageCount(),file.contentType(),e.itemId,e.editionId));
+            e.files.add(slot(e, slot, file));
         }
         if(e.files.size()>1) { PersonalEditions.saveAnswers(t,e,e.files); }
         t.save(e);
         if(item.latestEditionId==null || version.equals(detail.currentVersion().id())) { item.latestEditionId=e.editionId; }
         t.save(item);return Receipt.of(e);
     }
+    private static Slot slot(Edition edition, String name, ContentFile file) {
+        return new Slot(name, null, file.id(), file.sha256(), ""+file.size(), file.pageCount(),
+                file.contentType(), edition.itemId, edition.editionId);
+    }
+
+    static String personalType(String type) {
+        return switch (type) {
+            case "WORKSHEET", "DAILY_PRACTICE", "SPECIAL_PRACTICE", "VARIANT_PRACTICE" -> "练习";
+            case "EXAM_PAPER" -> "试卷";
+            case "HANDOUT" -> "讲义";
+            default -> "其他";
+        };
+    }
+
+    // The caller holds the owner's write lock. A stale or inaccessible member aborts the whole join.
+    Receipt follow(LibraryTransaction tx, PersonalShelf.Selection selected) {
+        var work = selected.row();
+        var item = tx.items().stream().filter(i -> work.id().equals(i.sourceWorkId)).findFirst().orElse(null);
+        if (item == null) {
+            item = new Item();
+            item.itemId = uuid();
+            item.title = work.title();
+            item.format = "PDF";
+            item.source = "PRODUCT";
+            item.sourceWorkId = work.id();
+            item.resourceType = work.resourceType();
+            item.typeCode = personalType(work.resourceType());
+            item.folderId = ShelfPaths.folder(tx, work.path());
+        } else {
+            check(item.trashedAt == null, "请先恢复这份资料", 409);
+            tx.checkFolder(item.folderId);
+        }
+        Map<String, Edition> previous = new HashMap<>();
+        for (var e : tx.editions()) {
+            if (item.itemId.equals(e.itemId)) { previous.put(e.workVersionId, e); }
+        }
+        Edition current = null;
+        for (var version : selected.versions()) {
+            Edition e = previous.get(version.id());
+            boolean fresh = e == null;
+            if (fresh) {
+                e = new Edition();
+                e.editionId = uuid();
+                e.itemId = item.itemId;
+                e.workId = work.id();
+                e.workVersionId = version.id();
+                e.versionLabel = "v" + version.number();
+                e.files = new ArrayList<>();
+                e.files.add(slot(e, "MAIN", verify(work.id(), version.main())));
+            }
+            // Even an explicitly cleared answer set has an ID. Never overwrite that teacher decision.
+            boolean fill = e.answerSetId == null && e.files.size() == 1 && !version.answers().isEmpty();
+            if (fill) {
+                var main = e.files.get(0);
+                check(version.main().id().equals(main.memberId()) && version.main().sha256().equals(main.sha256()),
+                        "原稿与书架主件不一致，请重新核对", 409);
+                var files = new ArrayList<>(e.files);
+                var roles = new HashSet<String>();
+                for (var answer : version.answers()) {
+                    String role = roles.add(answer.role()) ? answer.role() : answer.role() + "-" + answer.id();
+                    files.add(slot(e, role, verify(work.id(), answer)));
+                }
+                PersonalEditions.saveAnswers(tx, e, files);
+            }
+            if (fresh || fill) { tx.save(e); }
+            if (version.id().equals(work.currentVersionId())) { current = e; }
+        }
+        check(current != null, "当前版不可用，请刷新重试", 409);
+        if (!current.editionId.equals(item.latestEditionId)) {
+            item.latestEditionId = current.editionId;
+            tx.save(item);
+        }
+        var receipt = Receipt.of(current);
+        receipt.folderId = item.folderId;
+        receipt.title = item.title;
+        receipt.typeCode = item.typeCode;
+        return receipt;
+    }
+
     PersonalLibraryService.FileStream download(Edition edition,Slot slot){
         permission();
         String work=id(edition.workId);

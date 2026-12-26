@@ -230,6 +230,7 @@ class CoreApiExportTest {
                 "GET /knowledge/personal-library/trash",
                 "GET /knowledge/personal-library/usage",
                 "GET /knowledge/personal-library/outlines",
+                "GET /knowledge/personal-library/shelf",
                 "POST /knowledge/personal-library/operations",
                 "POST /knowledge/personal-library/items",
                 "POST /knowledge/personal-library/items/{itemId}/editions",
@@ -617,6 +618,23 @@ class CoreApiExportTest {
                 .andReturn().getResponse().getContentAsString();
         assertTrue(forwarded.contains("/dev-api/v3/api-docs/core"), forwarded);
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
+    void shelfRequiresLibraryAndProductAndDownloadPermissions() throws Exception {
+        String route = "/knowledge/personal-library/shelf?pageNum=1&pageSize=100";
+        mvc.perform(get(route)).andExpect(jsonPath("$.code").value(401));
+        authenticate(Set.of("knowledge:question:list", "knowledge:product:query", "knowledge:product:list"));
+        mvc.perform(get(route).header("Authorization", "Bearer isolated")).andExpect(jsonPath("$.code").value(403));
+        authenticate(Set.of("knowledge:question:list", "knowledge:product:query", "knowledge:asset:download"));
+        mvc.perform(get(route).header("Authorization", "Bearer isolated")).andExpect(jsonPath("$.code").value(403));
+        authenticate(Set.of("knowledge:question:list", "knowledge:product:query",
+                "knowledge:product:list", "knowledge:asset:download"));
+        var service = context.getBean(com.ruoyi.knowledge.personallibrary.PersonalLibraryService.class);
+        when(service.shelf(1, 100)).thenReturn(
+                new com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfPage(java.util.List.of(), 0, 1, 100));
+        mvc.perform(get(route).header("Authorization", "Bearer isolated"))
+                .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.rows").isArray());
     }
 
     @Test
