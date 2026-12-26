@@ -78,6 +78,11 @@ public final class CoreApiDocumentation implements OperationCustomizer, OpenApiC
         operation.addExtension("x-kb-business-errors", contract.businessErrors());
         operation.addExtension("x-kb-request-example", contract.requestExample());
         parameters(operation, handler.getMethod(), api, contract);
+        if ("personalLibrary.part".equals(api.value())) {
+            operation.setRequestBody(new io.swagger.v3.oas.models.parameters.RequestBody().required(true)
+                    .content(new Content().addMediaType("application/octet-stream",
+                            new MediaType().schema(new StringSchema().format("binary")))));
+        }
         responseSchemas.describe(api.response(), contract.parameterDescriptions(), switch (api.shape()) {
             case PAGE -> "rows[]";
             case ARRAY -> "data[]";

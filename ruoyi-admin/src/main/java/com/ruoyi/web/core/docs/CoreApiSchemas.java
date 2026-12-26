@@ -333,6 +333,14 @@ public final class CoreApiSchemas {
     }
 
     private void patchRequestBoundary(Class<?> bean, Schema model) {
+        if (bean == com.ruoyi.knowledge.personallibrary.LibraryModels.Commit.class
+                || bean == com.ruoyi.knowledge.personallibrary.LibraryModels.Revision.class) {
+            model.addProperty("manifest", new ObjectSchema().additionalProperties(true));
+        }
+        if (bean == com.ruoyi.knowledge.personallibrary.LibraryModels.SetAnswers.class
+                || bean == com.ruoyi.knowledge.personallibrary.LibraryModels.Copy.class) {
+            nullableProperty(model, "baseSetId");
+        }
         if (bean.getName().startsWith("com.ruoyi.knowledge.taskcenter.TaskCenterModels$") && bean.isRecord()) {
             switch (bean.getSimpleName()) {
                 case "TaskPayload" -> model.setRequired(List.of("taskId", "submissionId", "executionId", "inputHash", "inputEnvelope"));

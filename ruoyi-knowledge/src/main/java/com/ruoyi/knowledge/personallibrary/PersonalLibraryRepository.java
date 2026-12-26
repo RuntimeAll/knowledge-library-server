@@ -1,0 +1,95 @@
+package com.ruoyi.knowledge.personallibrary;
+
+import static com.ruoyi.knowledge.personallibrary.LibraryData.JSON;
+import static com.ruoyi.knowledge.personallibrary.LibraryData.check;
+import static com.ruoyi.knowledge.personallibrary.LibraryData.id;
+import static com.ruoyi.knowledge.personallibrary.LibraryData.number;
+import static com.ruoyi.knowledge.personallibrary.LibraryData.payload;
+import static com.ruoyi.knowledge.personallibrary.LibraryData.read;
+import static com.ruoyi.knowledge.personallibrary.LibraryData.uuid;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Commit;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Outline;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Outlines;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Revision;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Row;
+import java.util.List;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class PersonalLibraryRepository {
+    private final JdbcTemplate db;
+    PersonalLibraryRepository(DataSource source) { db=new JdbcTemplate(source); }
+
+    void createSpace(long user) {
+        db.update("INSERT INTO kb_personal_space(space_id,owner_user_id) VALUES(?,?) ON DUPLICATE KEY UPDATE owner_user_id=owner_user_id",uuid(),user);
+    }
+    LibraryTransaction open(long user,String expected,boolean lock) {
+        var rows=db.query("SELECT space_id,last_seq,quota_bytes FROM kb_personal_space WHERE owner_user_id=?"+(lock?" FOR UPDATE":""),
+                (rs,n)->new LibraryTransaction(this,rs.getString(1),rs.getLong(2),rs.getObject(3,Long.class)),user);
+        check(!rows.isEmpty(),"请先初始化个人空间",404);
+        var t=rows.get(0);
+        check(expected==null||t.space.equals(expected),"当前账号与空间不匹配",403);
+        return t;
+    }
+    void publish(LibraryTransaction t) {
+        db.update("UPDATE kb_personal_space SET last_seq=? WHERE space_id=?",t.seq,t.space);
+    }
+    Receipt replay(String space,String op,String hash) {
+        var old=db.query("SELECT fingerprint,receipt FROM kb_personal_operation WHERE space_id=? AND op_id=?",
+                (rs,i)->{check(hash.equals(rs.getString(1)),"操作号已用于其他内容",409);return JSON.readValue(rs.getString(2),Receipt.class);},space,op);
+        return old.isEmpty()?null:old.get(0);
+    }
+    void remember(Receipt r,String hash) {
+        db.update("INSERT INTO kb_personal_operation(space_id,op_id,fingerprint,receipt) VALUES(?,?,?,?)",
+                r.spaceId,r.opId,hash,JSON.writeValueAsString(r));
+    }
+    <T extends Row> List<T> rows(String space,String kind,Class<T> type) {
+        return db.query("SELECT payload FROM kb_personal_record WHERE space_id=? AND kind=? ORDER BY changed_seq",
+                (r,n)->read(r.getString(1),type),space,kind);
+    }
+    <T extends Row> T row(String space,String kind,String key,Class<T> type,boolean active) {
+        var rows=db.query("SELECT payload FROM kb_personal_record WHERE space_id=? AND kind=? AND record_id=?",
+                (r,n)->read(r.getString(1),type),space,kind,id(key));
+        check(!rows.isEmpty(),"找不到该资料或目录",404);
+        var r=rows.get(0);
+        check(!active||r.trashedAt==null,"请先恢复已回收的内容",409);
+        return r;
+    }
+    void save(String space,Row row,long version,long seq) {
+        if(version==0) {
+            check(db.queryForObject("SELECT COUNT(*) FROM kb_personal_record WHERE space_id=? AND kind=? AND record_id=?",
+                    Long.class,space,row.kind(),row.key())==0,"标识已被使用",409);
+            db.update("INSERT INTO kb_personal_record(space_id,kind,record_id,row_version,changed_seq,payload) VALUES(?,?,?,?,?,?)",
+                    space,row.kind(),row.key(),1,seq,payload(row));
+        } else {
+            int n=db.update("UPDATE kb_personal_record SET row_version=?,changed_seq=?,payload=? WHERE space_id=? AND kind=? AND record_id=? AND row_version=?",
+                    version+1,seq,payload(row),space,row.kind(),row.key(),version);
+            check(n==1,"记录已在其他设备更新",409);
+        }
+    }
+    Revision revision(String space,String draft,String rev) {
+        var rows=db.query("SELECT revision,manifest,preview_blob_id FROM kb_personal_revision WHERE space_id=? AND draft_id=? AND revision=?",
+            (rs,i)->new Revision(draft,rs.getString(1),JSON.readTree(rs.getString(2)),rs.getString(3)),space,draft,number(rev));
+        check(!rows.isEmpty(),"没有该版本手稿",404);
+        return rows.get(0);
+    }
+    void preview(String space,String draft,String rev,String blob) {
+        check(db.update("UPDATE kb_personal_revision SET preview_blob_id=? WHERE space_id=? AND draft_id=? AND revision=? AND preview_blob_id IS NULL",
+                blob,space,draft,number(rev))==1,"此修订已有预览",409);
+    }
+    void commit(String space,String draft,long next,Commit r) {
+        db.update("INSERT INTO kb_personal_revision(space_id,draft_id,revision,op_id,manifest,preview_blob_id) VALUES(?,?,?,?,?,?)",
+                space,draft,next,r.opId,r.manifest.toString(),r.previewBlobId);
+    }
+    Outlines outlines(int page,int size,String title) {
+        check(page>0 && page<=100000 && size>=1 && size<=100,"分页无效",400);
+        String term=title==null?"":title.strip();
+        String where=" FROM kb_outline WHERE status='CONFIRMED' AND catalog_kind='TEXTBOOK' AND LOCATE(?,title)>0";
+        long total=db.queryForObject("SELECT COUNT(*)"+where,Long.class,term);
+        return new Outlines(total,db.query("SELECT id,title,subject,grade,term,textbook_version"+where+" ORDER BY id LIMIT ? OFFSET ?",
+            (r,n)->new Outline(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6)),term,size,(page-1)*size));
+    }
+}

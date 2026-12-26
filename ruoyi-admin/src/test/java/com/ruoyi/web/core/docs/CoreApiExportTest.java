@@ -223,7 +223,30 @@ class CoreApiExportTest {
         var deliveryRoutes = Set.of("GET /knowledge/product/{id}/delivery",
                 "POST /knowledge/product/{id}/delivery-evidence");
         assertTrue(exported.containsAll(deliveryRoutes));
-        assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
+        var personalLibraryRoutes = Set.of(
+                "POST /knowledge/personal-library/bootstrap",
+                "GET /knowledge/personal-library/manifest",
+                "GET /knowledge/personal-library/changes",
+                "GET /knowledge/personal-library/trash",
+                "GET /knowledge/personal-library/usage",
+                "GET /knowledge/personal-library/outlines",
+                "POST /knowledge/personal-library/operations",
+                "POST /knowledge/personal-library/items",
+                "POST /knowledge/personal-library/items/{itemId}/editions",
+                "POST /knowledge/personal-library/items/copy",
+                "POST /knowledge/personal-library/editions/{edition}/answers",
+                "POST /knowledge/personal-library/items/from-product",
+                "POST /knowledge/personal-library/drafts",
+                "POST /knowledge/personal-library/drafts/{id}/revisions",
+                "GET /knowledge/personal-library/drafts/{id}/revisions/{rev}",
+                "PUT /knowledge/personal-library/drafts/{id}/revisions/{rev}/preview",
+                "POST /knowledge/personal-library/uploads",
+                "PUT /knowledge/personal-library/uploads/{id}/parts/{n}",
+                "POST /knowledge/personal-library/uploads/{id}/complete",
+                "GET /knowledge/personal-library/files/{blob}",
+                "GET /knowledge/personal-library/editions/{edition}/files/{slot}");
+        assertTrue(exported.containsAll(personalLibraryRoutes));
+        assertEquals(148 + personalLibraryRoutes.size() + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
                         + automaticReviewRoutes.size() + frozenRosterRoutes.size() + deliveryRoutes.size() + 1,
                 exported.size());
@@ -244,6 +267,16 @@ class CoreApiExportTest {
         Path specification = output.resolve("backend-internal-openapi.json");
         Files.writeString(specification, io.swagger.v3.core.util.Json31.pretty(spec) + "\n");
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
+        JsonNode library = exportedSpec.path("paths").path("/knowledge/personal-library/items/{itemId}/editions").path("post");
+        assertEquals("personalLibrary.newEdition", library.path("operationId").asText());
+        assertEquals("@ss.hasPermi('knowledge:question:list')", library.path("x-kb-permission-rule").asText());
+        assertEquals("PRD-115-01", library.path("x-kb-prd-refs").path(0).asText());
+        assertTrue(library.path("security").get(0).has("bearerAuth"));
+        JsonNode part = exportedSpec.path("paths").path("/knowledge/personal-library/uploads/{id}/parts/{n}").path("put");
+        assertEquals("binary", part.at("/requestBody/content/application~1octet-stream/schema/format").asText());
+        JsonNode ink = exportedSpec.path("components").path("schemas")
+                .path("com.ruoyi.knowledge.personallibrary.LibraryModels.Commit");
+        assertTrue(ink.at("/properties/manifest/additionalProperties").asBoolean());
         var delivery = exportedSpec.path("paths").path("/knowledge/product/{id}/delivery").path("get");
         assertEquals("product.delivery", delivery.path("operationId").asText());
         assertEquals("product.attachDeliveryEvidence", exportedSpec.path("paths")
@@ -584,6 +617,25 @@ class CoreApiExportTest {
                 .andReturn().getResponse().getContentAsString();
         assertTrue(forwarded.contains("/dev-api/v3/api-docs/core"), forwarded);
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
+    void personalLibraryRequiresLoginAndIndependentShelfPermission() throws Exception {
+        String route="/knowledge/personal-library";
+        mvc.perform(get(route+"/manifest?spaceId=space-1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(401));
+        authenticate(Set.of("knowledge:source:query"));
+        mvc.perform(get(route+"/usage").header("Authorization","Bearer isolated"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(403));
+        authenticate(Set.of("knowledge:question:list"));
+        mvc.perform(post(route+"/items/from-product").header("Authorization","Bearer isolated")
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(403));
+        var service=context.getBean(com.ruoyi.knowledge.personallibrary.PersonalLibraryService.class);
+        when(service.usage()).thenReturn(new com.ruoyi.knowledge.personallibrary.LibraryModels.Usage("0",null,"0"));
+        mvc.perform(get(route+"/usage").header("Authorization","Bearer isolated"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.usedBytes").value("0"));
     }
 
     @Test

@@ -1,0 +1,92 @@
+# PRD-115-01 个人资料文件与可编辑笔迹同步
+
+关联业务记录 NO.225。
+
+本轮教师端与 iPad 共用当前登录人的私人空间。仅开放鉴权后的内部接口。所有上传文件通过服务端校验和转发，禁止将个人正文或预览加入公共成品库。
+
+## 共同约定
+
+统一前缀为 `/knowledge/personal-library`。使用备课帮登录态和 `knowledge:question:list` 权限，由服务端按用户 ID 获取空间。书架成员另外检查成品查询、资产下载以及实际渲染件权限。响应 JSON 使用若依 code、msg、data，HTTP 成功时也需检查业务码。下载成功直接返回字节。403 核对角色或当前空间，404 核对归属和实际 ID，409 先刷新并保留本地待处理内容，400 核对参数，413 核对大小。
+
+公共写字段为 spaceId、deviceId、opId。新请求每次创建惟一 opId。响应不确定时重传同一操作、同一设备和相同有效字段，改内容不得沿用旧操作号。Receipt 是按动作返回的精简回执，未填值可省略。ID、版本、修订、字节数和 seq 使用字符串，分段序号与 partSize 使用整数。请求中的问号代表可选，显式 null 与省略对移动和答案并发检查有不同语义。写入时按空间加锁，在同一事务中保存回执和变更。
+
+## 个人空间
+
+先取 bootstrap，再按 spaceId 获取 manifest。变更检测目前比较 seq，变更后拉回完整元数据，nextPageToken 为空。对应文件、正文和附件独立下载。回收站条目由 trashedAt 识别。usage 包括已封存文件，quotaBytes 可空，trashBytes 只计所有关联均已回收的文件。
+
+| 方法与相对路径 | 用途 | 请求 | 返回 |
+|---|---|---|---|
+| POST `/bootstrap` | 按登录用户取得已有个人空间，首次调用只建空空间。 | deviceId, clientVersion | spaceId, seq |
+| GET `/manifest` | 按空间读目录、文件、版次和手稿元数据，不传正文。 | spaceId | snapshotSeq, seq, folders, items, editions, drafts |
+| GET `/changes` | 比较序列号，refresh 为 true 时取完整 manifest。 | spaceId, after | spaceId, seq, refresh |
+| GET `/trash` | 返回本人回收目录、文件和手稿。 | 无 | Snapshot |
+| GET `/usage` | 按空间内完成上传的字节计量，引用重用不重复计。 | 无 | usedBytes, quotaBytes?, trashBytes |
+
+## 目录与文件
+
+目录动作包括 folder.create、folder.generate、folder.rename、folder.move、folder.trash、folder.restore。生成目录传已确认教材 outlineId，可传 parentId。默认学科、册次及大纲节点，资料类型仅作标签。文件使用 item.update、item.trash、item.restore，手稿可执行 draft.trash、draft.restore。修改与回收动作需传对应 ID 和 baseRowVersion。keepContents=true 时只回收当前目录并提升其直接内容，默认连同内容回收。恢复须从同批回收根节点发起。
+
+文件 source 取 WEB 或 IPAD，私人 PDF 另支持 CODEX。format 为 PDF 时必须提供独立 editionId 和已上传的 PDF blobId。纯 NOTE 不设置这两个值。typeCode 支持讲义、练习、试卷、笔记、其他。移动目录或文件时传 parentId 或 folderId，显式 null 表示根目录。收藏与续写指针为 favorite、lastDraftId。书架通过 from-product 按授权成员引用，同一成品同一版次不重复加入。当前版本范围为 PDF 与原生笔记。
+
+| 方法与相对路径 | 用途 | 请求 | 返回 |
+|---|---|---|---|
+| GET `/outlines` | 查询已确认教材大纲。 | pageNum?, pageSize?, title? | total, rows |
+| POST `/operations` | 维护目录、文件标签、移动、软删除和按组恢复。 | 公共写字段, action, 对应操作字段 | Receipt |
+| POST `/items` | 创建私人 NOTE 或带底稿的 PDF。 | 公共写字段, itemId, title, folderId?, typeCode, source, format, editionId?, blobId? | Receipt |
+| POST `/items/from-product` | 按授权引用书架成品指定版次和可读答案。 | 公共写字段, workId, workVersionId, mainMemberId, folderId?, typeCode? | Receipt 含 itemId, editionId |
+
+## 私人 PDF 版次
+
+先使用本人备课帮登录态。制作端在当前教师自己的空间写入，账号由登录身份决定，不接受手机号或另一个归属人作为路由条件。制作端不得以管理员身份代发到公共成品库。CODEX 仅是私人 PDF 的来源标记，不代表额外权限。
+
+| 方法与相对路径 | 用途 | 请求 | 返回 |
+|---|---|---|---|
+| POST `/items/{itemId}/editions` | 在已存在的私人 PDF 上追加一版 | 公共写字段、baseEditionId、editionId、blobId | itemId、editionId、previousEditionId、versionLabel、opId、spaceId、seq |
+
+1. 对每版的原始 PDF 使用普通分段上传，purpose 为 PDF，取已完成的 blobId。第一版调用 POST /items，传 spaceId、deviceId、opId、itemId、editionId、blobId、title、folderId、typeCode、format=PDF、source=CODEX。folderId 在根目录时传 null。创建回执中的 itemId 及 editionId 必须与传入值一致，versionLabel 为 V1。
+2. 再次更新必须明确指定同一个 itemId，baseEditionId 传该文件现有 latestEditionId，editionId 使用新的 ID。服务器在本人的空间内核对底稿、归属、文件格式和起点版本，再写入新版本和新指针。无论同名或同内容，不能用名称和摘要推断目标文件。已确认的相同内容允许显式创建新版本，同一空间的字节不重复计量。
+3. 追加版号依次为 V2、V3、V4。旧客户端的私人 v1 可以作为 V2 起点。manifest.editions[] 中 previousEditionId 指向上一个版次，files 只有该版 MAIN，answerSetId 为空。旧稿 lastDraftId 及其答案保持原状。新版的答案需另行明确关联到该版，旧记录不随新内容自动改变。
+4. 网络断线重试交回同一设备、请求和 opId，即使更新到后续版，重放仍返回原回执，不创建新版本。过期 base、复用其他版 ID、文件已回收或上传用途不符返回 409。账号空间错误返回 403，其他空间的文件对此用户不可见。PRODUCT 原件不能用此接口更新，需从授权书架按作品和具体版次重新加入，本人目录只复用同一份文件。
+
+
+## 副本与答案
+
+创建副本指定原文件 sourceItemId 和新 itemId。PDF 额外指定原 sourceEditionId 及新 editionId。纯笔记两者均为空。建议 opId 使用 copy- 加新 itemId，可带明确的 baseSetId 防止离线时复制到变化后的答案。服务端复制底稿引用及同版配套，保留 copiedFrom 来源。副本拥有独立 itemId 和独立答案集合，原件回收不影响它。原件正文、插页、附图、预览和续写指针均不继承，客户端可另建空白手稿。
+
+手动维护答案时必须传当前 baseSetId，首次明确传 null。answers 为最多两条记录的数组，每条包含 slot、itemId、editionId。完整答案使用 ANSWER_INLINE，纯答案使用 ANSWER_ONLY，各最多一个，空数组解除绑定。每次生成独立 answerSetId，跨账号、跨版次错误关联和过期请求将被拒绝。配套文件回收后停止通过答案入口下载，恢复后可重新打开。书架原始成员仍保留授权引用。
+
+| 方法与相对路径 | 用途 | 请求 | 返回 |
+|---|---|---|---|
+| POST `/items/copy` | 从同账号指定版次建立独立干净文件，保留配套答案。 | 公共写字段, sourceItemId, sourceEditionId?, itemId, editionId?, title, folderId?, source, baseSetId? | Receipt 含 itemId 与可选 editionId, answerSetId |
+| POST `/editions/{edition}/answers` | 替换指定版次的答案绑定，校验本人文件与版次。 | 公共写字段, baseSetId, answers | Receipt 含 editionId, answerSetId |
+
+## 手稿与预览
+
+创建原稿使用 isPrimary=true，同一文件同一版次只复用已有在用原稿。冲突分支使用 isPrimary=false、selectOnCreate=false，不抢走续写指针。初始 baseRevision 为字符串 0，提交后按回执推进。manifest.format 为 mobile-ink、version 为 1.0，body.blobId 指向 BODY，assets 中的每项有不带路径的唯一 name 和 ASSET blobId。允许纸张元数据，原生正文由客户端负责解码验证。客户端新上传的正文与附件同时携带 size 和 sha256 便于接收端复核。
+
+previewBlobId 指向已完成的 PREVIEW。未生成时仍可先提交可编辑数据，当前稿的旧预览随新修订清空。之后 PUT 仅能补同修订的空预览或重复相同值，旧修订补传不改变当前预览。409 表示状态变化或引用不符，先核对版本和冲突，不能覆盖原稿。
+
+| 方法与相对路径 | 用途 | 请求 | 返回 |
+|---|---|---|---|
+| POST `/drafts` | 建立指定版次的原稿或分支，已存在的原稿返回已有 ID。 | 公共写字段, draftId, itemId, editionId?, label, isPrimary, selectOnCreate? | Receipt 含 draftId, headRevision |
+| POST `/drafts/{id}/revisions` | 校验并登记可编辑原稿清单，可同时关联预览。 | 公共写字段, baseRevision, manifest, previewBlobId? | Receipt 含 revision, headRevision |
+| GET `/drafts/{id}/revisions/{rev}` | 精确读取指定不可变修订的清单与已附加的预览。 | 路径 id, rev | draftId, revision, manifest, previewBlobId? |
+| PUT `/drafts/{id}/revisions/{rev}/preview` | 只补传对应修订的预览，不回拨最新稿。 | spaceId, previewBlobId | revision, previewBlobId, headRevision, seq |
+
+## 分段与下载
+
+purpose 仅接受 PDF、BODY、ASSET、PREVIEW。上传时先报整件小写 SHA-256、size 和 MIME。按 1 MiB 分段，从 0 开始 PUT，可按 receivedParts 续传，末段按实际长度。分段相同内容可重放，异值拒绝。complete 校验全件后返回 blobId，初始上传已经完整时可以直接使用。未关联文件不可直接下载。PRIVATE 资料底稿和答案优先使用 edition + slot，MAIN 为题面。下载需复核 X-Content-SHA256 与清单摘要。
+
+| 方法与相对路径 | 用途 | 请求 | 返回 |
+|---|---|---|---|
+| POST `/uploads` | 开启或恢复上传，按本人、用途及内容摘要复用。 | 公共写字段, purpose, sha256, size, mimeType | Receipt 含 uploadId, partSize, receivedParts, blobId? |
+| PUT `/uploads/{id}/parts/{n}` | 按 0 起始的分段号传输原始字节。 | application/octet-stream | part, sha256 |
+| POST `/uploads/{id}/complete` | 核对全部分段与文件大小和摘要，再封存。 | spaceId | blobId, size, sha256 |
+| GET `/files/{blob}` | 下载本人空间已关联的正文、附件或预览。 | 路径 blob | 原始字节与 X-Content-SHA256 |
+| GET `/editions/{edition}/files/{slot}` | 核对当前持有者与所引版次后下载底稿或答案。 | 路径 edition, slot | 原始字节与 X-Content-SHA256 |
+
+## 数据保护与回退
+
+发布前复核现有表及配置。全新环境单独审核应用 `sql/knowledge-personal-library-20261223.sql`，仅新增七张 kb_personal_ 表，服务启动不自动执行。已存在的表必须核对定义，不依赖 IF NOT EXISTS 判断兼容性。存储前缀和桶沿用知识库既有配置，分段写入 personal 子目录，每个对象使用私有 ACL。
+
+恢复旧版本服务前，先停止新客户端提交并确认待上传数据留存。保留已写入的库表、对象版本、授权及密钥配置，禁止将旧版不认识的新资料当作空库删除。恢复后核对同账户同一文件和最近修订。

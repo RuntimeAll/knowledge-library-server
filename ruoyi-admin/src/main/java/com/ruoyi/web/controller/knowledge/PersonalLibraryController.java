@@ -1,0 +1,156 @@
+package com.ruoyi.web.controller.knowledge;
+
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Bootstrap;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.BootstrapResult;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Changes;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Commit;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Completed;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Copy;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.FromProduct;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.NewDraft;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.NewEdition;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.NewItem;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Operation;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Outlines;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Part;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Preview;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Revision;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.SetAnswers;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Snapshot;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.SpaceRequest;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Upload;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Usage;
+import com.ruoyi.knowledge.personallibrary.PersonalLibraryService;
+import com.ruoyi.web.core.docs.CoreApi;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.Set;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/knowledge/personal-library")
+@PreAuthorize("@ss.hasPermi('knowledge:question:list')")
+public class PersonalLibraryController {
+    private final PersonalLibraryService service;
+    public PersonalLibraryController(PersonalLibraryService service){this.service=service;}
+
+    @PostMapping("/bootstrap")
+    @CoreApi(value="personalLibrary.bootstrap",response=BootstrapResult.class,published=false)
+    public AjaxResult bootstrap(@RequestBody Bootstrap body){
+        return AjaxResult.success(service.bootstrap(body));
+    }
+    @GetMapping("/manifest")
+    @CoreApi(value="personalLibrary.manifest",response=Snapshot.class,published=false,queryFields={"spaceId"})
+    public AjaxResult manifest(@RequestParam String spaceId){return AjaxResult.success(service.manifest(spaceId,false));}
+    @GetMapping("/changes")
+    @CoreApi(value="personalLibrary.changes",response=Changes.class,published=false,queryFields={"spaceId","after"})
+    public AjaxResult changes(@RequestParam String spaceId,@RequestParam String after){
+        return AjaxResult.success(service.changes(spaceId,after));
+    }
+    @GetMapping("/trash")
+    @CoreApi(value="personalLibrary.trash",response=Snapshot.class,published=false)
+    public AjaxResult trash(){return AjaxResult.success(service.manifest(null,true));}
+    @GetMapping("/usage")
+    @CoreApi(value="personalLibrary.usage",response=Usage.class,published=false)
+    public AjaxResult usage(){return AjaxResult.success(service.usage());}
+    @GetMapping("/outlines")
+    @CoreApi(value="personalLibrary.outlines",response=Outlines.class,published=false,queryFields={"pageNum","pageSize","title"})
+    public AjaxResult outlines(@RequestParam(defaultValue="1") int pageNum,@RequestParam(defaultValue="20") int pageSize,
+            @RequestParam(required=false) String title){
+        return AjaxResult.success(service.outlines(pageNum,pageSize,title));
+    }
+    @PostMapping("/operations")
+    @CoreApi(value="personalLibrary.operation",response=Receipt.class,published=false)
+    public AjaxResult operations(@RequestBody Operation body){
+        return AjaxResult.success(service.transact("operations",null,body));
+    }
+    @PostMapping("/items")
+    @CoreApi(value="personalLibrary.items",response=Receipt.class,published=false)
+    public AjaxResult items(@RequestBody NewItem body){
+        return AjaxResult.success(service.transact("items",null,body));
+    }
+    @PostMapping("/items/{itemId}/editions")
+    @CoreApi(value="personalLibrary.newEdition",response=Receipt.class,published=false)
+    public AjaxResult newEdition(@PathVariable String itemId,@RequestBody NewEdition body){
+        return AjaxResult.success(service.transact("items/editions",itemId,body));
+    }
+    @PostMapping("/items/copy")
+    @CoreApi(value="personalLibrary.copy",response=Receipt.class,published=false)
+    public AjaxResult copy(@RequestBody Copy body){
+        return AjaxResult.success(service.transact("items/copy",null,body));
+    }
+    @PostMapping("/editions/{edition}/answers")
+    @CoreApi(value="personalLibrary.answers",response=Receipt.class,published=false)
+    public AjaxResult answers(@PathVariable String edition,@RequestBody SetAnswers body){
+        return AjaxResult.success(service.transact("answers",edition,body));
+    }
+    @PostMapping("/items/from-product")
+    @PreAuthorize("@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:product:query') and @ss.hasPermi('knowledge:asset:download')")
+    @CoreApi(value="personalLibrary.products",response=Receipt.class,published=false)
+    public AjaxResult product(@RequestBody FromProduct body){
+        return AjaxResult.success(service.transact("items/from-product",null,body));
+    }
+    @PostMapping("/drafts")
+    @CoreApi(value="personalLibrary.draft",response=Receipt.class,published=false)
+    public AjaxResult draft(@RequestBody NewDraft body){
+        return AjaxResult.success(service.transact("drafts",null,body));
+    }
+    @PostMapping("/drafts/{id}/revisions")
+    @CoreApi(value="personalLibrary.revisions",response=Receipt.class,published=false)
+    public AjaxResult commit(@PathVariable String id,@RequestBody Commit body){
+        return AjaxResult.success(service.transact("revisions",id,body));
+    }
+    @GetMapping("/drafts/{id}/revisions/{rev}")
+    @CoreApi(value="personalLibrary.revision",response=Revision.class,published=false)
+    public AjaxResult get(@PathVariable String id,@PathVariable String rev){return AjaxResult.success(service.revision(id,rev));}
+    @PutMapping("/drafts/{id}/revisions/{rev}/preview")
+    @CoreApi(value="personalLibrary.preview",response=Receipt.class,published=false)
+    public AjaxResult attachPreview(@PathVariable String id,@PathVariable String rev,@RequestBody Preview data){
+        return AjaxResult.success(service.attachPreview(id,rev,data));
+    }
+    @PostMapping("/uploads")
+    @CoreApi(value="personalLibrary.upload",response=Receipt.class,published=false)
+    public AjaxResult upload(@RequestBody Upload body){return AjaxResult.success(service.transact("uploads",null,body));}
+    @PutMapping("/uploads/{id}/parts/{n}")
+    @CoreApi(value="personalLibrary.part",response=Part.class,published=false)
+    public AjaxResult put(@PathVariable String id,@PathVariable int n,HttpServletRequest request) throws IOException {
+        return AjaxResult.success(service.part(id,n,request.getInputStream().readNBytes(1048577)));
+    }
+    @PostMapping("/uploads/{id}/complete")
+    @CoreApi(value="personalLibrary.complete",response=Completed.class,published=false)
+    public AjaxResult complete(@PathVariable String id,@RequestBody SpaceRequest body){
+        return AjaxResult.success(service.complete(id,body));
+    }
+    @GetMapping("/files/{blob}")
+    @CoreApi(value="personalLibrary.download",response=byte[].class,shape=CoreApi.Shape.BINARY,mediaType="application/octet-stream",published=false)
+    public void download(@PathVariable String blob,HttpServletResponse response)throws IOException{
+        stream(service.file(blob),response);
+    }
+    @GetMapping("/editions/{edition}/files/{slot}")
+    @CoreApi(value="personalLibrary.editionFile",response=byte[].class,shape=CoreApi.Shape.BINARY,mediaType="application/octet-stream",published=false)
+    public void edition(@PathVariable String edition,@PathVariable String slot,HttpServletResponse response)throws IOException{
+        stream(service.edition(edition,slot),response);
+    }
+    private void stream(PersonalLibraryService.FileStream file,HttpServletResponse response)throws IOException{
+        String mime=Set.of("application/pdf","image/png","image/jpeg","image/webp").contains(file.mime())?file.mime():"application/octet-stream";
+        response.setContentType(mime);
+        response.setContentLengthLong(file.length());
+        response.setHeader("Cache-Control","private, no-store");
+        response.setHeader("Content-Disposition","attachment");
+        response.setHeader("Content-Security-Policy","sandbox; default-src 'none'");
+        response.setHeader("X-Content-Type-Options","nosniff");
+        response.setHeader("X-Content-SHA256",file.sha256());
+        file.body().write(response.getOutputStream());
+    }
+}
