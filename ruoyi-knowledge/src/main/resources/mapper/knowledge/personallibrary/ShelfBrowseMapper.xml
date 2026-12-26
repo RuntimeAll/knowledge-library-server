@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.personallibrary.mapper.ShelfBrowseMapper">
+  <resultMap id="entry" type="com.ruoyi.knowledge.personallibrary.mapper.ShelfBrowseMapper$Entry" autoMapping="false">
+    <result property="kind" column="kind"/>
+    <result property="keyId" column="key_id"/>
+    <result property="parentKey" column="parent_key"/>
+    <result property="label" column="label"/>
+    <result property="selected" column="selected_count"/>
+    <result property="population" column="population"/>
+    <result property="subject" column="subject"/>
+    <result property="resourceType" column="resource_type"/>
+    <result property="versionId" column="version_id"/>
+    <result property="versionNo" column="version_no"/>
+    <result property="product" column="product_id"/>
+    <result property="updatedAt" column="updated_at"/>
+  </resultMap>
+
+  <!-- Reuse the public shelf visibility predicate. Derive folder keys from the current MAIN
+       product only, with the same subject / single confirmed book rule as ShelfPaths.resolve. -->
+  <sql id="visible">
+    scopes AS (
+      SELECT s.product_id,
+        CASE WHEN MIN(o.status='CONFIRMED' AND o.catalog_kind='TEXTBOOK')=1
+                   AND MIN(o.subject)=MAX(o.subject) THEN MIN(o.subject) END AS book_subject,
+        CASE WHEN COUNT(DISTINCT o.id)=1 THEN MIN(o.id) END AS book_id,
+        CASE WHEN MIN(s.scope_kind='CHAPTERS')=1 THEN COUNT(n.node_id) ELSE 0 END AS choices
+      FROM kb_product_outline_scope s JOIN kb_outline o ON o.id=s.outline_id
+      LEFT JOIN kb_product_outline_scope_node n ON n.scope_id=s.id
+      GROUP BY s.product_id
+    ),
+    current_works AS (
+      SELECT w.id, w.updated_at, v.main_product_id AS product_id, v.id AS version_id,
+             v.version_no, COALESCE(r.title,w.title) AS title, p.subject,
+             COALESCE(NULLIF(NULLIF(TRIM(p.subject),''),'UNKNOWN'),sc.book_subject,'UNKNOWN') AS subject_code,
+             CASE COALESCE(p.resource_type,'UNKNOWN')
+               WHEN 'WORKBOOK' THEN 'WORKSHEET' WHEN 'QUESTION_COLLECTION' THEN 'WORKSHEET'
+               WHEN 'UNKNOWN' THEN 'OTHER' WHEN 'ANSWER_EXPLANATION' THEN 'OTHER'
+               WHEN 'LESSON_PLAN' THEN 'TEACHING_PLAN' ELSE p.resource_type END AS resource_type,
+             sc.book_subject, sc.book_id, sc.choices
+      FROM <include refid="com.ruoyi.knowledge.productlibrary.mapper.ProductLibraryMapper.listFrom"/>
+      LEFT JOIN scopes sc ON sc.product_id=v.main_product_id
+      WHERE <include refid="com.ruoyi.knowledge.productlibrary.mapper.ProductLibraryMapper.shelfVisible"/>
+    ),
+    visible AS (
+      SELECT DISTINCT c.*,
+        IF(c.subject_code='UNKNOWN','shelf:unclassified',CONCAT('subject:',c.subject_code)) AS subject_key,
+        CONCAT('outline:',o.id) AS book_key,
+        CASE WHEN o.grade IN ('G1','G2','G3','G4','G5','G6','G7','G8','G9') AND o.term IN ('FIRST','SECOND')
+             THEN CONCAT(SUBSTRING('一二三四五六七八九',RIGHT(o.grade,1),1),IF(o.term='FIRST','上','下'))
+             ELSE o.title END AS book_name
+      FROM current_works c LEFT JOIN kb_outline o ON o.id=c.book_id
+        AND c.subject_code=c.book_subject AND c.subject_code&lt;&gt;'UNKNOWN'
+    )
+  </sql>
+
+  <!-- A chapter applies only when it is an ancestor of every selected node. UNION DISTINCT
+       terminates even on a cycle. Reject disconnected chains without a common root. -->
+  <sql id="tree">
+    lineage(work_id,book_id,choice,node_id,parent_id) AS (
+      SELECT c.id,c.book_id,n.id,n.id,n.parent_id
+      FROM visible c JOIN kb_product_outline_scope s ON s.product_id=c.product_id
+      JOIN kb_product_outline_scope_node sn ON sn.scope_id=s.id
+      JOIN kb_outline_node n ON n.id=sn.node_id AND n.outline_id=c.book_id
+      WHERE c.book_key IS NOT NULL AND c.choices>0
+      UNION DISTINCT
+      SELECT l.work_id,l.book_id,l.choice,n.id,n.parent_id
+      FROM lineage l JOIN kb_outline_node n ON n.id=l.parent_id AND n.outline_id=l.book_id
+    ),
+    common_chapters AS (
+      SELECT l.work_id,l.node_id,l.parent_id
+      FROM lineage l JOIN visible c ON c.id=l.work_id
+      GROUP BY l.work_id,l.node_id,l.parent_id HAVING COUNT(*)=MAX(c.choices)
+    ),
+    nodes AS (
+      SELECT id AS work_id, subject_key AS node_key, '' AS parent_key,
+             CASE subject_code WHEN 'MATH' THEN '数学' WHEN 'SCIENCE' THEN '科学' WHEN 'CHINESE' THEN '语文'
+               WHEN 'ENGLISH' THEN '英语' WHEN 'PHYSICS' THEN '物理' WHEN 'CHEMISTRY' THEN '化学'
+               WHEN 'BIOLOGY' THEN '生物' WHEN 'HISTORY' THEN '历史' WHEN 'GEOGRAPHY' THEN '地理'
+               WHEN 'UNKNOWN' THEN '未分类' ELSE subject_code END AS label
+      FROM visible
+      UNION ALL SELECT id,book_key,subject_key,book_name FROM visible WHERE book_key IS NOT NULL
+      UNION ALL
+      SELECT c.id,CONCAT(c.book_key,':',h.node_id),
+             IF(COALESCE(h.parent_id,0)=0,c.book_key,CONCAT(c.book_key,':',h.parent_id)),n.title
+      FROM common_chapters h JOIN visible c ON c.id=h.work_id JOIN kb_outline_node n ON n.id=h.node_id
+      JOIN common_chapters rt ON rt.work_id=h.work_id AND COALESCE(rt.parent_id,0)=0
+    )
+  </sql>
+
+  <!-- One row per filtered work before pagination. Preserve counts for empty and out-of-range pages. -->
+  <select id="browse" resultMap="entry">
+    WITH RECURSIVE <include refid="visible"/>, <include refid="tree"/>,
+    matched AS (
+      SELECT DISTINCT c.id,c.resource_type,c.updated_at,
+        <choose><when test="resource != ''">IF(c.resource_type=#{resource},1,0)</when><otherwise>1</otherwise></choose>
+        AS chosen
+      FROM visible c
+      <if test="folder != '' or !terms.isEmpty()">
+        JOIN nodes n ON n.work_id=c.id
+        GROUP BY c.id,c.resource_type,c.updated_at
+        <trim prefix="HAVING" prefixOverrides="AND ">
+          <if test="folder != ''">AND MAX(n.node_key=#{folder})=1</if>
+          <foreach collection="terms" item="term">
+            AND MAX(LOCATE(#{term},LOWER(c.title))>0 OR LOCATE(#{term},LOWER(n.label))>0
+             OR LOCATE(#{term},LOWER(CASE c.resource_type
+               WHEN 'WORKSHEET' THEN '练习' WHEN 'HANDOUT' THEN '讲义' WHEN 'EXAM_PAPER' THEN '试卷'
+               WHEN 'SPECIAL_PRACTICE' THEN '专项练习' WHEN 'DAILY_PRACTICE' THEN '每日打卡'
+               WHEN 'VARIANT_PRACTICE' THEN '举一反三' WHEN 'KNOWLEDGE_SHEET' THEN '知识清单'
+               WHEN 'COURSEWARE' THEN '课件' WHEN 'TEACHING_PLAN' THEN '教案'
+               WHEN 'WRONG_COLLECTION' THEN '错题收集' WHEN 'OTHER' THEN '其他' ELSE c.resource_type END))>0)=1
+          </foreach>
+        </trim>
+      </if>
+    ),
+    page_ids AS (
+      SELECT id FROM matched WHERE chosen=1 ORDER BY updated_at DESC,id DESC LIMIT #{limit} OFFSET #{offset}
+    )
+    SELECT 'FOLDER' AS kind,n.node_key AS key_id,n.parent_key,n.label,
+           COALESCE(SUM(m.chosen),0) AS selected_count,COUNT(*) AS population,
+           NULL AS subject,NULL AS resource_type,NULL AS version_id,NULL AS version_no,
+           NULL AS product_id,NULL AS updated_at
+    FROM nodes n LEFT JOIN matched m ON m.id=n.work_id
+    GROUP BY n.node_key,n.parent_key,n.label
+    UNION ALL
+    SELECT 'TYPE',resource_type,NULL,NULL,SUM(chosen),COUNT(*),NULL,NULL,NULL,NULL,NULL,NULL
+    FROM matched GROUP BY resource_type
+    UNION ALL
+    SELECT 'WORK',c.id,NULL,c.title,NULL,NULL,c.subject,c.resource_type,c.version_id,c.version_no,c.product_id,c.updated_at
+    FROM page_ids pg JOIN visible c ON c.id=pg.id
+    ORDER BY updated_at DESC,key_id DESC
+  </select>
+</mapper>

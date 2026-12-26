@@ -89,6 +89,14 @@ class ProductCoverRasterizer {
     }
 
     byte[] render(InputStream source, String contentType, long fileSize) throws IOException {
+        return render(source, contentType, fileSize, COVER_EDGE);
+    }
+
+    byte[] firstPage(InputStream source, String contentType, long fileSize) throws IOException {
+        return render(source, contentType, fileSize, PDF_RENDER_EDGE);
+    }
+
+    private byte[] render(InputStream source, String contentType, long fileSize, int edge) throws IOException {
         if (!supports(contentType, fileSize)) {
             throw new IOException("Unsupported cover source");
         }
@@ -97,9 +105,9 @@ class ProductCoverRasterizer {
             BufferedImage firstPage = switch (mime) {
                 case "text/html", "application/xhtml+xml" -> html.render(source, fileSize);
                 case SVG -> svgImage(source, fileSize);
-                default -> storedImage(source, mime, fileSize);
+                default -> storedImage(source, mime, fileSize, edge);
             };
-            BufferedImage cover = PDF.equals(mime) ? downsamplePdf(firstPage) : fit(firstPage);
+            BufferedImage cover = PDF.equals(mime) && edge == COVER_EDGE ? downsamplePdf(firstPage) : fit(firstPage, edge);
             try (var png = new ByteArrayOutputStream()) {
                 if (!ImageIO.write(cover, "png", png)) {
                     throw new IOException("Cover image encoding unavailable");
@@ -111,14 +119,14 @@ class ProductCoverRasterizer {
         }
     }
 
-    private static BufferedImage storedImage(InputStream source, String contentType, long fileSize) throws IOException {
+    private static BufferedImage storedImage(InputStream source, String contentType, long fileSize, int edge) throws IOException {
         Path input = Files.createTempFile("kb-product-cover-", ".bin");
         try {
             copyExactly(source, input, fileSize);
             return switch (contentType) {
                 case PDF -> pdfPage(input);
                 case MP4 -> ProductMp4CoverRasterizer.firstFrame(input);
-                default -> imageFrame(input, contentType);
+                default -> imageFrame(input, contentType, edge);
             };
         } finally {
             Files.deleteIfExists(input);
@@ -341,7 +349,7 @@ class ProductCoverRasterizer {
         return brightest - darkest <= 16;
     }
 
-    private static BufferedImage imageFrame(Path input, String contentType) throws IOException {
+    private static BufferedImage imageFrame(Path input, String contentType, int target) throws IOException {
         try (var imageInput = new FileImageInputStream(input.toFile())) {
             var readers = ImageIO.getImageReaders(imageInput);
             if (!readers.hasNext()) {
@@ -360,7 +368,7 @@ class ProductCoverRasterizer {
                         || (long) width * height > MAX_IMAGE_PIXELS) {
                     throw new IOException("Cover image dimensions exceed limit");
                 }
-                int step = Math.max(1, edge / COVER_EDGE);
+                int step = Math.max(1, edge / target);
                 var readParam = reader.getDefaultReadParam();
                 readParam.setSourceSubsampling(step, step, 0, 0);
                 return reader.read(0, readParam);
@@ -370,8 +378,18 @@ class ProductCoverRasterizer {
         }
     }
 
-    private static BufferedImage fit(BufferedImage source) {
-        double scale = Math.min(1d, (double) COVER_EDGE / Math.max(source.getWidth(), source.getHeight()));
+    static byte[] localThumbnail(byte[] png) throws IOException {
+        try (var input = new java.io.ByteArrayInputStream(png); var output = new ByteArrayOutputStream()) {
+            var image = ImageIO.read(input);
+            if (image == null || !ImageIO.write(fit(image, 640), "png", output)) {
+                throw new IOException("Invalid page");
+            }
+            return output.toByteArray();
+        }
+    }
+
+    private static BufferedImage fit(BufferedImage source, int edge) {
+        double scale = Math.min(1d, (double) edge / Math.max(source.getWidth(), source.getHeight()));
         int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
         int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
         BufferedImage cover = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);

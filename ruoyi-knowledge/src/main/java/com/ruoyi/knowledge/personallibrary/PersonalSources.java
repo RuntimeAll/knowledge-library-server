@@ -96,10 +96,10 @@ final class PersonalSources {
         check(Objects.equals(stored.getSha256(),expected.sha256()) && stored.getFileSize()==expected.size(),"成员摘要或大小不符",409);
         return file;
     }
-    ShelfPage shelf(int page,int size) {
+    ShelfPage shelf(int page, int size, String q, String folder, String resource, boolean withFacets) {
         permission();
         check(SecurityUtils.hasPermi("knowledge:product:list"),"当前账号无权访问书架",403);
-        return shelf.list(page,size);
+        return withFacets ? shelf.browse(page, size, q, folder, resource) : shelf.list(page, size);
     }
 
     Receipt join(LibraryTransaction t,FromProduct r){

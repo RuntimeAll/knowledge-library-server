@@ -3,6 +3,8 @@ package com.ruoyi.knowledge.productlibrary;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.productlibrary.mapper.ProductLibraryMapper;
 import com.ruoyi.knowledge.storage.IKbAssetService;
+import com.ruoyi.knowledge.storage.ShelfImageStore;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
@@ -23,8 +25,13 @@ public class ProductLibraryCoverService {
     private final Semaphore renderSlots = new Semaphore(2, true);
     private final ConcurrentLruCache<CoverKey, Cover> cache = new ConcurrentLruCache<>(128, this::render);
 
+    private final ShelfImageStore images;
+    private final ConcurrentLruCache<CoverKey, Cover> thumbnails = new ConcurrentLruCache<>(48, k -> sized(k, true));
+    private final ConcurrentLruCache<CoverKey, Cover> previews = new ConcurrentLruCache<>(3, k -> sized(k, false));
+
     public ProductLibraryCoverService(ProductLibraryMapper mapper, IKbAssetService assets,
-            ProductCoverRasterizer rasterizer, ProductCoverFiles approvedFiles, ProductCoverJobs jobs) {
+            ProductCoverRasterizer rasterizer, ProductCoverFiles approvedFiles, ProductCoverJobs jobs, ShelfImageStore images) {
+        this.images = images;
         this.mapper = mapper;
         this.assets = assets;
         this.rasterizer = rasterizer;
@@ -58,6 +65,73 @@ public class ProductLibraryCoverService {
             throw unavailable();
         }
         return cache.get(new CoverKey(workId, versionId, source));
+    }
+
+    public Cover getSized(String workId, String versionId, boolean thumb) {
+        // Never let either an in-memory hit or an OSS hit bypass the current visibility query.
+        var source = mapper.coverSource(workId, versionId);
+        if (source == null || source.sha256() == null || !source.sha256().matches("[0-9A-Fa-f]{64}")) {
+            throw unavailable();
+        }
+        return (thumb ? thumbnails : previews).get(new CoverKey(workId, versionId, source));
+    }
+
+    private Cover sized(CoverKey key, boolean thumb) {
+        if (!acquireRenderSlot()) { throw new ServiceException("封面生成繁忙，请稍后重试", 503); }
+        try {
+            String id = key.workId() + ":" + key.versionId() + ":" + key.source().sha256();
+            String fingerprint = HexFormat.of().formatHex(sha256().digest(id.getBytes(StandardCharsets.UTF_8)));
+            boolean remote = images.enabled();
+            if (remote) {
+                try {
+                    byte[] hit = images.read(fingerprint, thumb);
+                    if (hit != null) { return withEtag(hit, true); }
+                } catch (IOException | RuntimeException unavailable) {
+                    remote = false;
+                }
+            }
+            byte[] page = firstPage(key);
+            if (remote) {
+                try {
+                    images.save(fingerprint, page);
+                    if (!thumb) { return withEtag(page, true); }
+                    byte[] scaled = images.read(fingerprint, true);
+                    if (scaled != null) { return withEtag(scaled, true); }
+                } catch (IOException | RuntimeException unavailable) {
+                    // A provider outage must not break access to the shelf.
+                }
+            }
+            return withEtag(thumb ? ProductCoverRasterizer.localThumbnail(page) : page);
+        } catch (IOException failure) {
+            throw unavailable();
+        } finally {
+            renderSlots.release();
+        }
+    }
+
+    private byte[] firstPage(CoverKey key) throws IOException {
+        var source = key.source();
+        String mime = ProductCoverRasterizer.mimeType(source.contentType());
+        if (!"application/pdf".equals(mime) && !mime.startsWith("image/")) {
+            byte[] approved = approvedFiles.read(key.workId(), key.versionId(), source.sha256());
+            if (approved != null) { return approved; }
+            if (jobs.pending(key.workId(), key.versionId(), source)) {
+                throw new ServiceException("封面正在生成，请稍后重试", 503);
+            }
+        }
+        if (!ProductCoverRasterizer.supports(mime, source.size())) { throw unavailable(); }
+        try (var input = new DigestInputStream(assets.openProductCoverSource(source.assetId()), sha256())) {
+            byte[] page = rasterizer.firstPage(input, mime, source.size());
+            if (!HexFormat.of().formatHex(input.getMessageDigest().digest()).equalsIgnoreCase(source.sha256())) {
+                throw unavailable();
+            }
+            return page;
+        } catch (ServiceException failure) {
+            if (Integer.valueOf(403).equals(failure.getCode()) || Integer.valueOf(404).equals(failure.getCode())) {
+                throw unavailable();
+            }
+            throw new ServiceException("封面暂时不可用", 503);
+        }
     }
 
     private Cover render(CoverKey key) {
@@ -98,7 +172,11 @@ public class ProductLibraryCoverService {
     }
 
     private static Cover withEtag(byte[] png) {
-        return new Cover(png, HexFormat.of().formatHex(sha256().digest(png)));
+        return withEtag(png, false);
+    }
+
+    private static Cover withEtag(byte[] png, boolean oss) {
+        return new Cover(png, HexFormat.of().formatHex(sha256().digest(png)), oss);
     }
 
     private static MessageDigest sha256() {
@@ -111,5 +189,7 @@ public class ProductLibraryCoverService {
 
     private record CoverKey(String workId, String versionId, ProductLibraryRows.CoverSource source) { }
 
-    public record Cover(byte[] png, String etag) { }
+    public record Cover(byte[] png, String etag, boolean oss) {
+        public Cover(byte[] png, String etag) { this(png, etag, false); }
+    }
 }

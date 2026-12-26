@@ -68,9 +68,15 @@ public class PersonalLibraryController {
     @GetMapping("/shelf")
     @PreAuthorize("@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:product:list')"
             + " and @ss.hasPermi('knowledge:product:query') and @ss.hasPermi('knowledge:asset:download')")
-    @CoreApi(value="personalLibrary.shelf",response=ShelfPage.class,published=false,queryFields={"pageNum","pageSize"})
-    public AjaxResult shelf(@RequestParam(defaultValue="1") int pageNum,@RequestParam(defaultValue="100") int pageSize){
-        return AjaxResult.success(service.shelf(pageNum,pageSize));
+    @CoreApi(value="personalLibrary.shelf",response=ShelfPage.class,published=false,
+            queryFields={"pageNum","pageSize","withFacets","q","folderId","resourceType"})
+    public AjaxResult shelf(@RequestParam(defaultValue="1") int pageNum, @RequestParam(defaultValue="100") int pageSize,
+            @RequestParam(defaultValue="false") boolean withFacets, @RequestParam(defaultValue="") String q,
+            @RequestParam(defaultValue="") String folderId, @RequestParam(defaultValue="") String resourceType) {
+        if (!withFacets && q.isBlank() && folderId.isBlank() && resourceType.isBlank()) {
+            return AjaxResult.success(service.shelf(pageNum, pageSize));
+        }
+        return AjaxResult.success(service.shelf(pageNum, pageSize, q, folderId, resourceType));
     }
     @GetMapping("/outlines")
     @CoreApi(value="personalLibrary.outlines",response=Outlines.class,published=false,queryFields={"pageNum","pageSize","title"})

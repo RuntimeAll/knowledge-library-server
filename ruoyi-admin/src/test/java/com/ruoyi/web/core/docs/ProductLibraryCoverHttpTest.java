@@ -88,6 +88,22 @@ class ProductLibraryCoverHttpTest {
         mvc.perform(get(BASE + "/files/member-2")).andExpect(jsonPath("$.code").value(403));
     }
 
+    @Test void onlyFixedAuthenticatedSizesAreAccepted() throws Exception {
+        mvc.perform(get(PATH).param("size", "thumb")).andExpect(jsonPath("$.code").value(401));
+        login(Set.of("knowledge:product:list"));
+        mvc.perform(get(PATH).param("size", "thumb", "preview")).andExpect(status().isBadRequest());
+        mvc.perform(get(PATH).param("size", "full")).andExpect(status().isBadRequest());
+        mvc.perform(get(PATH).param("size", "thumb").param("assetId", "1")).andExpect(status().isBadRequest());
+        verifyNoInteractions(covers);
+        for (String size : java.util.List.of("thumb", "preview")) {
+            var img = new ProductLibraryCoverService.Cover(new byte[]{4, 7}, "cached-" + size, true);
+            when(covers.getSized("work-37", "version-2", "thumb".equals(size))).thenReturn(img);
+            mvc.perform(get(PATH).param("size", size)).andExpect(status().isOk())
+                    .andExpect(content().bytes(img.png())).andExpect(header().string("X-Cover-Source", "oss"))
+                    .andExpect(header().doesNotExist("Location"));
+        }
+    }
+
     @Test void missingShelfPermissionAndOutOfScopeParamsNeverCallTheRenderer() throws Exception {
         mvc.perform(get(PATH)).andExpect(jsonPath("$.code").value(401));
         login(Set.of("knowledge:product:query"));

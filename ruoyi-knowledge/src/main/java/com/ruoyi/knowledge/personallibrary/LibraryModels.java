@@ -21,7 +21,16 @@ public final class LibraryModels {
     public record ShelfRow(String id, String title, String resourceType, String currentVersionId,
                            int currentVersionNo, List<ShelfNode> path, boolean full, boolean pure,
                            boolean available, String reason, List<String> versionIds) {}
-    public record ShelfPage(List<ShelfRow> rows, long total, int pageNum, int pageSize) {}
+    public record ShelfFolder(String id, String name, long count) {}
+    public record ShelfType(String code, String label, long count) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ShelfPage(List<ShelfRow> rows, long total, int pageNum, int pageSize,
+                            List<ShelfNode> path, List<ShelfFolder> folders, List<ShelfFolder> siblings,
+                            List<ShelfType> types) {
+        public ShelfPage(List<ShelfRow> rows, long total, int pageNum, int pageSize) {
+            this(rows, total, pageNum, pageSize, null, null, null, null);
+        }
+    }
     public record Revision(String draftId, String revision, JsonNode manifest, String previewBlobId) {}
     public record Preview(String spaceId, String previewBlobId) {}
     public record Part(int part, String sha256) {}

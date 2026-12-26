@@ -13,5 +13,7 @@ public interface ObjectStorage {
     String previewUrl(String bucket, String objectKey, String versionId, int validSeconds);
     /** Fixed image transformation for display; never replaces the stored original. */
     String imagePreviewUrl(String bucket, String objectKey, String versionId, int validSeconds);
+    /** Null means that a derived image is not cached or this provider is offline. */
+    default InputStream shelfImage(String bucket, String key, boolean thumb) { return null; }
     void delete(String bucket, String objectKey, String versionId);
 }

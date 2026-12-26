@@ -25,6 +25,19 @@ class ProductCoverRasterizerTest {
     private final ProductCoverRasterizer rasterizer = new ProductCoverRasterizer(mock(ProductHtmlCoverRasterizer.class));
 
     @Test
+    void enlargedPreviewAndOfflineThumbnailOnlyUseTheFirstPage() throws IOException {
+        byte[] pdf = twoPagePdf(false);
+        byte[] page = rasterizer.firstPage(new ByteArrayInputStream(pdf), "application/pdf", pdf.length);
+        BufferedImage hd = ImageIO.read(new ByteArrayInputStream(page));
+        assertEquals(1260, hd.getHeight(), 1);
+        assertEquals(Color.RED.getRGB(), hd.getRGB(315, 630));
+        byte[] reduced = ProductCoverRasterizer.localThumbnail(page);
+        BufferedImage thumb = ImageIO.read(new ByteArrayInputStream(reduced));
+        assertEquals(640, thumb.getHeight());
+        assertEquals(Color.RED.getRGB(), thumb.getRGB(160, 320));
+    }
+
+    @Test
     void rasterizesOnlyTheFirstPdfPage() throws IOException {
         BufferedImage cover = render(twoPagePdf(false), "application/pdf");
         assertEquals(210, cover.getWidth());

@@ -24,6 +24,20 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 /** Uses local SDK signing only; no OSS request or private configuration is needed. */
 class AliyunObjectStorageTest {
+    @Test void shelfRequestsApplyOnlyTheFixedResizeForThumbnails() throws Exception {
+        var client = mock(OSS.class);
+        var object = mock(com.aliyun.oss.model.OSSObject.class);
+        var storage = new AliyunObjectStorage(properties());
+        ReflectionTestUtils.setField(storage, "client", client);
+        when(client.getObject(any(com.aliyun.oss.model.GetObjectRequest.class))).thenReturn(object);
+        storage.shelfImage("bucket", "page.png", true);
+        storage.shelfImage("bucket", "page.png", false);
+        var capture = ArgumentCaptor.forClass(com.aliyun.oss.model.GetObjectRequest.class);
+        verify(client, org.mockito.Mockito.times(2)).getObject(capture.capture());
+        assertEquals("image/resize,m_lfit,w_640,h_640,limit_1/format,png", capture.getAllValues().get(0).getProcess());
+        assertNull(capture.getAllValues().get(1).getProcess());
+    }
+
     @Test void processingAndVersionAreIncludedBeforeSigningAndOriginalSigningRemainsUnprocessed() throws Exception {
         KbStorageProperties properties = properties();
         OSS sdk = new OSSClientBuilder().build(properties.getEndpoint(), "fixture-access-id", "fixture-secret");

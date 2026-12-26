@@ -6,6 +6,7 @@ import static com.ruoyi.knowledge.personallibrary.LibraryData.number;
 
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.FromProduct;
+import com.ruoyi.knowledge.personallibrary.mapper.ShelfBrowseMapper;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfPage;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfNode;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfRow;
@@ -32,7 +33,10 @@ final class PersonalShelf {
     private final NamedParameterJdbcTemplate db;
     private final ProductLibraryQueryService products;
 
-    PersonalShelf(DataSource source, ProductLibraryQueryService products) {
+    private final ShelfBrowseMapper browser;
+
+    PersonalShelf(DataSource source, ProductLibraryQueryService products, ShelfBrowseMapper browser) {
+        this.browser = browser;
         this.db = new NamedParameterJdbcTemplate(source);
         this.products = products;
     }
@@ -48,6 +52,13 @@ final class PersonalShelf {
         var source = products.list(query);
         var rows = resolve(source.rows()).stream().map(Selection::row).toList();
         return new ShelfPage(rows, source.total(), source.pageNum(), source.pageSize());
+    }
+
+    ShelfPage browse(int page, int size, String q, String folder, String resource) {
+        var catalog = new ShelfCatalog(page, size, q, folder, resource);
+        var works = catalog.fetch(browser);
+        var rows = resolve(works).stream().map(Selection::row).toList();
+        return catalog.page(rows);
     }
 
     Selection select(FromProduct request) {

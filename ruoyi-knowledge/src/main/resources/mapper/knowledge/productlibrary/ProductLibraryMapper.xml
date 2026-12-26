@@ -115,7 +115,7 @@
  )
 </sql>
 <sql id="shelfVisible">
- w.state='ACTIVE' AND COALESCE(p.catalog_status,'DRAFT')&lt;&gt;'RETIRED' AND <include refid="readyCurrentContent"/>
+ w.state='ACTIVE' AND COALESCE(p.catalog_status,'DRAFT')&lt;&gt;'RETIRED' AND <include refid="com.ruoyi.knowledge.productlibrary.mapper.ProductLibraryMapper.readyCurrentContent"/>
 </sql>
 <select id="work" resultMap="work">SELECT <include refid="workColumns"/>,(<include refid="readyCurrentContent"/>) current_content_available FROM <include refid="workFrom"/> WHERE w.id=#{id}</select>
 <resultMap id="coverSourceRow" type="com.ruoyi.knowledge.productlibrary.ProductLibraryRows$CoverSource" autoMapping="false">

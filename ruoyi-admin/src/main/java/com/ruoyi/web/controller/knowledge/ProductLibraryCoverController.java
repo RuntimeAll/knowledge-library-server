@@ -26,18 +26,23 @@ public class ProductLibraryCoverController {
     @GetMapping("/knowledge/product-library/{id}/versions/{versionId}/cover")
     @PreAuthorize("@ss.hasPermi('knowledge:product:list')")
     @CoreApi(value="productLibrary.cover", response=byte[].class, shape=CoreApi.Shape.BINARY,
-            mediaType=MediaType.IMAGE_PNG_VALUE, published=false)
+            mediaType=MediaType.IMAGE_PNG_VALUE, published=false, queryFields={"size"})
     public ResponseEntity<byte[]> cover(@PathVariable String id, @PathVariable String versionId,
             HttpServletRequest request) {
-        if (!request.getParameterMap().isEmpty() || !ID.matcher(id).matches() || !ID.matcher(versionId).matches()) {
+        var params = request.getParameterMap();
+        String size = request.getParameter("size");
+        boolean sized = params.size() == 1 && params.containsKey("size") && params.get("size").length == 1
+                && ("thumb".equals(size) || "preview".equals(size));
+        if ((!params.isEmpty() && !sized) || !ID.matcher(id).matches() || !ID.matcher(versionId).matches()) {
             return unavailable(400);
         }
         try {
-            var cover = covers.get(id, versionId);
+            var cover = sized ? covers.getSized(id, versionId, "thumb".equals(size)) : covers.get(id, versionId);
             return ResponseEntity.ok()
                     .cacheControl(CacheControl.noCache().cachePrivate().mustRevalidate())
                     .contentType(MediaType.IMAGE_PNG)
                     .header("X-Content-Type-Options", "nosniff")
+                    .header("X-Cover-Source", cover.oss() ? "oss" : "renderer")
                     .eTag(cover.etag())
                     .body(cover.png());
         } catch (ServiceException failure) {

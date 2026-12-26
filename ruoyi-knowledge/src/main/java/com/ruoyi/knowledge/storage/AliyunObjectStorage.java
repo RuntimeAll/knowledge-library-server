@@ -73,6 +73,20 @@ public class AliyunObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public InputStream shelfImage(String bucket, String key, boolean thumb) {
+        GetObjectRequest request = new GetObjectRequest(bucket, key);
+        if (thumb) {
+            request.setProcess("image/resize,m_lfit,w_640,h_640,limit_1/format,png");
+        }
+        try {
+            return client().getObject(request).getObjectContent();
+        } catch (OSSException failure) {
+            if ("NoSuchKey".equals(failure.getErrorCode())) { return null; }
+            throw failure;
+        }
+    }
+
+    @Override
     public InputStream open(String bucket, String objectKey, String versionId) {
         GetObjectRequest request = new GetObjectRequest(bucket, objectKey);
         if (!blank(versionId)) { request.setVersionId(versionId); }

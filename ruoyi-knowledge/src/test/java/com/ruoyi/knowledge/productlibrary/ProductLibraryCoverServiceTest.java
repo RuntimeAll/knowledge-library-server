@@ -31,8 +31,42 @@ class ProductLibraryCoverServiceTest {
     private final ProductCoverRasterizer rasterizer = mock(ProductCoverRasterizer.class);
     private final ProductCoverFiles files = mock(ProductCoverFiles.class);
     private final ProductCoverJobs jobs = mock(ProductCoverJobs.class);
+    private final com.ruoyi.knowledge.storage.ShelfImageStore images =
+            mock(com.ruoyi.knowledge.storage.ShelfImageStore.class);
     private final ProductLibraryCoverService service = new ProductLibraryCoverService(mapper, assets, rasterizer,
-            files, jobs);
+            files, jobs, images);
+
+    @Test void sizeAndRevisionAreIsolatedAndVisibilityIsAlwaysRechecked() throws Exception {
+        var first = new ProductLibraryRows.CoverSource(1L, "application/pdf", 2000, SOURCE_HASH);
+        var next = new ProductLibraryRows.CoverSource(2L, "application/pdf", 3000, "b".repeat(64));
+        when(mapper.coverSource("w", "v")).thenReturn(first, first, next, null);
+        when(images.enabled()).thenReturn(true);
+        when(images.read(any(), eq(true))).thenReturn(new byte[]{1}, new byte[]{2});
+        when(images.read(any(), eq(false))).thenReturn(new byte[]{3});
+        assertEquals(1, service.getSized("w", "v", true).png()[0]);
+        assertEquals(3, service.getSized("w", "v", false).png()[0]);
+        assertEquals(2, service.getSized("w", "v", true).png()[0]);
+        assertEquals(404, assertThrows(ServiceException.class, () -> service.getSized("w", "v", true)).getCode());
+        verifyNoInteractions(assets, rasterizer);
+    }
+
+    @Test void missingImageIsDerivedOnceAndReadAsAnOssThumbnail() throws Exception {
+        var source = new ProductLibraryRows.CoverSource(7L, "application/pdf", 1,
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(new byte[]{1})));
+        when(mapper.coverSource("w", "v")).thenReturn(source);
+        when(assets.openProductCoverSource(7L)).thenReturn(new ByteArrayInputStream(new byte[]{1}));
+        when(images.enabled()).thenReturn(true);
+        when(images.read(any(), eq(true))).thenReturn(null, new byte[]{5});
+        byte[] page = {4};
+        when(rasterizer.firstPage(any(), eq("application/pdf"), eq(1L))).thenAnswer(call -> {
+            ((InputStream) call.getArgument(0)).read();
+            return page;
+        });
+        assertEquals(5, service.getSized("w", "v", true).png()[0]);
+        assertTrue(service.getSized("w", "v", true).oss());
+        verify(images).save(any(), eq(page));
+        verify(assets).openProductCoverSource(7L);
+    }
 
     @Test
     void archiveOnlyReturnsAnApprovedThumbnailForTheCurrentSourceHash() {
