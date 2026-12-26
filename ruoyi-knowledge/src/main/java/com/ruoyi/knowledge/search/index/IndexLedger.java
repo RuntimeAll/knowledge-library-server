@@ -30,6 +30,24 @@ final class IndexLedger {
         this.postings=postings;
     }
 
+    // Bound the source page before joining. An all-current tail must not turn into a table scan.
+    record Recent(long id,boolean repair) {}
+    List<Recent> recent(long before,int pageSize) {
+        return db.query("""
+            SELECT q.id, CASE WHEN q.status='READY' AND q.content_kind='EXERCISE'
+                            AND (h.current_revision_id IS NULL OR r.id IS NOT NULL)
+                THEN d.id IS NULL OR d.state='RETIRED' OR d.model_version<>?
+                      OR d.source_version<>IF(r.id IS NULL,CONCAT('v:',q.row_version),CONCAT('r:',r.id))
+                ELSE d.id IS NOT NULL AND d.state<>'RETIRED' END AS repair
+            FROM (SELECT id,row_version,status,content_kind FROM kb_question
+                  WHERE id<=? ORDER BY id DESC LIMIT ?) q
+            LEFT JOIN kb_question_content h ON h.public_question_id=q.id
+            LEFT JOIN kb_question_content_revision r ON r.id=h.current_revision_id AND r.content_id=h.id
+            LEFT JOIN kb_search_document d ON d.object_kind='QUESTION' AND d.object_id=q.id AND d.part_key=''
+            ORDER BY q.id DESC
+            """,(r,n)->new Recent(r.getLong(1),r.getBoolean(2)),model.version(),before,pageSize);
+    }
+
     record Row(long id,String part,String version,byte[] hash,String model,String state) {}
     void refresh(Kind kind,long id) {
         tx.executeWithoutResult(t->{

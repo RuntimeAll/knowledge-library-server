@@ -10,8 +10,10 @@ import com.ruoyi.knowledge.layout.IKbExperienceService;
 import com.ruoyi.knowledge.mapper.KbCompositionMapper;
 import com.ruoyi.knowledge.mapper.KbMaterialMapper;
 import com.ruoyi.knowledge.mapper.KbQuestionMapper;
+import com.ruoyi.knowledge.review.KbReviewService;
 import com.ruoyi.knowledge.service.IKbQuestionService;
 import com.ruoyi.knowledge.storage.domain.KbAsset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
@@ -28,20 +30,27 @@ public class DeliveryVerifier {
     private final KbQuestionMapper locks;
     private final IKbQuestionService questions;
     private final KbCurrentPartProjection projection;
+    private final KbReviewService reviews;
 
     public DeliveryVerifier(IKbExperienceService templates, KbMaterialMapper materials,
                             KbCompositionMapper compositions, KbQuestionMapper locks,
-                            IKbQuestionService questions, KbCurrentPartProjection projection) {
+                            IKbQuestionService questions, KbCurrentPartProjection projection,
+                            KbReviewService reviews) {
         this.templates = templates;
         this.materials = materials;
         this.compositions = compositions;
         this.locks = locks;
         this.questions = questions;
         this.projection = projection;
+        this.reviews = reviews;
     }
 
     public void verify(KbProduct product, DeliveryEvidence evidence) {
         evidence.validate(product);
+        if (evidence.ordinary()) {
+            verifyOrdinary(product, evidence);
+            return;
+        }
         var ref = evidence.template();
         var version = templates.usableVersionForArchive(id(ref.experienceId()), id(ref.templateVersionId()));
         evidence.source().verifyVersion(version);
@@ -63,11 +72,43 @@ public class DeliveryVerifier {
         for (Item item : evidence.items()) { verifyQuestion(byId.get(id(item.questionId())), item); }
     }
 
+    /** Validate distinct questions under the quality write barrier without loading chapters or occurrences. */
+    void verifyOrdinary(KbProduct product, DeliveryEvidence evidence) {
+        var ids = evidence.items().stream().filter(i -> "BOUND".equals(i.bindingStatus()))
+                .map(i -> id(i.questionId())).distinct().sorted().toList();
+        if (ids.isEmpty()) { return; }
+        var rows = locks.lockDeliveryQuestions(ids);
+        current(rows.size() == ids.size());
+        var byId = new HashMap<Long, KbQuestion>();
+        for (var row : rows) {
+            current(Objects.equals(row.getSubject(), product.getProfile().getSubject()));
+            row.setKpIds(new ArrayList<>());
+            row.setAssetIds(new ArrayList<>());
+            byId.put(row.getId(), row);
+        }
+        for (var kp : locks.selectKpsForQuestions(ids)) {
+            byId.get(kp.getQuestionId()).getKpIds().add(kp.getKpId());
+        }
+        for (var asset : locks.selectAssetsForQuestions(ids)) {
+            byId.get(asset.questionId()).getAssetIds().add(asset.assetId());
+        }
+        // The readiness digest includes dependencies. Never substitute the stored content-revision hash.
+        for (var row : rows) { row.setContentHash(reviews.contentHash(row)); }
+        for (var item : evidence.items()) {
+            if ("BOUND".equals(item.bindingStatus())) {
+                var row = byId.get(id(item.questionId()));
+                current(row != null);
+                verifyQuestion(row, item);
+            }
+        }
+    }
+
     public void verifyFile(KbProduct product, DeliveryEvidence evidence, KbAsset asset) {
         current(asset != null && product.getAssetId().equals(asset.getAssetId())
                 && "READY".equals(asset.getStatus()) && "application/pdf".equals(asset.getContentType())
                 && evidence.fileSha256().equals(asset.getSha256())
-                && "COMBINED".equals(product.getProfile().getAudienceRole())
+                && product.getProfile() != null && evidence.roleAllowed(product.getProfile().getAudienceRole())
+                && evidence.acceptsResource(product.getProfile().getResourceType())
                 && "DRAFT".equals(product.getProfile().getCatalogStatus())
                 && "UNKNOWN".equals(product.getProfile().getProvenanceStatus())
                 && product.getQuestionRefs() != null && product.getQuestionRefs().isEmpty());
@@ -98,7 +139,7 @@ public class DeliveryVerifier {
         current(item.questionRowVersion().equals(Objects.toString(question.getRowVersion(), null))
                 && Objects.equals(item.contentRevisionId(), Objects.toString(question.getContentRevisionId(), null))
                 && item.contentHash().equals(question.getContentHash()));
-        if (item.partKey().isEmpty()) { return; }
+        if (item.partKey() == null || item.partKey().isEmpty()) { return; }
         var body = projection.read(question, item.partKey());
         current(body.missing() == null);
         int index = -1;

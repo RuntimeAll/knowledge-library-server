@@ -267,6 +267,163 @@ class DeliveryWorkflowTest {
         return json.readValue(object.toJSONString(), KbAgentProductRequest.class);
     }
 
+    @Test
+    void ordinaryStudentPdfAcceptsDraftBindingsAndExplicitGapsWithoutApproval() {
+        var request = ordinary();
+        var saved = save(request);
+        assertEquals(saved.getId(), save(ordinary()).getId());
+        var view = fixture.read(saved);
+        assertEquals("PARTIAL", view.status());
+        assertEquals("STUDENT", view.audienceRole());
+        assertEquals("UNKNOWN", view.answerLayout());
+        assertEquals("UNKNOWN", view.sourceVisibility());
+        assertEquals("UNKNOWN", view.template().binding());
+        assertTrue(view.gaps().containsAll(List.of("OFFICIAL_ROSTER_NOT_FROZEN", "QUESTION_UNBOUND")));
+        assertEquals(3, view.items().size());
+        assertEquals("BOUND", view.items().get(0).bindingStatus());
+        assertEquals("11", view.items().get(0).questionId());
+        assertEquals("client-a", view.items().get(0).clientKey());
+        assertEquals("UNBOUND", view.items().get(1).bindingStatus());
+        assertTrue(view.items().get(1).gaps().contains("QUESTION_UNBOUND"));
+        assertNull(view.items().get(1).questionId());
+        assertNull(view.items().get(1).answerPage());
+        assertTrue(view.items().get(2).gaps().contains("REVISION_MISSING"));
+        assertTrue(saved.getQuestionRefs().isEmpty());
+        assertFalse(json.writeValueAsString(saved).contains("client-a"));
+        verify(fixture.locks).lockDeliveryQuestions(List.of(11L, 13L));
+        verify(fixture.locks).selectAssetsForQuestions(List.of(11L, 13L));
+        verify(fixture.locks).selectKpsForQuestions(List.of(11L, 13L));
+        verify(fixture.questions, never()).get(any());
+        verify(fixture.reviews, never()).assertUsable(any());
+    }
+
+    @Test
+    void attachmentPreservesPriorVersionAndReplaysAfterQuestionsChange() {
+        var draft = ordinary();
+        var file = unrecorded(draft);
+        var request = new DeliveryEvidenceAttachment.Request(4, "1000", draft.deliveryEvidence());
+        when(files.completeQuestionRoster(any())).thenReturn(1);
+        var receipt = fixture.attachment.attach("100", request, "teacher");
+        assertFalse(receipt.reused());
+        assertEquals(2, receipt.boundCount());
+        assertEquals(3, receipt.itemCount());
+        assertEquals("DRAFT", file.getProfile().getCatalogStatus());
+        assertEquals("UNKNOWN", file.getProfile().getProvenanceStatus());
+        assertEquals(4, file.getVersionNo());
+        assertEquals(98L, file.getPreviousProductId());
+        assertEquals(1000L, file.getAssetId());
+        assertTrue(file.getQuestionRefs().isEmpty());
+        assertEquals("keep", JSON.parseObject(file.getSnapshotJson()).getString("legacyKey"));
+        assertEquals("PARTIAL", fixture.read(file).status());
+        when(fixture.reviews.contentHash(any())).thenReturn("d".repeat(64));
+        assertTrue(fixture.attachment.attach("100", request, "teacher").reused());
+        verify(fixture.locks).lockDeliveryQuestions(List.of(11L, 13L));
+        fail(409, () -> fixture.attachment.attach("100", new DeliveryEvidenceAttachment.Request(
+                4, "1000", ordinary(e -> e.put("rosterSha256", "c".repeat(64))).deliveryEvidence()), "teacher"));
+        verify(files).completeQuestionRoster(any());
+    }
+
+    @Test
+    void attachmentRejectsPublishedProductsFrozenRostersAndStaleFiles() {
+        var draft = ordinary();
+        var file = unrecorded(draft);
+        var proof = draft.deliveryEvidence();
+        var request = new DeliveryEvidenceAttachment.Request(4, "1000", proof);
+        fail(409, () -> fixture.attachment.attach("100", request, "notOwner"));
+        for (String type : List.of("COURSEWARE", "DAILY_PRACTICE")) {
+            file.getProfile().setResourceType(type);
+            fail(409, () -> fixture.attachment.attach("100", request, "teacher"));
+        }
+        file.getProfile().setResourceType("WORKSHEET");
+        fail(409, () -> fixture.attachment.attach("100", new DeliveryEvidenceAttachment.Request(
+                1, "1000", proof), "teacher"));
+        fail(409, () -> fixture.attachment.attach("100", new DeliveryEvidenceAttachment.Request(
+                4, "1001", proof), "teacher"));
+        fail(409, () -> fixture.attachment.attach("100", new DeliveryEvidenceAttachment.Request(
+                4, "1000", ordinary(e -> e.put("fileSha256", HASH)).deliveryEvidence()), "teacher"));
+        when(bindings.hasPublication(100L)).thenReturn(true);
+        fail(409, () -> fixture.attachment.attach("100", request, "teacher"));
+        when(bindings.hasPublication(100L)).thenReturn(false);
+        file.getProfile().setCatalogStatus("READY");
+        fail(409, () -> fixture.attachment.attach("100", request, "teacher"));
+        file.getProfile().setCatalogStatus("DRAFT");
+        for (String field : List.of("questionRosterFreeze", "v2Archive", "deliveryEvidence", "questionRefs")) {
+            var snapshot = JSON.parseObject(file.getSnapshotJson());
+            snapshot.put(field, field.equals("questionRefs") ? List.of(Map.of("seq", 1)) : Map.of());
+            String original = file.getSnapshotJson();
+            file.setSnapshotJson(snapshot.toJSONString());
+            fail(409, () -> fixture.attachment.attach("100", request, "teacher"));
+            file.setSnapshotJson(original);
+        }
+        verify(files, never()).completeQuestionRoster(any());
+    }
+
+    @Test
+    void allUnboundSlotsSkipQuestionQueriesAndVersionRaceRejectsWholeRequest() {
+        var draft = ordinary(e -> {
+            var unbound = e.getJSONArray("items").getJSONObject(1);
+            unbound.put("seq", 1);
+            e.put("items", List.of(unbound));
+        });
+        var file = unrecorded(draft);
+        var request = new DeliveryEvidenceAttachment.Request(4, "1000", draft.deliveryEvidence());
+        when(files.completeQuestionRoster(any())).thenReturn(0);
+        fail(409, () -> fixture.attachment.attach("100", request, "teacher"));
+        verify(fixture.locks, never()).lockDeliveryQuestions(any());
+        verify(fixture.reviews, never()).contentHash(any());
+        verify(files).completeQuestionRoster(file);
+    }
+
+    @Test
+    void ordinaryBindsOnlyExactRowsAndNeverSmugglesOfficialEvidence() {
+        fail(400, () -> save(ordinary(e -> item(e).put("partKey", "P1"))));
+        claims.clear();
+        fail(400, () -> save(ordinary(e -> item(e).put("bindingStatus", "UNBOUND"))));
+        claims.clear();
+        fail(400, () -> save(ordinary(e -> item(e).put("page", 5))));
+        claims.clear();
+        fail(409, () -> save(ordinary(e -> item(e).put("questionRowVersion", "1"))));
+        claims.clear();
+        fail(409, () -> save(ordinary(e -> item(e).remove("contentRevisionId"))));
+        claims.clear();
+        fail(409, () -> save(ordinary(e -> item(e).put("contentHash", "e".repeat(64)))));
+        verify(files, never()).insert(any());
+    }
+
+    private KbProduct unrecorded(KbAgentProductRequest draft) {
+        var file = legacy("""
+                {"schemaVersion":"kb-product-snapshot/v2","profile":{"catalogStatus":"DRAFT"},
+                 "questionRefs":[],"legacyKey":"keep"}
+                """);
+        file.setVersionNo(4);
+        file.setRowVersion(2L);
+        file.setPreviousProductId(98L);
+        file.setProfile(draft.profile());
+        file.setCreateBy("teacher");
+        file.setQuestionRefs(List.of());
+        return file;
+    }
+
+    private KbAgentProductRequest ordinary() { return ordinary(e -> {}); }
+
+    private KbAgentProductRequest ordinary(Consumer<com.alibaba.fastjson2.JSONObject> mutate) {
+        var draft = edit(e -> {
+            e.put("schemaVersion", "kb-delivery-evidence/v2");
+            for (var key : List.of("answerLayout", "reviewRef", "template", "sourceVisibility")) { e.remove(key); }
+            e.put("items", JSON.parseArray("""
+                    [{"seq":1,"slotKey":"一-1","clientKey":"client-a","bindingStatus":"BOUND",
+                      "questionId":"11","questionRowVersion":"0","contentRevisionId":"111","contentHash":"%s","page":1},
+                     {"seq":2,"slotKey":"一-2","clientKey":"client-b","bindingStatus":"UNBOUND","page":2},
+                     {"seq":3,"slotKey":"一-3","clientKey":"client-c","bindingStatus":"BOUND",
+                      "questionId":"13","questionRowVersion":"0","contentHash":"%s","page":2}]
+                    """.formatted(HASH, HASH)));
+            mutate.accept(e);
+        });
+        draft.profile().setAudienceRole("STUDENT");
+        draft.profile().setResourceType("WORKSHEET");
+        return draft;
+    }
+
     private KbProduct legacy(String snapshot) {
         var file = request("SHOW", 1000, null).product();
         file.setId(100L);

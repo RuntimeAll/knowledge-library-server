@@ -14,6 +14,8 @@ public interface KbQuestionMapper {
 
     KbQuestion lockById(Long id);
 
+    List<KbQuestion> lockDeliveryQuestions(@Param("ids") List<Long> ids);
+
     List<KbQuestion.ChapterName> selectChapterNames(@Param("id") Long id, @Param("version") Long version,
                                                    @Param("revisionId") Long revisionId,
                                                    @Param("productChapterInference") boolean productChapterInference);

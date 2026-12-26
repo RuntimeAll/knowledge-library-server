@@ -14,6 +14,7 @@ import static com.ruoyi.knowledge.search.FindRequest.verify;
 final class FindIntent {
     record Condition(String key,String label,String mode,String origin) {}
     private static final String NUMBER = "([一二两三四五六七八九十]|[0-9]{1,3})";
+    private static final Pattern GRADE=Pattern.compile("^(?:小学)?([一二三四五六1-6])年级\\s+");
     private static final Pattern REFERENCE_QUESTION = Pattern.compile("(?:这道|这题|上次|原题|母题|参考题|昨天)(?:题目?|的|那道)*第"+NUMBER+"问");
     private static final Pattern QUANTITY = Pattern.compile("(?<![0-9一二三四五六七八九十])"+NUMBER+"\\s*(?:道|题)");
     private static final Pattern LEVEL = Pattern.compile("第?"+NUMBER+"档");
@@ -29,6 +30,7 @@ final class FindIntent {
     private static final Map<String,String> TYPES=Map.of("选择题","CHOICE","解答题","SOLVING","计算题","CALCULATION",
             "应用题","APPLICATION","探究题","INQUIRY");
     private boolean primary;
+    private String grade;
 
     static String normalize(String raw) {
         return Normalizer.normalize(raw,Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT)
@@ -57,7 +59,13 @@ final class FindIntent {
 
     static FindIntent parse(FindRequest request, String resolved) {
         var intent = new FindIntent();
-        String input = normalize(request.text());
+        String original=Normalizer.normalize(request.text(),Normalizer.Form.NFKC).strip();
+        var prefix=GRADE.matcher(original);
+        if (prefix.find()) {
+            intent.grade="G"+number(prefix.group(1));
+            original=original.substring(prefix.end());
+        }
+        String input = normalize(original);
         intent.separate = input.matches(".*第[一1]问.*第[二2]问.*");
         intent.primary = input.contains("主讲") || input.contains("主解法");
         if (input.matches(".*第[一二三四五六七八九十0-9]+问.*") && !intent.separate && request.anchor().isEmpty()) {
@@ -75,6 +83,7 @@ final class FindIntent {
         boolean recognizedSubject=intent.rules.keySet().stream()
                 .anyMatch(k->!k.startsWith("LEVEL_") && !k.startsWith("TYPE_") && !"FILL".equals(k));
         intent.position=0;
+        if (intent.grade!=null) { intent.put("GRADE",prefix.group().strip(),"must","原话"); }
         if (!request.points().isEmpty()) {
             intent.put("POINTS","同问考点 "+request.points(),"must","已选条件");
         }
@@ -90,11 +99,15 @@ final class FindIntent {
         if (resolved!=null) {
             intent.put(resolved.startsWith("KP:")?"POINT_ALIAS":"METHOD_ALIAS","已核别名 "+resolved,"must","本次澄清");
         }
-        if (!recognizedSubject && resolved==null) {
+        boolean grouped=intent.grade!=null && original.matches(".*\\s+.*");
+        if (!recognizedSubject && (resolved==null || grouped)) {
             String phrase = input.replaceAll("(?:必须是|只要|优先|最好是|最好)?(?:填空|选择|解答|计算|应用|探究)题?", "")
-                    .replaceAll("(?:只要|最好|优先)?第?[一二两三四五1-5]档","").replaceAll("^[,。]+|[,。]+$","").replaceFirst("^(?:请|帮我|再)*(?:找|查|搜)(?:一下|[一二两三四五六七八九十0-9]+道)?","")
+                    .replaceAll("(?:只要|最好|优先)?第?[一二两三四五1-5]档","").replaceAll("^[,。]+|[,。]+$","").replaceFirst("^(?:请|帮我|再)*(?:找(?!规律)|查|搜)(?:一下|[一二两三四五六七八九十0-9]+道)?","")
                     .replaceFirst("的?题[。?]?$","").replaceFirst("的$","");
-            if (phrase.length()>=2 && phrase.length()<=48 && !NEG.matcher(phrase).find()) {
+            if (grouped && !NEG.matcher(phrase).find()
+                    && phrase.equals(input) && phrase.length()<=48) {
+                intent.terms(original);
+            } else if (phrase.length()>=2 && phrase.length()<=48 && !NEG.matcher(phrase).find()) {
                 intent.put("LITERAL",phrase,"must","原话");
                 intent.keywords.add(phrase);
             } else if (intent.rules.isEmpty() || !phrase.isBlank()) {
@@ -104,6 +117,7 @@ final class FindIntent {
         request.overrides().forEach((key,mode)->{
             Condition old = intent.rules.get(key);
             verify(old!=null,"条件已经变化，请重新查题");
+            verify(!"GRADE".equals(key) || "must".equals(mode),"请直接在原话中修改年级范围");
             intent.rules.put(key,new Condition(key,old.label(),mode,"本次澄清"));
         });
         if (intent.separate && intent.rules.values().stream().anyMatch(c->reasoning(c)
@@ -114,6 +128,33 @@ final class FindIntent {
             intent.unresolved="请至少保留一个查题条件。";
         }
         return intent;
+    }
+
+    // Keep the teacher's word boundaries. A retrieval keyword is never sufficient proof of all terms.
+    private void terms(String text) {
+        var words=new java.util.LinkedHashSet<String>();
+        for (String token:text.split("\\s+")) {
+            String term=normalize(token);
+            if (term.equals("时针分针") || term.equals("分针时针")) {
+                words.add("时针");
+                words.add("分针");
+            } else if (term.equals("认识整时")) { words.add("整时"); }
+            else if (term.contains("中的") && !term.endsWith("中的")) {
+                for (String part:term.split("中的")) { words.add(part); }
+            } else { words.add(term); }
+        }
+        if (words.size()>8 || words.stream().anyMatch(w->w.length()<2)) {
+            unresolved="请用空格分开 2 至 8 个要同时满足的词组。";
+            return;
+        }
+        int i=0;
+        for (String word:words) { add("TERM_"+(++i),word,"must",word); }
+    }
+
+    String grade() { return grade; }
+    String literal() {
+        var item=rules.get("LITERAL");
+        return item!=null && "must".equals(item.mode()) ? item.label():null;
     }
 
     private String initial(String s) {

@@ -87,6 +87,7 @@ class SearchIndexDatabaseTest {
                 exerciseRecovery(ledger,jdbc,cpu,tx);
                 verifyLateCompletion(ledger,jdbc,cpu);
                 checkRestoredEvent(tmp,ledger,jdbc);
+                checkRecent(tmp,ledger,jdbc);
             });
             assertEquals(0,count(jdbc,"1=1"),"all synthetic documents rolled back");
             assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM kb_question",Integer.class));
@@ -174,6 +175,40 @@ class SearchIndexDatabaseTest {
             assertEquals(1,count(jdbc,"state='READY' AND object_kind='METHOD'"));
         } catch (java.io.IOException e) { throw new IllegalStateException(e); }
         finally { worker.stop(); }
+    }
+
+    private static void checkRecent(Path tmp,IndexLedger ledger,JdbcTemplate jdbc) {
+        // Model a lost event with the ordinary scan still pinned to its previous upper bound.
+        Path state=tmp.resolve("recent.properties");
+        var records=new java.util.ArrayList<Object[]>();
+        for (int i=1;i<=425;i++) {
+            records.add(new Object[]{10000+i,"新题 "+i,i<=175?"READY":"DRAFT"});
+        }
+        jdbc.batchUpdate("INSERT INTO kb_question VALUES(?,1,?,NULL,?,'EXERCISE')",records);
+        var control=new IndexControl(true,false,state,()->false);
+        var worker=new IndexWorker(ledger,16,control);
+        try {
+            java.nio.file.Files.writeString(state,"model="+ledger.modelVersion()+"\nQUESTION=2\nQUESTION.until=2\n");
+            worker.poll(0);
+            assertEquals(4,count(jdbc,"object_id>10000 AND state='READY'"));
+            for (int i=1;i<=48;i++) { worker.poll(i*2500L); }
+            assertEquals(175,count(jdbc,"object_id>10000 AND state='READY' AND source_version='v:1'"));
+            assertEquals(0,count(jdbc,"object_id>10175"));
+        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+        finally { worker.stop(); }
+
+        jdbc.update("UPDATE kb_question SET status='DELETED' WHERE id=10175");
+        jdbc.update("UPDATE kb_question SET row_version=2,stem_html='变更' WHERE id=10174");
+        jdbc.update("UPDATE kb_question SET status='READY' WHERE id=10425");
+        var restart=new IndexWorker(ledger,16,control);
+        try {
+            restart.poll(0);
+            assertEquals(1,count(jdbc,"object_id=10175 AND state='RETIRED' AND embedding IS NULL"));
+            assertEquals(1,count(jdbc,"object_id=10174 AND state='READY' AND source_version='v:2' AND search_text='变更'"));
+            assertEquals(1,count(jdbc,"object_id=10425 AND state='READY'"));
+            assertEquals(175,count(jdbc,"object_id>10000 AND state='READY'"));
+        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+        finally { restart.stop(); }
     }
 
     private static String read(DataInputStream in) throws Exception {

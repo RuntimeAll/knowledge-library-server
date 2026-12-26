@@ -16,7 +16,8 @@ public record DeliveryView(String productId, Integer versionNo, String assetId, 
     public record Position(Integer seq, String slotKey, String questionId, String questionRowVersion,
                            String contentRevisionId, String contentHash, SourceSlot sourceSlot,
                            Integer sourcePosition, String partKey, List<String> requiresPartKeys, Integer page,
-                           Integer answerPage, String basis, List<String> gaps) {}
+                           Integer answerPage, String basis, List<String> gaps,
+                           String clientKey, String bindingStatus) {}
 
     public record Download(String kind) {}
     public record Access(boolean experience, boolean questions, boolean materials, boolean assets, boolean download) {}

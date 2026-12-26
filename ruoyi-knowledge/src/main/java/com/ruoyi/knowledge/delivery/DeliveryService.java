@@ -62,7 +62,7 @@ public class DeliveryService {
         if (access.questions()) {
             items = DeliveryProofs.positions(file, snapshot, external, access.materials(), gaps);
         } else { gaps.add("QUESTION_FORBIDDEN"); }
-        if (external == null) { gaps.add("LAYOUT_UNKNOWN"); }
+        if (external == null || external.ordinary()) { gaps.add("LAYOUT_UNKNOWN"); }
         if (!access.assets()) { gaps.add("ASSET_FORBIDDEN"); }
         var download = download(query, access, asset, gaps);
         Integer pages = external == null ? memberPages : external.pageCount();
@@ -77,8 +77,8 @@ public class DeliveryService {
                 access.assets() && asset != null ? asset.getOriginalName() : null,
                 access.assets() && asset != null ? asset.getFileSize() : null,
                 query.workId(), query.versionId(), query.memberId(), profile == null ? null : profile.getAudienceRole(),
-                profile == null ? null : profile.getCatalogStatus(), external == null ? "UNKNOWN" : external.sourceVisibility(),
-                external == null ? "UNKNOWN" : external.answerLayout(), template, status(gaps, access, items),
+                profile == null ? null : profile.getCatalogStatus(), external == null || external.ordinary() ? "UNKNOWN" : external.sourceVisibility(),
+                external == null || external.ordinary() ? "UNKNOWN" : external.answerLayout(), template, status(gaps, access, items),
                 List.copyOf(gaps), pages, access.questions() ? roster : null,
                 access.questions() && external != null ? external.reviewRef() : null, items, download);
     }
@@ -126,7 +126,7 @@ public class DeliveryService {
     private Template template(KbProduct file, JSONObject archive, DeliveryEvidence external,
                               Access access, Set<String> gaps) {
         if (!access.experience()) { gaps.add("TEMPLATE_FORBIDDEN"); return Template.unknown(); }
-        if (external != null) {
+        if (external != null && external.template() != null) {
             var t = external.template();
             return new Template(t.experienceId(), t.templateVersionId(), t.versionNo(), t.definitionHash(),
                     access.assets() ? t.sourceAssetId() : null, access.assets() ? t.sourceSha256() : null,

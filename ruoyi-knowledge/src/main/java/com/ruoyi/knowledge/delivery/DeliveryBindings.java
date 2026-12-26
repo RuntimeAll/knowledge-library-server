@@ -12,6 +12,13 @@ public class DeliveryBindings {
 
     public DeliveryBindings(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
+    /** A publication member cannot be patched through the ordinary private-draft route. */
+    boolean hasPublication(long productId) {
+        return !jdbc.queryForList("""
+                SELECT publication_id FROM kb_publication_product WHERE product_id=? LIMIT 1 FOR UPDATE
+                """, Long.class, productId).isEmpty();
+    }
+
     List<Template> forFile(long productId, Long renderJobId) {
         String sql = renderJobId == null ? """
                 SELECT b.experience_id, b.template_version_id, v.version_no, v.definition_hash

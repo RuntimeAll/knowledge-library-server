@@ -220,7 +220,8 @@ class CoreApiExportTest {
         assertTrue(exported.containsAll(automaticReviewRoutes));
         var frozenRosterRoutes = Set.of("POST /knowledge/publications/{id}/freeze-roster");
         assertTrue(exported.containsAll(frozenRosterRoutes));
-        var deliveryRoutes = Set.of("GET /knowledge/product/{id}/delivery");
+        var deliveryRoutes = Set.of("GET /knowledge/product/{id}/delivery",
+                "POST /knowledge/product/{id}/delivery-evidence");
         assertTrue(exported.containsAll(deliveryRoutes));
         assertEquals(148 + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
@@ -245,6 +246,8 @@ class CoreApiExportTest {
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
         var delivery = exportedSpec.path("paths").path("/knowledge/product/{id}/delivery").path("get");
         assertEquals("product.delivery", delivery.path("operationId").asText());
+        assertEquals("product.attachDeliveryEvidence", exportedSpec.path("paths")
+                .path("/knowledge/product/{id}/delivery-evidence").path("post").path("operationId").asText());
         var names = new java.util.HashSet<String>();
         delivery.path("parameters").forEach(p -> names.add(p.path("name").asText()));
         assertEquals(Set.of("id", "versionNo", "assetId", "sha256", "workId", "versionId", "memberId"), names);

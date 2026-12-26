@@ -65,12 +65,19 @@ final class DeliveryProofs {
         }
         gaps.add("OFFICIAL_ROSTER_NOT_FROZEN");
         return evidence.items().stream().map(r -> {
-            var missing = r.contentRevisionId() == null ? List.of("REVISION_MISSING") : List.<String>of();
+            var missing = new ArrayList<String>();
+            if ("UNBOUND".equals(r.bindingStatus())) {
+                missing.add("QUESTION_UNBOUND");
+            } else if (r.contentRevisionId() == null) {
+                missing.add("REVISION_MISSING");
+            }
+            if (r.page() == null || r.answerPage() == null) { missing.add("PAGES_MISSING"); }
+            if (materials && r.sourceSlot() == null) { missing.add("SOURCE_SLOT_MISSING"); }
             gaps.addAll(missing);
             return new Position(r.seq(), r.slotKey(), r.questionId(), r.questionRowVersion(),
                     r.contentRevisionId(), r.contentHash(), materials ? r.sourceSlot() : null,
                     materials ? r.sourcePosition() : null, r.partKey(), r.requiresPartKeys(), r.page(),
-                    r.answerPage(), "EXTERNAL_ROSTER", missing);
+                    r.answerPage(), "EXTERNAL_ROSTER", List.copyOf(missing), r.clientKey(), r.bindingStatus());
         }).toList();
     }
 
@@ -125,7 +132,7 @@ final class DeliveryProofs {
         var prerequisites = locator.getJSONArray("requiresPartKeys");
         return new Position(sequence, key, question, row, revision, hash, source, position,
                 locator.getString("partKey"), prerequisites == null ? List.of() : prerequisites.toJavaList(String.class),
-                page, answer, "FROZEN", List.copyOf(missing));
+                page, answer, "FROZEN", List.copyOf(missing), null, null);
     }
 
     private static JSONObject locator(String value) {

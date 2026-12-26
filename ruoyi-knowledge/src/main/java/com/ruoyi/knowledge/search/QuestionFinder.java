@@ -37,11 +37,16 @@ public class QuestionFinder {
         this.evidence=evidence;
     }
 
+    public boolean matchesOwnDraft(Map<String,Object> pin,String author) {
+        return body.matchesOwnDraft(pin,author);
+    }
+
     @KbQualityRead
     @Transactional(readOnly=true)
     public Object detail(Map<String,Object> data) { return body.detail(data); }
 
     public Reply find(Map<String,Object> input) {
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
         var request=FindRequest.parse(input);
         var anchor=request.anchor().isEmpty()?null:body.pinned(request.anchor(),false);
         int ordinal=FindIntent.requestedPart(request.text());
@@ -67,14 +72,31 @@ public class QuestionFinder {
         if (anchor==null && request.text().matches(".*(上次|昨天|照这道|像这题).*")) {
             return ask(limit,"请先从原任务确认参考题和版本。",List.of());
         }
-        var candidates=pool.gather(request,plan,anchor,subject,alias);
+        var candidates=pool.gather(request,plan,anchor,subject,alias,deadline);
+        return verifyCandidates(request,plan,candidates,subject,alias,deadline);
+    }
+
+    private Reply verifyCandidates(FindRequest request,FindIntent plan,FindPool.Pool candidates,
+                                   String subject,String alias,long deadline) {
+        int limit=request.limit();
         var gaps=new LinkedHashSet<>(candidates.gaps());
         var judge=new PartMatch(request,plan,alias);
         List<Match> exact=new ArrayList<>();
         List<Row> pending=new ArrayList<>(),near=new ArrayList<>();
         final var intendedSubject=subject;
         boolean limited=candidates.limited();
-        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+        boolean prefers=plan.conditions().stream().anyMatch(c->"prefer".equals(c.mode()));
+        var skip=new LinkedHashSet<Long>();
+        if (!candidates.rows().isEmpty() && System.nanoTime()<deadline) {
+            try {
+                skip.addAll(body.unavailableIds(candidates.rows().stream().map(e->e.question().getId()).toList()));
+                if (!skip.isEmpty()) { gaps.add("部分题仅供浏览或资格已变化，缺少当前可选用依据。"); }
+            } catch (QueryTimeoutException timeout) {
+                gaps.add("批量资格核对超时，改为按题核准。");
+                limited=true;
+            }
+        }
+        int selected=0;
         for (var candidate:candidates.rows()) {
             if (System.nanoTime()>deadline) {
                 limited=true;
@@ -82,7 +104,8 @@ public class QuestionFinder {
                 break;
             }
             var seed=candidate.question();
-            if (!"READY".equals(seed.getStatus())) { continue; }
+            if (!"READY".equals(seed.getStatus()) || skip.contains(seed.getId())) { continue; }
+            int before=exact.size();
             try {
                 body.inspect(seed.getId(),q->{
                     if (Objects.equals(seed.getRowVersion(),q.getRowVersion())
@@ -97,6 +120,8 @@ public class QuestionFinder {
                 gaps.add("部分题未完成当前资格或讲法核验，未计入可用数。");
                 pending.add(unknown(seed,candidate,"资格或讲法待复查"));
             }
+            // The candidate list is already ranked. More questions cannot improve a request without preferences.
+            if (exact.size()>before && ++selected>=limit && !prefers) { break; }
         }
         exact.sort(Comparator.comparingInt(Match::rank).reversed());
         var questions=new LinkedHashSet<String>();
@@ -130,6 +155,12 @@ public class QuestionFinder {
         for (var piece:pieces) {
             if (plan.separate() && piece.ordinal()>2) { continue; }
             var channels=candidate.channels(piece.part());
+            if (channels.isEmpty() && plan.literal()!=null && !piece.part().isEmpty()
+                    && (FindIntent.normalize(piece.common()).contains(plan.literal())
+                    || FindIntent.normalize(piece.prompt()).contains(plan.literal()))) {
+                // A whole hit locates a quoted passage. Only the verified current projection can name this part.
+                channels=candidate.channels("");
+            }
             if (channels.isEmpty()) { continue; }
             var facts=plan.needsEvidence()
                     ? evidence.read(q.getContentRevisionId(),piece.part(),q.getSubject(),q.getKpIds(),piece.requires())

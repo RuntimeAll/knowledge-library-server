@@ -51,6 +51,8 @@ final class DeliveryFixture {
     final ProductLibraryRegistrar registrar = mock(ProductLibraryRegistrar.class);
     final IKbQuestionService questions = mock(IKbQuestionService.class);
     final KbQuestionMapper locks = mock(KbQuestionMapper.class);
+    final KbReviewService reviews = mock(KbReviewService.class);
+    final DeliveryEvidenceAttachment attachment;
     final KbCurrentPartProjection projection = mock(KbCurrentPartProjection.class);
     final KbExperienceVersion published = template();
     final KbAgentIngestionServiceImpl submit;
@@ -65,7 +67,10 @@ final class DeliveryFixture {
         when(compositions.version(44L, 2)).thenReturn(tree());
         when(locks.lockById(any())).thenAnswer(call -> question(call.getArgument(0)));
         when(questions.get(any())).thenAnswer(call -> question(call.getArgument(0)));
-        var verifier = new DeliveryVerifier(templates, materials, compositions, locks, questions, projection);
+        var verifier = new DeliveryVerifier(templates, materials, compositions, locks, questions, projection, reviews);
+        when(reviews.contentHash(any())).thenReturn(HASH);
+        when(locks.lockDeliveryQuestions(any())).thenAnswer(call ->
+                call.<List<Long>>getArgument(0).stream().map(DeliveryFixture::question).toList());
         var catalog = mock(IKbCatalogService.class);
         doAnswer(call -> {
             KbProduct product = call.getArgument(2);
@@ -78,6 +83,7 @@ final class DeliveryFixture {
         when(assets.requireOriginal(any())).thenAnswer(call -> pdf(call.getArgument(0)));
         submit = new KbAgentIngestionServiceImpl(keys, mock(IKbSourceService.class), products, templates);
         lookup = new DeliveryService(products, library, assets, renders, bindings);
+        attachment = new DeliveryEvidenceAttachment(files, products, assets, bindings, verifier);
     }
 
     DeliveryView read(KbProduct product) {
@@ -98,7 +104,7 @@ final class DeliveryFixture {
             var q = question((long) pos);
             items.add(new Item(items.size() + 1, "44@2/" + key, Integer.toString(pos), "0",
                     pos == 13 ? null : q.getContentRevisionId().toString(), HASH, new SourceSlot("44", 2, key),
-                    pos, "", List.of(), pos < 18 ? 1 : 2, 3));
+                    pos, "", List.of(), pos < 18 ? 1 : 2, 3, null, null));
         }
         var ref = new Template("40", "70", 1, HASH, "42", "b".repeat(64));
         var proof = new DeliveryEvidence("kb-delivery-evidence/v1", "EXTERNAL_ROSTER", "OWN_USE_DRAFT", ref,

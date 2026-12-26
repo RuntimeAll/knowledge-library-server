@@ -47,8 +47,8 @@ class SolutionServiceTest {
     private final RevisionImpact impacts = new RevisionImpact(questions, mock(KbCurrentPartProjection.class), queries);
 
     private void prepare() {
-        when(ledger.subject(PIN, false)).thenReturn("MATH");
-        when(ledger.subject(PIN, true)).thenReturn("MATH");
+        when(ledger.scope(PIN, false)).thenReturn(new SolutionLedger.Scope("MATH", "READY"));
+        when(ledger.scope(PIN, true)).thenReturn(new SolutionLedger.Scope("MATH", "READY"));
         when(finder.detail(PIN.asRequest())).thenReturn(new Object());
         when(ledger.latest(PIN, "MATH")).thenReturn(List.of(ROW));
     }
@@ -62,6 +62,40 @@ class SolutionServiceTest {
         rejected(403, () -> service.save(9, SAVE, VIEWER));
         rejected(403, () -> service.review(9, 27, REVIEW, VIEWER));
         verifyNoInteractions(finder, ledger, index);
+    }
+
+    @Test
+    void onlyTheEditingAuthorCanRetainDraftEvidenceAndReviewStillRequiresReady() {
+        prepare();
+        var scope = new SolutionLedger.Scope("MATH", "DRAFT");
+        when(ledger.scope(PIN, false)).thenReturn(scope);
+        when(ledger.scope(PIN, true)).thenReturn(scope);
+        when(finder.matchesOwnDraft(PIN.asRequest(), OWNER.name())).thenReturn(true);
+        var result = service.read(9, PIN, OWNER);
+        assertFalse(result.solutions().get(0).strictEligible());
+        assertTrue(service.save(9, SAVE, OWNER).reused());
+        rejected(409, () -> service.read(9, PIN, VIEWER));
+        rejected(409, () -> service.save(9, SAVE, OTHER));
+        rejected(409, () -> service.review(9, 27, REVIEW, OTHER));
+        verify(ledger, never()).decide(any(), any(), any());
+        verify(finder, never()).detail(any());
+        verifyNoInteractions(index);
+    }
+
+    @Test
+    void previouslyVerifiedPathIsNotSelectableOnDraft() {
+        prepare();
+        when(ledger.scope(PIN, false)).thenReturn(new SolutionLedger.Scope("MATH", "DRAFT"));
+        when(finder.matchesOwnDraft(PIN.asRequest(), OTHER.name())).thenReturn(true);
+        var method = new SolutionContract.Method(1, "3", 1, "进位", "MAIN", "s1");
+        var stamp = new SolutionLedger.Stamp("proof", "9", "VERIFIED", "date", null);
+        var row = new Entry(27, "b", "carry", 1, STEPS, "实价123元", "first", "VERIFIED",
+                ROW.evidence(), stamp, List.of(method));
+        when(ledger.latest(PIN, "MATH")).thenReturn(List.of(row));
+        var result = service.read(9, PIN, OTHER);
+        assertEquals("INCOMPLETE", result.status());
+        assertFalse(result.solutions().get(0).strictEligible());
+        assertFalse(result.solutions().get(0).canReview());
     }
 
     @Test

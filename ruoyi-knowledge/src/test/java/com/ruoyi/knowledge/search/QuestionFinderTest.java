@@ -261,6 +261,132 @@ class QuestionFinderTest {
         assertTrue(reply.candidateSearchLimited() && reply.gaps().stream().anyMatch(s->s.contains("查询超时")));
     }
 
+    private KbQuestion visible(long id,String stem,Long revision,String type,long point) {
+        var q=new KbQuestion();
+        q.setId(id);
+        q.setSubject("MATH");
+        q.setQuestionType(type);
+        q.setDifficultyLevel(3);
+        q.setKpIds(List.of(point));
+        q.setStatus("READY");
+        q.setContentRevisionId(revision);
+        q.setRowVersion(revision==null?1L:2L);
+        q.setStemHtml(stem);
+        q.setStemText(org.jsoup.Jsoup.parseBodyFragment(stem).text());
+        q.setContentHash("e".repeat(64));
+        when(questions.get(id)).thenReturn(q);
+        when(reviews.readiness(id)).thenReturn(new Readiness(""+id,""+q.getRowVersion(),"READY",true,false,
+                "P",List.of(),null,null,q.getContentHash(),null));
+        List<String> keys=revision==null?List.of():List.of("P1","P2");
+        when(projections.read(q,null)).thenReturn(new KbCurrentPartProjection.Body(stem,null,keys,List.of(),null));
+        return q;
+    }
+
+    @Test void exactLegacyFragmentSurvivesIdOrderAndEarlyWindow() {
+        String literal="能量出长度的线是";
+        var exact=visible(2074,literal+"（　　）。",null,"FILL",98);
+        var byId=new ArrayList<KbQuestion>();
+        var hits=new ArrayList<SearchIndex.Hit>();
+        for (long id=9000;id>8940;id--) {
+            // Newer NORMAL rows from both index channels used to push the true original past SQL LIMIT.
+            byId.add(visible(id,"各线段长几厘米",null,"FILL",98));
+            hits.add(new SearchIndex.Hit(id,"","v:1",id>8970?"FULLTEXT":"VECTOR",0.1));
+        }
+        byId.add(exact);
+        hits.add(new SearchIndex.Hit(2074,"","v:1","VECTOR",.99));
+        when(index.recall(anyString(),anyInt())).thenReturn(new SearchIndex.Recall(hits,List.of(),false));
+        when(questions.list(any())).thenAnswer(call->{
+            com.ruoyi.knowledge.dto.KbQuestionQuery q=call.getArgument(0);
+            assertEquals("NORMAL",q.getPurpose());
+            assertEquals("FILL",q.getQuestionType());
+            assertEquals(61,q.getIds().size());
+            return byId.stream().limit(q.getPageSize()).toList();
+        });
+        when(proof.read(eq(null),eq(""),eq("MATH"),any(),any()))
+                .thenReturn(new FindEvidence.Facts(Set.of(98L),List.of(),false));
+        var input=Map.<String,Object>of("text",literal,"filters",Map.of("subject","MATH","status","READY",
+                "questionType","FILL","knowledgePointIds",List.of("98")),"limit",1);
+        var result=finder.find(input);
+        assertEquals(1,result.count());
+        assertEquals("2074",result.results().get(0).questionId());
+        assertEquals(List.of("VECTOR"),result.results().get(0).channels());
+        org.mockito.Mockito.verify(reviews).unavailableIds(List.of(2074L));
+        org.mockito.Mockito.verify(reviews).readiness(2074L);
+        org.mockito.Mockito.verify(questions).get(2074L);
+        when(reviews.unavailableIds(any())).thenReturn(List.of(2074L));
+        assertEquals(0,finder.find(input).count());
+        org.mockito.Mockito.verify(reviews).readiness(2074L);
+    }
+
+    @Test void quoteInCurrentCommonStemLocatesGroupButWholePointIsNotPartEvidence() {
+        String literal="一间社区工作室按下表分段缴纳电费";
+        String group=literal+"。<div data-kb-role='group'><div data-item-key='P1'>求电量</div>"
+                +"<div data-item-key='P2'>求电费</div></div>";
+        var q=visible(73966,group,2947L,"SOLVING",32);
+        when(questions.list(any())).thenReturn(List.of(q));
+        when(index.recall(anyString(),anyInt())).thenReturn(new SearchIndex.Recall(List.of(
+                new SearchIndex.Hit(73966,"","r:2947","FULLTEXT",.94)),List.of(),false));
+        when(proof.read(eq(2947L),anyString(),eq("MATH"),any(),any()))
+                .thenReturn(new FindEvidence.Facts(Set.of(),List.of(),false));
+        var input=Map.<String,Object>of("text",literal,"filters",Map.of("subject","MATH","status","READY",
+                "questionType","SOLVING","difficultyLevels",List.of(3),"knowledgePointIds",List.of("32")),"limit",1);
+        var first=finder.find(input);
+        assertEquals(0,first.count());
+        assertEquals(1,first.gap());
+        assertEquals(List.of("P1","P2"),first.pending().stream().map(QuestionFinder.Row::partKey).toList());
+        assertTrue(first.pending().stream().noneMatch(QuestionFinder.Row::usable));
+        when(proof.read(eq(2947L),eq("P2"),eq("MATH"),any(),any()))
+                .thenReturn(new FindEvidence.Facts(Set.of(32L),List.of(),false));
+        var second=finder.find(input);
+        assertEquals(1,second.count());
+        assertEquals(List.of("P2"),second.results().stream().map(QuestionFinder.Row::partKey).toList());
+        assertEquals("P1",second.pending().get(0).partKey());
+    }
+
+    @Test void gradeAndAllOralTermsRemainRequiredOnOneQuestion() {
+        var cases=List.of(
+                List.of("小学一年级 时针分针 认识整时 半时 画钟面","3267","时针、分针，整时和半时，请画钟面。","时针、分针，整时和半时。"),
+                List.of("小学一年级 物体组合称重中的等量代换 两次替换","3279","物体组合称重，等量代换，请两次替换。","物体组合称重，等量代换。"),
+                List.of("小学一年级 找规律 数列 图形 循环 分组","3271","循环分组的图形和数列，找规律。","循环分组的图形，找规律。"));
+        when(index.recall(anyString(),anyInt())).thenReturn(new SearchIndex.Recall(List.of(),List.of(),false));
+        when(questions.list(any())).thenAnswer(call->{
+            com.ruoyi.knowledge.dto.KbQuestionQuery q=call.getArgument(0);
+            assertEquals("G1",q.getGrade());
+            return List.of();
+        });
+        for (var sample:cases) {
+            var points="3271".equals(sample.get(1))?List.of("3271","3272"):List.of(sample.get(1));
+            var request=FindRequest.parse(Map.of("text",sample.get(0),"limit",10,"filters",
+                    Map.of("subject","MATH","status","READY","knowledgePointIds",points)));
+            var plan=FindIntent.parse(request,null);
+            assertEquals("G1",plan.grade());
+            assertEquals(null,plan.literal());
+            assertTrue(plan.conditions().stream().filter(c->c.key().startsWith("TERM_")).count()>=2);
+            var judge=new PartMatch(request,plan,null);
+            var facts=new FindEvidence.Facts(Set.copyOf(request.points()),List.of(),false);
+            assertEquals(PartMatch.Group.EXACT,judge.check(new PartMatch.Input("P1",1,"",sample.get(2),1,"FILL",facts)).group());
+            assertEquals(PartMatch.Group.NEAR,judge.check(new PartMatch.Input("P2",2,"",sample.get(3),1,"FILL",facts)).group());
+            if (points.size()==2) {
+                var one=new FindEvidence.Facts(Set.of(3271L),List.of(),false);
+                var part=new PartMatch.Input("P1",1,"",sample.get(2),1,"FILL",one);
+                assertEquals(PartMatch.Group.NEAR,judge.check(part).group());
+            }
+            assertEquals(10,finder.find(Map.of("text",sample.get(0),"limit",10,
+                    "filters",request.filters())).gap());
+        }
+    }
+
+    @Test void stopAfterFirstQualifiedQuestionAndKeepPreferences() {
+        var first=visible(31,"光合作用",null,"FILL",1);
+        var second=visible(32,"光合作用",null,"FILL",1);
+        second.setDifficultyLevel(2);
+        when(questions.list(any())).thenReturn(List.of(first,second));
+        when(index.recall(anyString(),anyInt())).thenReturn(new SearchIndex.Recall(List.of(),List.of(),false));
+        assertEquals("31",finder.find(Map.of("text","光合作用")).results().get(0).questionId());
+        org.mockito.Mockito.verify(reviews,org.mockito.Mockito.never()).readiness(32L);
+        assertEquals("32",finder.find(Map.of("text","光合作用，最好二档")).results().get(0).questionId());
+    }
+
     @Test void invalidInputsNeverBroaden() {
         assertThrows(ServiceException.class,()->finder.find(Map.of("text","找题","filters",Map.of("grade",1))));
         assertThrows(ServiceException.class,()->finder.find(Map.of("text","找题","limit",31)));

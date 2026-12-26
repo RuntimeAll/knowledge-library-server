@@ -52,17 +52,21 @@ public class SolutionLedger {
         }
     }
 
-    String subject(Pin pin, boolean lock) {
+    record Scope(String subject, String status) {
+        boolean ready() { return "READY".equals(status); }
+    }
+
+    Scope scope(Pin pin, boolean lock) {
         String sql = """
-                SELECT q.subject FROM kb_question q
+                SELECT q.subject,q.status FROM kb_question q
                 JOIN kb_question_content c ON c.public_question_id=q.id
                 JOIN kb_question_content_revision r ON r.content_id=c.id AND r.id=c.current_revision_id
                 WHERE q.id=:id AND q.row_version=:version AND r.id=:rev
                 """;
-        var rows = db.queryForList(sql + (lock ? " FOR UPDATE" : ""),
+        var rows = db.query(sql + (lock ? " FOR UPDATE" : ""),
                 Map.of("id", number(pin.questionId()), "version", SolutionContract.version(pin.rowVersion()),
-                        "rev", number(pin.contentRevisionId())), String.class);
-        current(rows.size() == 1 && rows.get(0) != null);
+                        "rev", number(pin.contentRevisionId())), (rs, n) -> new Scope(rs.getString(1), rs.getString(2)));
+        current(rows.size() == 1 && rows.get(0).subject() != null);
         return rows.get(0);
     }
 

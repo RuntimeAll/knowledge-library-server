@@ -16,6 +16,9 @@ public record DeliveryEvidence(String schemaVersion, String basis, String scope,
                                String rosterSha256, Integer pageCount, String reviewRef, List<Item> items) {
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
     static final String SCHEMA = "kb-delivery-evidence/v1";
+    private static final String ORDINARY = "kb-delivery-evidence/v2";
+
+    boolean ordinary() { return ORDINARY.equals(schemaVersion); }
 
     public record Template(String experienceId, String templateVersionId, Integer versionNo,
                            String definitionHash, String sourceAssetId, String sourceSha256) {
@@ -30,15 +33,32 @@ public record DeliveryEvidence(String schemaVersion, String basis, String scope,
 
     public record Item(Integer seq, String slotKey, String questionId, String questionRowVersion,
                        String contentRevisionId, String contentHash, SourceSlot sourceSlot, Integer sourcePosition,
-                       String partKey, List<String> requiresPartKeys, Integer page, Integer answerPage) {
+                       String partKey, List<String> requiresPartKeys, Integer page, Integer answerPage,
+                       String clientKey, String bindingStatus) {
         @JsonAnySetter
         public void unknown(String name, Object value) { valid(false); }
 
-        void validate(int expected, int total) {
-            valid(seq != null && seq == expected && token(slotKey, 128) && digest(contentHash));
+        void validate(int expected, int total, boolean ordinary) {
+            valid(seq != null && seq == expected && token(slotKey, 128));
+            if (ordinary) {
+                valid(token(clientKey, 160) && sourceSlot == null && sourcePosition == null
+                        && partKey == null && requiresPartKeys == null
+                        && (page == null || positive(page) && page <= total)
+                        && (answerPage == null || positive(answerPage) && answerPage <= total));
+                if ("UNBOUND".equals(bindingStatus)) {
+                    valid(questionId == null && questionRowVersion == null
+                            && contentRevisionId == null && contentHash == null);
+                    return;
+                }
+                valid("BOUND".equals(bindingStatus));
+            } else {
+                valid(clientKey == null && bindingStatus == null);
+            }
+            valid(digest(contentHash));
             id(questionId);
             if (!"0".equals(questionRowVersion)) { id(questionRowVersion); }
             if (contentRevisionId != null) { id(contentRevisionId); }
+            if (ordinary) { return; }
             valid(sourceSlot != null && positive(sourceSlot.structureVersion()) && positive(sourcePosition)
                     && token(sourceSlot.slotId(), 128));
             id(sourceSlot.materialId());
@@ -70,7 +90,7 @@ public record DeliveryEvidence(String schemaVersion, String basis, String scope,
 
     public void validate(KbProduct data) {
         var profile = data.getProfile();
-        valid(profile != null && "COMBINED".equals(profile.getAudienceRole())
+        valid(profile != null && roleAllowed(profile.getAudienceRole()) && acceptsResource(profile.getResourceType())
                 && "DRAFT".equals(profile.getCatalogStatus()) && "UNKNOWN".equals(profile.getProvenanceStatus())
                 && data.getQuestionRefs() != null && data.getQuestionRefs().isEmpty()
                 && data.getMaterialId() == null && data.getExpectedMaterialRowVersion() == null
@@ -80,17 +100,32 @@ public record DeliveryEvidence(String schemaVersion, String basis, String scope,
         verifyShape();
     }
 
+    boolean acceptsResource(String type) {
+        return !ordinary() || type != null && !type.isBlank()
+                && !"COURSEWARE".equals(type) && !"DAILY_PRACTICE".equals(type);
+    }
+
+    boolean roleAllowed(String role) {
+        return "COMBINED".equals(role) || ordinary() && "STUDENT".equals(role);
+    }
+
     void verifyShape() {
-        valid(SCHEMA.equals(schemaVersion) && "EXTERNAL_ROSTER".equals(basis) && "OWN_USE_DRAFT".equals(scope)
-                && ("SHOW".equals(sourceVisibility) || "HIDE".equals(sourceVisibility))
-                && "RED_APPENDIX".equals(answerLayout) && digest(fileSha256) && digest(rosterSha256)
-                && positive(pageCount) && token(reviewRef, 160)
-                && reviewRef.matches("[\\p{L}\\p{N}_.:-]+") && !reviewRef.contains(".."));
-        valid(template != null && digest(template.definitionHash()) && digest(template.sourceSha256())
-                && positive(template.versionNo()));
-        id(template.experienceId());
-        id(template.templateVersionId());
-        id(template.sourceAssetId());
+        valid("EXTERNAL_ROSTER".equals(basis) && "OWN_USE_DRAFT".equals(scope)
+                && digest(fileSha256) && digest(rosterSha256) && positive(pageCount));
+        if (reviewRef != null) {
+            valid(token(reviewRef, 160) && reviewRef.matches("[\\p{L}\\p{N}_.:-]+") && !reviewRef.contains(".."));
+        }
+        if (ordinary()) {
+            valid(template == null && sourceVisibility == null && answerLayout == null);
+        } else {
+            valid(SCHEMA.equals(schemaVersion) && reviewRef != null && "RED_APPENDIX".equals(answerLayout)
+                    && ("SHOW".equals(sourceVisibility) || "HIDE".equals(sourceVisibility)));
+            valid(template != null && digest(template.definitionHash()) && digest(template.sourceSha256())
+                    && positive(template.versionNo()));
+            id(template.experienceId());
+            id(template.templateVersionId());
+            id(template.sourceAssetId());
+        }
         valid(items != null && !items.isEmpty() && items.size() <= 500);
         var keys = new HashSet<String>();
         int lastExercise = 0;
@@ -98,7 +133,8 @@ public record DeliveryEvidence(String schemaVersion, String basis, String scope,
         for (int n = 0; n < items.size(); n++) {
             var item = items.get(n);
             valid(item != null && keys.add(item.slotKey()));
-            item.validate(n + 1, pageCount);
+            item.validate(n + 1, pageCount, ordinary());
+            if (ordinary()) { continue; }
             lastExercise = Math.max(lastExercise, item.page());
             firstAnswer = Math.min(firstAnswer, item.answerPage());
         }
@@ -109,7 +145,8 @@ public record DeliveryEvidence(String schemaVersion, String basis, String scope,
         var snapshot = JSON.parseObject(previous.getSnapshotJson());
         var prior = snapshot == null ? null : snapshot.getJSONObject("deliveryEvidence");
         if (prior != null) {
-            current(sourceVisibility.equals(prior.getString("sourceVisibility")));
+            current(schemaVersion.equals(prior.getString("schemaVersion"))
+                    && (ordinary() || sourceVisibility.equals(prior.getString("sourceVisibility"))));
         }
     }
 

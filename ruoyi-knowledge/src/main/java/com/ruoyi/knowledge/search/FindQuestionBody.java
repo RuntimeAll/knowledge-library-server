@@ -41,6 +41,26 @@ public class FindQuestionBody {
         this.evidence=evidence;
     }
 
+    List<Long> unavailableIds(List<Long> ids) { return reviews.unavailableIds(ids); }
+
+    // Only for saving/reading pending work. This predicate never returns a selectable question.
+    boolean matchesOwnDraft(Map<String,Object> pin,String author) {
+        long qid=id(pin.get("questionId"));
+        var q=questions.get(qid);
+        if (author==null || author.isBlank() || q==null || !author.equals(q.getCreateBy())
+                || !"DRAFT".equals(q.getStatus()) || !"EXERCISE".equals(q.getContentKind())
+                || !Objects.equals(q.getId(),qid) || !Objects.equals(q.getRowVersion(),version(pin.get("rowVersion")))
+                || !Objects.equals(q.getContentRevisionId(),id(pin.get("contentRevisionId")))
+                || q.getContentHash()==null || !q.getContentHash().equals(pin.get("contentHash"))) { return false; }
+        for (var piece:parts(q)) {
+            if (!piece.part().equals(pin.get("partKey")) || !piece.requires().equals(pin.get("requiresPartKeys"))) { continue; }
+            if (piece.part().isEmpty()) { return "SINGLE".equals(q.getUnitKind()); }
+            return projection.read(q,piece.part()).missing()==null
+                    && piece.requires().stream().allMatch(k->projection.read(q,k).missing()==null);
+        }
+        return false;
+    }
+
     KbQuestion current(long id) {
         var row=questions.get(id);
         if (row==null || !Long.valueOf(id).equals(row.getId()) || row.getRowVersion()==null

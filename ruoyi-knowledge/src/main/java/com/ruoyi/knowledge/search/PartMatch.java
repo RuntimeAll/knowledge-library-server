@@ -65,7 +65,8 @@ final class PartMatch {
             missing.add("本问缺少已核完整讲法");
         }
         if (!different.isEmpty()) {
-            boolean close=met.stream().anyMatch(k->!List.of("使用圆规","填空题").contains(k) && !k.contains("难度"));
+            boolean close=met.stream().anyMatch(k->!List.of("使用圆规","填空题").contains(k)
+                    && !k.contains("难度") && !k.endsWith("年级"));
             if (close && !plan.separate()) {
                 return new Decision(Group.NEAR,"不符合「"+String.join("、",different)+"」",0,List.of());
             }
@@ -106,11 +107,23 @@ final class PartMatch {
             case "THERMOMETER" -> full.contains("温度计") && p.matches(".*(示数|读出|读数|温度是).*")
                     && !full.matches(".*(刻度不均|换算|标定|不准|实际温度).*");
             case "FILL" -> p.matches(".*(__|\\(\\)|填空).*") || q.part().isEmpty() && "FILL".equals(q.type());
-            case "LITERAL" -> p.contains(c.label());
+            case "GRADE" -> true; // Every NORMAL candidate query applies this textbook constraint.
+            case "LITERAL" -> p.contains(c.label()) || normalize(q.common()).contains(c.label());
             case "LEVELS" -> q.level()==null?null:request.levels().contains(q.level());
             case "POINT_ALIAS" -> hasPoints(q, List.of(Long.valueOf(alias.substring(3))));
             case "POINTS" -> hasPoints(q,request.points());
             default -> {
+                if (c.key().startsWith("TERM_")) {
+                    String common=normalize(q.common());
+                    // An action in a neighbouring question or only in the common material is not this part's goal.
+                    yield switch(c.label()) {
+                        case "画钟面" -> p.matches(".*画.*(钟面|时针|分针|指针).*")
+                                || p.contains("画") && common.contains("钟面") && p.contains("时间");
+                        case "找规律" -> p.contains("规律") && p.matches(".*(找|按|填|观察|接着|补).*");
+                        case "两次替换" -> p.matches(".*(两|2)次(替换|代换).*");
+                        default -> p.contains(c.label()) || common.contains(c.label());
+                    };
+                }
                 if (c.key().startsWith("TYPE_") && q.type()!=null) { yield q.type().equals(c.key().substring(5)); }
                 yield c.key().startsWith("LEVEL_") && q.level()!=null
                         ? Objects.equals(q.level(),Integer.valueOf(c.key().substring(6))) : null;

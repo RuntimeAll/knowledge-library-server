@@ -51,6 +51,15 @@ class KbQuestionBatchMapperTest {
     }
 
     @Test
+    void deliveryLockProjectsSameLiveRevisionAsQuestionRead() {
+        String sql = configuration.getMappedStatement(KbQuestionMapper.class.getName() + ".lockDeliveryQuestions")
+                .getBoundSql(Map.of("ids", List.of(9L, 10L))).getSql().replaceAll("\\s+", " ");
+        assertTrue(sql.contains("SELECT h.current_revision_id FROM kb_question_content h"));
+        assertTrue(sql.contains("h.public_question_id=kb_question.id) AS content_revision_id"));
+        assertTrue(sql.contains("ORDER BY id FOR UPDATE"));
+    }
+
+    @Test
     void questionListExamIdentityRemainsUnscopedAndRequiresCurrentVerifiedStem() {
         KbQuestionQuery query = new KbQuestionQuery(); query.setExamSourceId(7L); query.setWrongSourceId(8L);
         String sql = statement("KbQuestionMapper.selectList").getBoundSql(query).getSql().replaceAll("\\s+", " ");

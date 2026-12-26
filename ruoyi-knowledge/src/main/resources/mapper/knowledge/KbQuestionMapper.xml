@@ -43,6 +43,12 @@
         FROM kb_question WHERE kb_question.id=#{id}
     </select>
     <select id="lockById" resultMap="result">SELECT * FROM kb_question WHERE id=#{id} FOR UPDATE</select>
+    <select id="lockDeliveryQuestions" resultMap="result">
+        SELECT kb_question.*, <include refid="currentContentRevision"/> AS content_revision_id
+        FROM kb_question FORCE INDEX (PRIMARY)
+        WHERE id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY id FOR UPDATE
+    </select>
     <select id="selectChapterNames" resultType="com.ruoyi.knowledge.domain.KbQuestion$ChapterName">
         SELECT CAST(n.id AS CHAR) AS id, n.title AS name, CAST(o.id AS CHAR) AS outlineId
         FROM kb_question

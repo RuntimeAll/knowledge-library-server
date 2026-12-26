@@ -22,7 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import static com.ruoyi.knowledge.solution.SolutionContract.current;
 import static com.ruoyi.knowledge.solution.SolutionContract.valid;
 
-/** 解答路径独立追加。只通过现有找题资格和问投影后，才能写入同版证据。 */
+/** 解答路径独立追加。本人草稿允许留待核解答，复核仍需正式找题资格。 */
 @Service
 public class SolutionService {
     private final SolutionLedger ledger;
@@ -35,24 +35,28 @@ public class SolutionService {
         this.index = index;
     }
 
-    private String checked(Pin pin, boolean lock) {
-        String subject = ledger.subject(pin, lock);
-        // Reuse the authoritative detail checks, including visibility, readiness, hash, scope and prerequisites.
-        current(finder.detail(pin.asRequest()) != null);
-        return subject;
+    private SolutionLedger.Scope checked(Pin pin, boolean lock, Actor editor) {
+        var scope = ledger.scope(pin, lock);
+        if ("DRAFT".equals(scope.status())) {
+            current(editor != null && editor.edit() && finder.matchesOwnDraft(pin.asRequest(), editor.name()));
+        } else {
+            current("READY".equals(scope.status()) && finder.detail(pin.asRequest()) != null);
+        }
+        return scope;
     }
 
     @KbQualityRead
     @Transactional(readOnly = true)
     public Answers read(long id, Pin pin, Actor actor) {
         pin.validate(id);
-        String subject = checked(pin, false);
+        var scope = checked(pin, false, actor);
+        String subject = scope.subject();
         var rows = ledger.latest(pin, subject);
-        var paths = visible(pin, rows, actor);
+        var paths = visible(pin, rows, actor, scope.ready());
         var gaps = new LinkedHashSet<String>();
         if (blocked(pin, rows)) { gaps.add("DEPENDENCY_BLOCKED"); }
         for (var path : paths) { gaps.addAll(path.gaps()); }
-        String status = gaps.isEmpty() ? (paths.isEmpty() ? "EMPTY" : "OK") : "INCOMPLETE";
+        String status = scope.ready() && gaps.isEmpty() ? (paths.isEmpty() ? "EMPTY" : "OK") : "INCOMPLETE";
         return new Answers(pin, status, List.copyOf(gaps), paths, actor.edit());
     }
 
@@ -63,13 +67,14 @@ public class SolutionService {
         valid(input != null);
         input.validate(id);
         Pin pin = input.pin();
-        String subject = checked(pin, true);
+        var scope = checked(pin, true, actor);
+        String subject = scope.subject();
         var rows = ledger.latest(pin, subject);
         Entry last = latest(rows, pin, input.solutionKey());
         int expected = input.expectedSolutionVersion();
         if (last != null && last.version() == expected + 1) {
             current(last.repeats(input, actor));
-            return response(pin, rows, actor, last.id(), true);
+            return response(pin, rows, actor, last.id(), true, scope.ready());
         }
         current((last == null ? 0 : last.version()) == expected);
         ledger.lockMethods(input.methods(), subject);
@@ -77,7 +82,7 @@ public class SolutionService {
         var refreshed = ledger.latest(pin, subject);
         Entry added = latest(refreshed, pin, input.solutionKey());
         current(added != null && added.id() == newId && added.repeats(input, actor));
-        return response(pin, refreshed, actor, newId, false);
+        return response(pin, refreshed, actor, newId, false, scope.ready());
     }
 
     @KbQualityRead
@@ -87,7 +92,8 @@ public class SolutionService {
         valid(solutionId > 0 && input != null);
         input.validate(id);
         Pin pin = input.pin();
-        String subject = checked(pin, true);
+        var scope = checked(pin, true, null);
+        String subject = scope.subject();
         var rows = ledger.latest(pin, subject);
         Entry row = latest(rows, pin, input.solutionKey());
         current(row != null && row.id() == solutionId && row.version() == input.expectedSolutionVersion());
@@ -95,7 +101,7 @@ public class SolutionService {
         if (input.decision().equals(row.status())) {
             current(row.stamp() != null && Long.toString(actor.id()).equals(row.stamp().actorId())
                     && input.reviewRef().equals(row.stamp().reference()));
-            return response(pin, rows, actor, row.id(), true);
+            return response(pin, rows, actor, row.id(), true, scope.ready());
         }
         if ("WITHDRAWN".equals(input.decision())) {
             current("VERIFIED".equals(row.status()));
@@ -111,7 +117,7 @@ public class SolutionService {
         var refreshed = ledger.latest(pin, subject);
         Entry updated = latest(refreshed, pin, input.solutionKey());
         current(updated != null && updated.id() == row.id() && input.decision().equals(updated.status()));
-        return response(pin, refreshed, actor, row.id(), false);
+        return response(pin, refreshed, actor, row.id(), false, scope.ready());
     }
 
     private static Entry latest(List<Entry> rows, Pin pin, String key) {
@@ -119,10 +125,10 @@ public class SolutionService {
                 .findFirst().orElse(null);
     }
 
-    private Saved response(Pin pin, List<Entry> rows, Actor actor, long target, boolean reused) {
-        var path = visible(pin, rows, actor).stream().filter(p -> Long.toString(target).equals(p.solutionId()))
+    private Saved response(Pin pin, List<Entry> rows, Actor actor, long target, boolean reused, boolean ready) {
+        var path = visible(pin, rows, actor, ready).stream().filter(p -> Long.toString(target).equals(p.solutionId()))
                 .findFirst().orElseThrow(() -> new ServiceException("请重新核对解答版本", 409));
-        if (!reused) {
+        if (!reused && ready) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
@@ -158,15 +164,15 @@ public class SolutionService {
         return gaps;
     }
 
-    private static List<Solution> visible(Pin pin, List<Entry> rows, Actor actor) {
+    private static List<Solution> visible(Pin pin, List<Entry> rows, Actor actor, boolean ready) {
         boolean blocked = blocked(pin, rows);
         boolean conflict = conflicted(pin.partKey(), rows);
         return rows.stream().filter(row -> row.part().equals(pin.partKey())).map(row -> {
             var gaps = gaps(row);
             if (blocked) { gaps.add("DEPENDENCY_BLOCKED"); }
             if (conflict) { gaps.add("CONFLICT"); }
-            boolean verified = "VERIFIED".equals(row.status()) && gaps.isEmpty();
-            boolean canReview = actor.approve() && !row.ownedBy(actor)
+            boolean verified = ready && "VERIFIED".equals(row.status()) && gaps.isEmpty();
+            boolean canReview = ready && actor.approve() && !row.ownedBy(actor)
                     && ("PENDING".equals(row.status()) || "VERIFIED".equals(row.status()));
             return new Solution(Long.toString(row.id()), row.key(), row.version(), row.status(), row.steps(),
                     row.conclusion(), row.evidence().reference(), row.stamp() == null ? null : row.stamp().reference(),

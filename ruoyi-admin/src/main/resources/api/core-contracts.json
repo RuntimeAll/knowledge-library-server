@@ -1885,9 +1885,10 @@
       "group": "product",
       "action": "READ",
       "summary": "核对指定成品版本的文件和题位",
-      "responsibility": "按归档快照和当前账号查本版依据，区分正式题位、外部题单和缺项。保留旧件原状态，不补写历史，也不签发下载链接。",
+      "responsibility": "按归档快照和当前账号查本版依据，区分正式题位、外部题单和缺项。保留旧件原状态，不补写历史，也不签发下载链接。普通 PDF 外部题单按 clientKey、bindingStatus 和 gaps 标示绑定情况。",
       "prdRefs": [
-        "PRD-114-05"
+        "PRD-114-05",
+        "PRD-114-06"
       ],
       "contractRefs": [
         ".prd_ccw/PRD-114/PRD-114-05-选题组卷、双版交付和旧版取回/03-需求计划.md#成品版本反查"
@@ -2002,17 +2003,136 @@
         "data.download.kind": "原下载入口种类"
       }
     },
+    "product.attachDeliveryEvidence": {
+      "group": "product",
+      "action": "WRITE",
+      "summary": "给普通 PDF 草稿补同版外部题单",
+      "responsibility": "仅本人普通练习草稿可按指定版次、资产和文件摘要补空，课件与每日练习除外。保留 DRAFT、UNKNOWN 及空的正式题单，不改变 PDF、价格、发售关系和题目资格。已关联发布的成品、原有正式题单和模板归档不能补写。",
+      "prdRefs": [
+        "PRD-114-06"
+      ],
+      "contractRefs": [
+        ".prd_ccw/PRD-114/PRD-114-05-选题组卷、双版交付和旧版取回/03-需求计划.md#成品版本反查"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:product:add') and @ss.hasPermi('knowledge:product:query')",
+      "invocationRules": {
+        "pagination": "仅一份文件。",
+        "limits": "kb-delivery-evidence/v2。STUDENT 或 COMBINED。连续 1 至 500 个题位，slotKey 唯一。BOUND 按题号、行版、修订和审核依据摘要核实。UNBOUND 不填题号、行版、修订和摘要。可不填页码、附答页和复核引用。",
+        "idempotency": "按成品号、版次、资产及完整制作证据幂等。同证返回 reused，替换证据返回 409。",
+        "concurrency": "同一事务锁定成品及相关题目，校验原文件和存档状态，按行版条件写入。",
+        "partialSuccess": "全单原子提交。明确未绑定题位随同证据保留，查询结果仍为 PARTIAL。",
+        "recovery": "未收到回执先查原版 delivery，再按原请求重试。证据变更须另存新版。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未提供有效登录凭据或登录已失效",
+          "message": "请求访问：{请求路径}，认证失败，无法访问系统资源",
+          "retryable": false,
+          "recovery": "重新登录取得本人 Bearer token 后重试；不要在公开示例中保存凭据。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "已登录但不满足本操作权限表达式",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对当前账号角色与该操作所需权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "版次、资产号或制作证据格式错误",
+          "message": "本版文件、题位凭据或参数不符合约定",
+          "retryable": false,
+          "recovery": "核对题单与当前 PDF。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "资格、题版、文件或已存证据不符",
+          "message": "指定文件、题位、版次或摘要不一致，请按原回执核对",
+          "retryable": false,
+          "recovery": "重新读取原成品及同版依据，禁止覆盖。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "productId": "9002627",
+          "assetId": "9012627",
+          "versionNo": 1,
+          "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "rosterSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "boundCount": 1,
+          "itemCount": 2,
+          "reused": false
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "指定文件、题位、版次或摘要不一致，请按原回执核对"
+      },
+      "requestExample": {
+        "versionNo": 1,
+        "assetId": "9012627",
+        "deliveryEvidence": {
+          "schemaVersion": "kb-delivery-evidence/v2",
+          "basis": "EXTERNAL_ROSTER",
+          "scope": "OWN_USE_DRAFT",
+          "fileSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "rosterSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "pageCount": 2,
+          "items": [
+            {
+              "seq": 1,
+              "slotKey": "1-1",
+              "clientKey": "exercise-a",
+              "bindingStatus": "BOUND",
+              "page": 1,
+              "questionId": "703",
+              "questionRowVersion": "0",
+              "contentRevisionId": "705",
+              "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "seq": 2,
+              "slotKey": "1-2",
+              "clientKey": "exercise-b",
+              "bindingStatus": "UNBOUND",
+              "page": 2
+            }
+          ]
+        }
+      },
+      "parameterDescriptions": {
+        "id": "指定成品号",
+        "assetId": "原 PDF 资产号",
+        "versionNo": "本版成品版次",
+        "deliveryEvidence": "普通题单证据，文件和题单摘要为小写十六进制 SHA-256。",
+        "deliveryEvidence.items": "逐个题位，保留客户端键和绑定状态。",
+        "code": "业务结果码",
+        "msg": "结果说明",
+        "data": "本次补证回执",
+        "data.reused": "已存相同证据时返回 true",
+        "data.boundCount": "有准确题目引用的题位数",
+        "data.itemCount": "全部题位数"
+      }
+    },
     "product.archive": {
       "group": "product",
       "action": "WRITE",
       "summary": "幂等归档成品原件",
-      "responsibility": "为已上传文件建立成品及独立版本链，冻结实际题单、参考来源和生成专项事实。未知题单可UNKNOWN归档；文件或题单变更需新成品版本，不改历史原字节。 显式题单或专项题单归档前统一验证当前完整批准资格；UNKNOWN无题单仍可归档。 PRD-012：成品与完整题单归档后可作为发布资料引用；可用性接受有效 PRD010 或受控 PRD012 批准，不能只看 READY。 PRD-015-03：旧product为不可变文件版本；主内容归档自动登记主成品，primaryProductId可明确答案父题目，未配对答案不生成独立主入口。可冻结本机出件使用的已发布源模板版本、入口文件及成品摘要。自用打卡草稿可单独附 deliveryEvidence 制作依据，保留 UNKNOWN 和空冻结题单，同键替换依据会被拒绝。",
+      "responsibility": "为已上传文件建立成品及独立版本链，冻结实际题单、参考来源和生成专项事实。未知题单可UNKNOWN归档；文件或题单变更需新成品版本，不改历史原字节。 显式题单或专项题单归档前统一验证当前完整批准资格；UNKNOWN无题单仍可归档。 PRD-012：成品与完整题单归档后可作为发布资料引用；可用性接受有效 PRD010 或受控 PRD012 批准，不能只看 READY。 PRD-015-03：旧product为不可变文件版本；主内容归档自动登记主成品，primaryProductId可明确答案父题目，未配对答案不生成独立主入口。可冻结本机出件使用的已发布源模板版本、入口文件及成品摘要。自用打卡草稿可附 kb-delivery-evidence/v1 源模板及附答页依据。普通学生版或合订版草稿可附 kb-delivery-evidence/v2 外部题单。两者都用 deliveryEvidence，保留 UNKNOWN 和空冻结题单，同键替换依据会被拒绝。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
         "PRD-012",
         "PRD-015",
-        "PRD-114-05"
+        "PRD-114-05",
+        "PRD-114-06"
       ],
       "contractRefs": [
         "docs/CATALOG-INTAKE.md",

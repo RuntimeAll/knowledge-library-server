@@ -43,6 +43,12 @@ final class IndexWorker {
     private boolean drainPending;
     private int round;
     private int scanned;
+    private static final int RECENT_PAGE=256;
+    private static final int RECENT_LIMIT=2048;
+    private int recentSeen;
+    private long before=Long.MAX_VALUE;
+    private long nextRecent;
+    private boolean busy;
 
     IndexWorker(IndexLedger ledger,int size,Path file) {
         this(ledger,size,new IndexControl(true,false,file,()->false));
@@ -101,11 +107,11 @@ final class IndexWorker {
             if (!"PILOT_PAUSED".equals(cursor.getProperty("status"))) { status("PILOT_PAUSED"); }
             return;
         }
-        if (!pilot && warm && !drainPending && changed.isEmpty() && now<nextScan) { return; }
+        boolean recentDue=!pilot && size>=4 && now>=nextRecent;
+        if (!pilot && !recentDue && warm && !drainPending && changed.isEmpty() && now<nextScan) { return; }
+        busy=false;
         if (control.busy()) {
-            nextPoll=now+30_000;
-            ready=false;
-            status("BACKOFF");
+            backoff(now);
             return;
         }
         if (pilot) {
@@ -114,25 +120,62 @@ final class IndexWorker {
             status("PILOT_STARTED");
         }
         int budget=pilot ? Math.min(4,size):size;
-        int events=pilot ? 0:drain(budget,mode);
+        // Keep a share for the ordinary scan even during a burst of after-commit notices.
+        int events=pilot ? 0:drain(Math.max(1,budget/2),mode);
+        int recent=recentDue && allowed(mode) ? catchUp(now,budget/4,mode):0;
         boolean due=!complete() || now>=nextScan || pilot;
         scanned=0;
-        if (events<budget && due && allowed(mode)) {
-            page(nextKind(),budget-events,mode);
+        if (events+recent<budget && due && allowed(mode)) {
+            page(nextKind(),budget-events-recent,mode);
             if (complete()) { nextScan=now+60_000; }
         }
-        if (!allowed(mode)) { pause(); return; }
+        if (stopBatch(now,mode)) { return; }
         int vectors=ledger.process(control.managed ? budget:Math.min(16,budget*2),()->allowed(mode));
-        if (!allowed(mode)) { pause(); return; }
+        if (stopBatch(now,mode)) { return; }
         if (!warm || due) { warm|=ledger.warm(control.managed ? budget:16); }
         backlog=ledger.hasBacklog();
         drainPending=backlog && ledger.filledPage();
-        ready=!pilot && complete() && warm && !backlog;
+        ready=!pilot && complete() && warm && !backlog && recentSeen==0;
         cursor.setProperty("events",Integer.toString(events));
+        cursor.setProperty("recent",Integer.toString(recent));
         cursor.setProperty("scanned",Integer.toString(scanned));
         cursor.setProperty("vectors",Integer.toString(vectors));
         cursor.remove("error");
         status(pilot ? "PILOT_PAUSED" : ready ? "IDLE":"RUNNING");
+    }
+
+    // Restart at the newest IDs. Re-reading this small range is idempotent, including after a lost event.
+    private int catchUp(long now,int limit,Mode mode) {
+        int refreshed=0;
+        var rows=ledger.recent(before,Math.min(RECENT_PAGE,RECENT_LIMIT-recentSeen));
+        for (var row:rows) {
+            if (row.repair()) {
+                if (refreshed>=limit || !allowed(mode)) { return refreshed; }
+                ledger.refresh(Kind.QUESTION,row.id());
+                refreshed++;
+            }
+            before=row.id()-1;
+            recentSeen++;
+        }
+        if (rows.size()<RECENT_PAGE || recentSeen>=RECENT_LIMIT || before<=0) {
+            before=Long.MAX_VALUE;
+            recentSeen=0;
+            nextRecent=now+60_000;
+        }
+        return refreshed;
+    }
+
+    private void backoff(long now) throws IOException {
+        nextPoll=now+30_000;
+        ready=false;
+        status("BACKOFF");
+    }
+
+    private boolean stopBatch(long now,Mode mode) throws IOException {
+        if (allowed(mode)) { return false; }
+        if (busy) { backoff(now); }
+        else { pause(); }
+        return true;
     }
 
     private int drain(int budget,Mode mode) {
@@ -147,13 +190,18 @@ final class IndexWorker {
     }
 
     private boolean allowed(Mode mode) {
-        return !Thread.currentThread().isInterrupted() && control.mode()==mode;
+        if (busy || Thread.currentThread().isInterrupted() || control.mode()!=mode) { return false; }
+        busy=control.busy();
+        return !busy;
     }
 
     private void pause() throws IOException {
         active=false;
         ready=false;
         nextScan=0;
+        nextRecent=0;
+        before=Long.MAX_VALUE;
+        recentSeen=0;
         if (!cursor.isEmpty() && Files.isDirectory(path.getParent())) { status("PAUSED"); }
     }
 

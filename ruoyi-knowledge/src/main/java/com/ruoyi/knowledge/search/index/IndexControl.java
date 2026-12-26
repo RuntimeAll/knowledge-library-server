@@ -20,7 +20,7 @@ final class IndexControl {
 
     static IndexControl choose(boolean enabled,boolean production,Path file) {
         boolean managed=production && !enabled;
-        return new IndexControl(enabled,managed,managed ? PRODUCTION:file,IndexControl::underPressure);
+        return new IndexControl(enabled,managed,managed ? PRODUCTION:file,new LoadCheck());
     }
 
     IndexControl(boolean explicit,boolean managed,Path cursor,BooleanSupplier pressure) {
@@ -55,6 +55,20 @@ final class IndexControl {
     }
 
     boolean busy() { return pressure.getAsBoolean(); }
+
+    // MXBean CPU load is measured since the previous call. Sampling it per document gives spurious spikes.
+    private static final class LoadCheck implements BooleanSupplier {
+        private long checked;
+        private boolean busy;
+        public boolean getAsBoolean() {
+            long now=System.nanoTime();
+            if (checked==0 || now-checked>=250_000_000L) {
+                busy=underPressure();
+                checked=now;
+            }
+            return busy;
+        }
+    }
 
     private static boolean underPressure() {
         var heap=ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
