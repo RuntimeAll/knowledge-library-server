@@ -4,6 +4,7 @@ import com.ruoyi.knowledge.search.TeachingEvidence.Definition;
 import com.ruoyi.knowledge.search.index.MethodSimilarity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -32,23 +33,50 @@ public final class MethodDirectory {
                    WHERE nx.method_id=m.id AND nx.definition_version>d.definition_version
                      AND nx.review_status=d.review_status)
             """;
-    private static final String BY_LABEL = """
+    private static final String LABEL = """
             AND (LOCATE(?,d.name)>0 OR CONVERT(m.method_code USING utf8mb4) COLLATE utf8mb4_bin=? OR EXISTS (
                 SELECT 1 FROM kb_method_alias a WHERE a.subject=m.subject AND a.method_id=m.id
                   AND a.scope_key='' AND a.normalized_text=? AND a.status='VERIFIED'))
-            ORDER BY (CONVERT(m.method_code USING utf8mb4) COLLATE utf8mb4_bin=?) DESC,(d.name=?) DESC,m.id,d.definition_version DESC LIMIT 20
+            """;
+    private static final String BY_LABEL = LABEL + """
+            ORDER BY (CONVERT(m.method_code USING utf8mb4) COLLATE utf8mb4_bin=?) DESC,(d.name=?) DESC,m.id,d.definition_version DESC
             """;
 
     private List<Definition> definitions(String sql, Object... args) {
         return db.query(sql, (r, i) -> new Definition(r.getString(1), r.getString(2), r.getString(3),
                 r.getString(4), r.getString(5), r.getInt(6), r.getString(7), r.getString(8), r.getString(9),
-                r.getString(10), r.getString(11), r.getString(12)), args);
+                r.getString(10), r.getString(11), r.getString(12), List.of()), args);
     }
 
     List<Definition> lookup(String subject, String keyword, boolean review) {
-        String word = FindRequest.text(keyword, 160);
+        return lookup(subject, keyword, review, MethodScope.parse(Map.of()));
+    }
+
+    List<Definition> lookup(String subject, String keyword, boolean review, MethodScope scope) {
         String course = FindRequest.text(subject, 40);
-        var matches = definitions(PROJECTION + BY_LABEL, course, review, word, word,
+        FindRequest.verify(!review || !scope.constrained(), "教材范围只支持已核解法");
+        String word = scope.constrained() && (keyword == null || keyword.isBlank())
+                ? null : FindRequest.text(keyword, 160);
+        var selection = scope.select(db, course);
+        if (scope.constrained()) {
+            String query = PROJECTION + MethodPositions.exists(selection);
+            var args = new ArrayList<Object>(List.of(course, false));
+            args.addAll(selection.args());
+            if (word != null) {
+                query += BY_LABEL;
+                args.addAll(List.of(word, word, FindIntent.normalize(word), word, word));
+            } else {
+                query += " ORDER BY m.id";
+            }
+            var matches = definitions(query + " LIMIT 100", args.toArray());
+            return MethodPositions.attach(db, matches, selection, true);
+        }
+        var matches = byLabel(course, word, review);
+        return MethodPositions.attach(db, matches, selection, false);
+    }
+
+    private List<Definition> byLabel(String course, String word, boolean review) {
+        var matches = definitions(PROJECTION + BY_LABEL + " LIMIT 20", course, review, word, word,
                 FindIntent.normalize(word), word, word);
         if (!matches.isEmpty() || !review) {
             return matches;

@@ -58,6 +58,10 @@ public class FindEvidence {
 
     /** A single candidate window, used only inside the caller's read transaction. */
     Batch batch(List<KbQuestion> questions) {
+        return batch(questions, null, null);
+    }
+
+    Batch batch(List<KbQuestion> questions, MethodScope scope, String subjectFilter) {
         if (questions.size() > 32) { throw new IllegalArgumentException("找题证据批次超过候选窗口"); }
         Set<Scope> scopes = new LinkedHashSet<>();
         Set<Long> ids = new LinkedHashSet<>();
@@ -84,6 +88,7 @@ public class FindEvidence {
                 answers.computeIfAbsent(key(row), unused -> new ArrayList<>()).add(row);
             }
         }
+        var allowed = scope == null ? null : allowedMethods(answers, scope.select(db, subjectFilter));
         return (revision, part, subject, whole, prerequisites) -> {
             var selected = wholePoints(part, whole);
             if (revision == null) { return new Facts(selected, List.of(), false); }
@@ -96,8 +101,19 @@ public class FindEvidence {
             for (String prior : new LinkedHashSet<>(prerequisites)) {
                 if (!part.equals(prior)) { rows.addAll(answers.getOrDefault(new Key(revision, prior), List.of())); }
             }
-            return resolve(selected, part, subject, prerequisites, rows);
+            return resolve(selected, part, subject, prerequisites, rows, allowed);
         };
+    }
+
+    private Set<MethodPositions.Key> allowedMethods(Map<Key,List<Map<String,Object>>> answers,
+                                                    MethodScope.Selection selection) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (var rows : answers.values()) {
+            for (var row : rows) {
+                if (row.get("method_id") != null) { ids.add(row.get("method_id").toString()); }
+            }
+        }
+        return MethodPositions.learned(db, ids, selection);
     }
 
     private static Set<Long> wholePoints(String part, List<Long> whole) {
@@ -122,11 +138,11 @@ public class FindEvidence {
         bind.add(part);
         bind.addAll(prerequisites);
         String sql = METHODS.formatted("?", "AND part_key IN (" + marks(prerequisites.size()+1) + ")");
-        return resolve(points, part, subject, prerequisites, db.queryForList(sql, bind.toArray()));
+        return resolve(points, part, subject, prerequisites, db.queryForList(sql, bind.toArray()), null);
     }
 
     private static Facts resolve(Set<Long> points, String part, String subject, List<String> prerequisites,
-                                 List<Map<String,Object>> rows) {
+                                 List<Map<String,Object>> rows, Set<MethodPositions.Key> allowed) {
         Map<Long,Path> paths = new LinkedHashMap<>();
         Set<Long> incomplete = new LinkedHashSet<>();
         boolean withdrawn = false;
@@ -139,7 +155,9 @@ public class FindEvidence {
             }
             long id = ((Number)row.get("id")).longValue();
             if (row.get("name")==null || row.get("method_code")==null
-                    || subject == null || !subject.equals(row.get("method_subject"))) {
+                    || subject == null || !subject.equals(row.get("method_subject"))
+                    || allowed != null && !allowed.contains(new MethodPositions.Key(row.get("method_id").toString(),
+                            ((Number)row.get("definition_version")).intValue()))) {
                 incomplete.add(id);
                 continue;
             }

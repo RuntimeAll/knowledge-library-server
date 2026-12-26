@@ -81,6 +81,7 @@ public class QuestionFinder {
         int limit=request.limit();
         var gaps=new LinkedHashSet<>(candidates.gaps());
         var judge=new PartMatch(request,plan,alias);
+        var scope=request.methodScope(plan);
         List<Match> exact=new ArrayList<>();
         List<Row> pending=new ArrayList<>(),near=new ArrayList<>();
         boolean limited=candidates.limited();
@@ -91,7 +92,7 @@ public class QuestionFinder {
                 gaps.add(TIME_LIMIT);
             } else {
                 try {
-                    body.inspectMany(ids,rows->verifyWindow(candidates,rows,ids.size(),subject,plan,judge,limit,
+                    body.inspectMany(ids,rows->verifyWindow(candidates,rows,ids.size(),subject,plan,scope,judge,limit,
                             deadline,exact,pending,near,gaps));
                 } catch (QueryTimeoutException timeout) {
                     // A failed batch is not evidence. Do not retry the same expensive path per question.
@@ -113,16 +114,20 @@ public class QuestionFinder {
             questions.add(id);
             rows.add(result.row());
         }
+        if (scope!=null && questions.size()<limit) {
+            gaps.add("仅计入主辅解法均有已学依据的完整讲法，未定位或超出进度的讲法不计入。");
+        }
         return new Reply(limit,questions.size(),limit-questions.size(),List.copyOf(gaps),limited,
                 plan.conditions(),null,List.of(),rows,pending.stream().limit(12).toList(),near.stream().limit(12).toList());
     }
 
     private void verifyWindow(FindPool.Pool candidates,Map<Long,KbQuestion> rows,int expected,String subject,
-                              FindIntent plan,PartMatch judge,int limit,long deadline,List<Match> exact,
+                              FindIntent plan,MethodScope scope,PartMatch judge,int limit,long deadline,List<Match> exact,
                               List<Row> pending,List<Row> near,LinkedHashSet<String> gaps) {
         if (rows.size()!=expected) { gaps.add("部分题仅供浏览或资格已变化，缺少当前可选用依据。"); }
         if (System.nanoTime()>=deadline) { gaps.add(TIME_LIMIT); return; }
-        var batch=plan.needsEvidence() ? evidence.batch(List.copyOf(rows.values())) : null;
+        var batch=scope!=null ? evidence.batch(List.copyOf(rows.values()),scope,subject)
+                : plan.needsEvidence() ? evidence.batch(List.copyOf(rows.values())) : null;
         boolean prefers=plan.conditions().stream().anyMatch(c->"prefer".equals(c.mode()));
         int selected=0;
         for (var candidate:candidates.rows()) {

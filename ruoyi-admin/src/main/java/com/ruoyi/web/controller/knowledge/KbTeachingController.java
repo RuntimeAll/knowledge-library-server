@@ -5,6 +5,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.knowledge.search.TeachingEvidence;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,12 +30,18 @@ public class KbTeachingController {
 
     @GetMapping("/methods")
     @PreAuthorize(READ)
-    public AjaxResult methods(@RequestParam String subject,@RequestParam String keyword,
-                              @RequestParam(required = false) String view) {
+    public AjaxResult methods(@RequestParam MultiValueMap<String,String> inputs) {
+        if (inputs.values().stream().anyMatch(values -> values.size() != 1)) {
+            throw new com.ruoyi.common.exception.ServiceException("解法目录参数不能重复", 400);
+        }
+        var options = new java.util.LinkedHashMap<>(inputs.toSingleValueMap());
+        String subject = options.remove("subject");
+        String keyword = options.remove("keyword");
+        String view = options.remove("view");
         if (view != null && (!"REVIEW".equals(view) || !SecurityUtils.hasPermi("knowledge:question:edit"))) {
             throw new com.ruoyi.common.exception.ServiceException("没有查看候选解法的权限", 403);
         }
-        return AjaxResult.success(service.methods(subject, keyword, view != null));
+        return AjaxResult.success(service.methods(subject, keyword, view != null, options));
     }
 
     @GetMapping("/examples")

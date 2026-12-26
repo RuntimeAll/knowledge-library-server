@@ -43,9 +43,17 @@ public class TeachingEvidence {
         this.events=events;
     }
 
+    public record Binding(String outlineId, String nodeId, String outlineTitle, String nodeTitle, String subject,
+                          String textbookVersion, String grade, String term, String edition) { }
+
     public record Definition(String methodId,String methodCode,String subject,String parentCode,String status,
             int definitionVersion,String reviewStatus,String name,String appliesWhen,String reasoning,
-            String prerequisites,String boundaryNote) {}
+            String prerequisites,String boundaryNote,List<Binding> outlineBindings) {
+        Definition withBindings(List<Binding> positions) {
+            return new Definition(methodId,methodCode,subject,parentCode,status,definitionVersion,reviewStatus,name,
+                    appliesWhen,reasoning,prerequisites,boundaryNote,positions);
+        }
+    }
     public record Receipt(String id,int version,String status,boolean reused) {}
 
     public List<Definition> methods(String subject,String keyword) {
@@ -53,7 +61,12 @@ public class TeachingEvidence {
     }
 
     public List<Definition> methods(String subject, String keyword, boolean review) {
-        return new MethodDirectory(db).lookup(subject, keyword, review);
+        return methods(subject, keyword, review, Map.of());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Definition> methods(String subject, String keyword, boolean review, Map<String,String> options) {
+        return new MethodDirectory(db).lookup(subject, keyword, review, MethodScope.parse(options));
     }
 
     public MethodDirectory.Page examples(String subject, String code, String after, int limit, String author) {

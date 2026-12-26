@@ -3,6 +3,7 @@ package com.ruoyi.knowledge.search;
 import com.ruoyi.knowledge.domain.KbQuestion;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.sql.DataSource;
@@ -24,6 +25,16 @@ class FindEvidenceBatchTest {
         final List<Map<String,Object>> points = new ArrayList<>();
         final List<Map<String,Object>> solutions = new ArrayList<>();
         final List<List<Object>> parameters = new ArrayList<>();
+        @Override public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
+            parameters.add(Arrays.asList(args));
+            if (sql.contains("FROM kb_outline\n")) {
+                return List.of(MethodScopeTest.mapRow(mapper, "MATH","RENJIAO","G4","FIRST"));
+            }
+            assertTrue(sql.contains("kb_method_outline_node") && sql.contains("nx.definition_version>d.definition_version"));
+            assertTrue(sql.contains("d.review_status='VERIFIED'") && sql.contains("b.definition_version=d.definition_version"));
+            assertEquals(args.length,sql.chars().filter(c -> c=='?').count());
+            return List.of(MethodScopeTest.mapRow(mapper, "10",3),MethodScopeTest.mapRow(mapper, "12",3));
+        }
         @Override public List<Map<String,Object>> queryForList(String query, Object... args) {
             parameters.add(Arrays.asList(args));
             if (query.contains("kb_question_part_kp")) { return points; }
@@ -66,6 +77,31 @@ class FindEvidenceBatchTest {
         row.put("role", "MAIN");
         db.solutions.add(row);
         return row;
+    }
+
+    @Test void wholeSolutionMustFitIncludingAuxiliaryAndDependencies() {
+        row(1,"A",10,"MATH","VERIFIED");
+        var aux=row(1,"A",10,"MATH","VERIFIED");
+        aux.put("role","AUX");
+        aux.put("method_id",11L);
+        row(1,"A",12,"MATH","VERIFIED").put("solution_key","second");
+        row(1,"B",13,"MATH","VERIFIED");
+        var scope=MethodScope.parse(Map.of("outlineId","35","scope","LEARNED"));
+        var batch=evidence.batch(List.of(question(1L,"MATH")),scope,"MATH");
+        var paths=batch.read(1L,"A","MATH",null,List.of()).paths();
+        assertEquals(1,paths.size());
+        assertEquals("second",paths.get(0).summary().solutionKey());
+        assertTrue(batch.read(1L,"A","MATH",null,List.of("B")).paths().isEmpty());
+        assertEquals(4,db.parameters.size());
+        assertTrue(db.parameters.get(3).containsAll(List.of("10","11","12","13")));
+        assertEquals(2,evidence.batch(List.of(question(1L,"MATH"))).read(1L,"A","MATH",null,List.of()).paths().size());
+    }
+
+    @Test void staleDefinitionDoesNotBorrowNewerApproval() {
+        row(1,"",10,"MATH","VERIFIED").put("definition_version",2);
+        var scope=MethodScope.parse(Map.of("outlineId","35","scope","LEARNED"));
+        var batch=evidence.batch(List.of(question(1L,"MATH")),scope,"MATH");
+        assertTrue(batch.read(1L,"","MATH",null,List.of()).paths().isEmpty());
     }
 
     @Test void noRevisionNoQueriesAndBoundedWindow() {

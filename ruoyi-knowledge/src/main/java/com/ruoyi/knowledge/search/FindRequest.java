@@ -13,7 +13,7 @@ record FindRequest(String text, Map<String, Object> filters, Map<String, Object>
                    Map<String, String> overrides, String scope, String target) {
     private static final Set<String> INPUTS = Set.of("text","filters","anchor","limit","overrides","scopeKey","aliasTarget");
     private static final Set<String> FILTERS = Set.of("subject","outlineId","chapterNodeId","questionType","difficultyLevels",
-            "knowledgePointIds","knowledgePointMatch","methodCode","methodRole","status");
+            "knowledgePointIds","knowledgePointMatch","methodCode","methodRole","status","olympiad");
     private static final Set<String> ANCHOR = Set.of("questionId","rowVersion","contentRevisionId","partKey");
 
     static FindRequest parse(Map<String, Object> payload) {
@@ -32,6 +32,8 @@ record FindRequest(String text, Map<String, Object> filters, Map<String, Object>
             }
         }
         verify("READY".equals(filters.getOrDefault("status","READY")), "仅查可用题");
+        verify(!filters.containsKey("olympiad") || filters.get("olympiad") instanceof Boolean,
+                "奥数跨年级标记应为布尔值");
         verify(!filters.containsKey("knowledgePointMatch") || filters.containsKey("knowledgePointIds"),"请指定考点");
         verify(Set.of("ANY","ALL").contains(filters.getOrDefault("knowledgePointMatch","ALL")), "考点匹配无效");
         verify(!filters.containsKey("methodRole") || filters.containsKey("methodCode")
@@ -59,6 +61,21 @@ record FindRequest(String text, Map<String, Object> filters, Map<String, Object>
             verify(n <= 5,"难度只接受 1 至 5 档");
             return n;
         }).toList();
+    }
+
+    MethodScope methodScope(FindIntent plan) {
+        if (Boolean.TRUE.equals(filters.get("olympiad"))
+                || !filters.containsKey("outlineId") && !filters.containsKey("chapterNodeId")
+                || plan.conditions().stream().noneMatch(c -> !"off".equals(c.mode()) && FindIntent.reasoning(c))) {
+            return null;
+        }
+        var options = new LinkedHashMap<String,String>();
+        options.put("scope", "LEARNED");
+        for (String name : List.of("outlineId", "chapterNodeId")) {
+            if (filters.containsKey(name)) { options.put(name, String.valueOf(filters.get(name))); }
+        }
+        if (plan.grade() != null) { options.put("grade", plan.grade()); }
+        return MethodScope.parse(options);
     }
 
     KbQuestionQuery query(String subject) {

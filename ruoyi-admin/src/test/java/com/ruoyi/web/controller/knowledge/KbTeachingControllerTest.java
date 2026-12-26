@@ -1,6 +1,13 @@
 package com.ruoyi.web.controller.knowledge;
 
 import org.junit.jupiter.api.Test;
+import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.knowledge.search.TeachingEvidence;
+import org.springframework.util.LinkedMultiValueMap;
+import java.util.Map;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import org.springframework.security.access.prepost.PreAuthorize;
 import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +19,18 @@ class KbTeachingControllerTest {
                 .filter(m->m.getName().equals(name)).findFirst().orElseThrow();
         return method.getAnnotation(PreAuthorize.class).value();
     }
+    @Test void allowGradeWithoutKeywordButNotRepeatedKeys() {
+        var service=mock(TeachingEvidence.class);
+        var controller=new KbTeachingController(service);
+        var request=new LinkedMultiValueMap<String,String>();
+        request.add("subject","MATH");
+        request.add("grade","G4");
+        controller.methods(request);
+        verify(service).methods("MATH",null,false,Map.of("grade","G4"));
+        request.add("grade","G5");
+        assertThrows(ServiceException.class,()->controller.methods(request));
+    }
+
     @Test void lookupNeverGrantsWrite() {
         assertTrue(gate("examples").contains("question:query"));
         assertTrue(gate("examples").contains("question:list"));
