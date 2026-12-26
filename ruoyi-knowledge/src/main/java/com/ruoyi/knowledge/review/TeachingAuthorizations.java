@@ -1,5 +1,7 @@
 package com.ruoyi.knowledge.review;
 
+import com.alibaba.fastjson2.JSON;
+import java.util.List;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
 import org.springframework.stereotype.Component;
@@ -39,8 +41,12 @@ public class TeachingAuthorizations {
         return receipt != null && KbAutomaticReviewBatch.ACTION.equals(receipt.action())
                 && KbAutomaticReviewBatch.validLedgerEntry(receipt)
                 && Long.toString(question).equals(receipt.after().questionId())
-                && row.equals(receipt.after().rowVersion()) && hash.equals(receipt.after().contentHash())
-                && hash.equals(receipt.before().contentHash())
+                && row.equals(receipt.after().rowVersion())
+                && receipt.after().contentHash().equals(receipt.before().contentHash())
+                && receipt.after().facts().equals(receipt.before().facts())
+                // AutoBatchItem.contentHash uses the full review basis, not Snapshot.contentHash alone.
+                && hash.equals(KbReviewLedger.hash(JSON.toJSONBytes(
+                        List.of(receipt.after().contentHash(), receipt.after().facts()))))
                 && receipt.evidence().stream().anyMatch(e -> "AUTO_REQUESTOR".equals(e.kind())
                 && (operator.id() + ":" + operator.name()).equals(e.identity()))
                 && receipt.evidence().stream().anyMatch(e -> "AUTO_SOLUTION".equals(e.kind())

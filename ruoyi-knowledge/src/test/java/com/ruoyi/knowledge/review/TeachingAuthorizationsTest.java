@@ -29,22 +29,27 @@ class TeachingAuthorizationsTest {
     }
 
     @Test void proofMustBeConfirmedForTheCurrentVersionRequesterAndOriginalBytes() {
-        var item = new AutoBatchItem(8L, "item", 0L, 9L, HASH, HASH, DIGEST);
+        var facts = List.of(new ReviewModels.Fact("KP", "3", "1"));
+        String basis = KbReviewLedger.hash(com.alibaba.fastjson2.JSON.toJSONBytes(List.of(HASH, facts)));
+        var item = new AutoBatchItem(8L, "item", 0L, 9L, basis, HASH, DIGEST);
         var command = new AutoBatchCommand(false, "batch", HASH, List.of(item));
         var proof = new Prepared("op", HASH, KbAutomaticReviewBatch.ACTION, KbAutomaticReviewBatch.SYSTEM_ACTOR,
-                "", ReviewPolicies.AUTOMATIC, new Snapshot("8", "0", "DRAFT", HASH, List.of()),
-                new Snapshot("8", "1", "READY", HASH, List.of()), null, null, List.of(), List.of(),
+                "", ReviewPolicies.AUTOMATIC, new Snapshot("8", "0", "DRAFT", HASH, facts),
+                new Snapshot("8", "1", "READY", HASH, facts), null, null, List.of(), List.of(),
                 KbAutomaticReviewBatch.evidence(command, item, "7:test"));
         when(reviews.approval(8L)).thenReturn(proof);
         gate.enter();
         try {
-            assertEquals("0", auth.confirm(user, 8, "1", "9", HASH, DIGEST));
-            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "2", "9", HASH, DIGEST));
-            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "1", "5", HASH, DIGEST));
-            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "1", "9", HASH, HASH));
-            assertThrows(ServiceException.class, () -> auth.confirm(user, 6, "1", "9", HASH, DIGEST));
+            assertEquals("0", auth.confirm(user, 8, "1", "9", basis, DIGEST));
+            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "1", "9", HASH, DIGEST));
+            var stale = KbReviewLedger.hash(com.alibaba.fastjson2.JSON.toJSONBytes(List.of(HASH, List.of())));
+            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "1", "9", stale, DIGEST));
+            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "2", "9", basis, DIGEST));
+            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "1", "5", basis, DIGEST));
+            assertThrows(ServiceException.class, () -> auth.confirm(user, 8, "1", "9", basis, HASH));
+            assertThrows(ServiceException.class, () -> auth.confirm(user, 6, "1", "9", basis, DIGEST));
             Operator other = new Operator(5, "test");
-            assertThrows(ServiceException.class, () -> auth.confirm(other, 8, "1", "9", HASH, DIGEST));
+            assertThrows(ServiceException.class, () -> auth.confirm(other, 8, "1", "9", basis, DIGEST));
         } finally { gate.leave(); }
     }
 }
