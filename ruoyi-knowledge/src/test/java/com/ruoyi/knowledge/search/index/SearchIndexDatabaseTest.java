@@ -88,6 +88,7 @@ class SearchIndexDatabaseTest {
                 verifyLateCompletion(ledger,jdbc,cpu);
                 checkRestoredEvent(tmp,ledger,jdbc);
                 checkRecent(tmp,ledger,jdbc);
+                checkSaturatedClaims(ledger,jdbc);
             });
             assertEquals(0,count(jdbc,"1=1"),"all synthetic documents rolled back");
             assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM kb_question",Integer.class));
@@ -209,6 +210,52 @@ class SearchIndexDatabaseTest {
             assertEquals(175,count(jdbc,"object_id>10000 AND state='READY'"));
         } catch (java.io.IOException e) { throw new IllegalStateException(e); }
         finally { restart.stop(); }
+    }
+
+    private static void checkSaturatedClaims(IndexLedger ledger,JdbcTemplate jdbc) {
+        // Synthetic equivalent of 238 pending + 150 running (101 expired). No source or claim is copied.
+        var records=new java.util.ArrayList<Object[]>();
+        for (int i=1;i<=388;i++) { records.add(new Object[]{20000+i,"待建题 "+i}); }
+        jdbc.batchUpdate("INSERT INTO kb_question VALUES(?,1,?,NULL,'READY','EXERCISE')",records);
+        for (int i=1;i<=388;i++) { ledger.refresh(Kind.QUESTION,20000+i); }
+        jdbc.update("""
+            UPDATE kb_search_document SET state='RUNNING',batch_key='prior',
+                retry_at=IF(object_id<=20101,DATE_SUB(NOW(3),INTERVAL 1 SECOND),DATE_ADD(NOW(3),INTERVAL 1 HOUR))
+            WHERE object_id BETWEEN 20001 AND 20150
+            """);
+        assertEquals(238,count(jdbc,"state='PENDING'"));
+        assertEquals(101,count(jdbc,"state='RUNNING' AND retry_at<=NOW(3)"));
+        for (String state:List.of("RUNNING","PENDING","FAILED")) {
+            var plan=jdbc.queryForMap("EXPLAIN "+IndexLedger.claimSql(state),state,ledger.modelVersion(),16);
+            assertEquals("idx_search_pending",plan.get("key"));
+            assertFalse(String.valueOf(plan.get("Extra")).contains("filesort"));
+        }
+        assertEquals(16,ledger.process(16));
+        assertEquals(8,count(jdbc,"object_id BETWEEN 20001 AND 20101 AND state='READY'"));
+        assertEquals(8,count(jdbc,"object_id>20150 AND state='READY'"));
+        assertEquals(49,count(jdbc,"batch_key='prior' AND retry_at>NOW(3)"));
+
+        // Return only the unfinished portion of our lease on a pressure stop, never another owner's rows.
+        var allowed=new AtomicInteger();
+        assertEquals(1,ledger.process(16,()->allowed.incrementAndGet()<=3));
+        assertEquals(49,count(jdbc,"state='RUNNING' AND retry_at>NOW(3)"));
+        assertEquals(49,count(jdbc,"batch_key='prior' AND retry_at>NOW(3)"));
+        assertEquals(15,count(jdbc,"state='RUNNING' AND batch_key<>'prior' AND retry_at<=NOW(3)"));
+        jdbc.update("""
+            UPDATE kb_search_document SET state='FAILED',retry_at=DATE_SUB(NOW(3),INTERVAL 1 SECOND)
+            WHERE object_id BETWEEN 20380 AND 20388
+            """);
+        assertEquals(16,ledger.process(16));
+        assertEquals(2,count(jdbc,"object_id BETWEEN 20380 AND 20388 AND state='READY'"));
+        for (int i=0;i<25;i++) { ledger.process(16); }
+        assertEquals(339,count(jdbc,"object_id>20000 AND state='READY'"));
+        assertEquals(49,count(jdbc,"object_id>20000 AND state='RUNNING'"));
+        jdbc.update("UPDATE kb_search_document SET retry_at=DATE_SUB(NOW(3),INTERVAL 1 SECOND) WHERE state='RUNNING'");
+        assertEquals(16,ledger.process(16),"remaining capacity must be reusable by expired leases");
+        for (int i=0;i<3;i++) { ledger.process(16); }
+        assertEquals(388,count(jdbc,"object_id>20000 AND state='READY'"));
+        assertFalse(ledger.hasBacklog());
+        System.out.println("QA228 queue 238+150, expired 101, 388 READY, live leases respected, no filesort");
     }
 
     private static String read(DataInputStream in) throws Exception {

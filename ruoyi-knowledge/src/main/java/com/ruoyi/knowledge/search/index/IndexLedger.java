@@ -99,25 +99,54 @@ final class IndexLedger {
          WHERE id=? AND state='RUNNING' AND retry_at>NOW(3) AND batch_key=? AND source_version=?
              AND generation=? AND text_hash=? AND model_version=?
         """;
-    List<Claim> claim(int size) {
-        return tx.execute(t->{
-            String batch=UUID.randomUUID().toString();
-            var rows=db.query("""
-                SELECT id,source_version,generation,search_text,text_hash,model_version,object_kind,object_id,part_key
-                FROM kb_search_document
-                WHERE model_version=? AND (state='PENDING' OR (state IN ('FAILED','RUNNING') AND retry_at<=NOW(3)))
-                ORDER BY retry_at,id LIMIT ? FOR UPDATE SKIP LOCKED
-                """,(r,n)->new Claim(r.getLong(1),batch,r.getString(2),r.getLong(3),r.getString(4),
-                        r.getBytes(5),r.getString(6),Kind.valueOf(r.getString(7)),r.getLong(8),
-                        r.getString(9)),model.version(),size);
-            for (var row:rows) {
-                db.update("""
+    // Equality on the leading key gives three bounded, ordered index ranges. NULL retry times
+    // on new work must not permanently hide expired leases or due failures.
+    static String claimSql(String state) {
+        return """
+            SELECT id,source_version,generation,search_text,text_hash,model_version,object_kind,object_id,part_key
+            FROM kb_search_document FORCE INDEX (idx_search_pending)
+            WHERE state=? AND model_version=? %s
+            ORDER BY retry_at,id LIMIT ? FOR UPDATE SKIP LOCKED
+            """.formatted("PENDING".equals(state) ? "" : "AND retry_at<=NOW(3)");
+    }
+
+    private int take(List<Claim> rows,String batch,String state,int limit) {
+        if (limit<=0) { return 0; }
+        var page=db.query(claimSql(state),(r,n)->new Claim(r.getLong(1),batch,r.getString(2),
+                r.getLong(3),r.getString(4),r.getBytes(5),r.getString(6),Kind.valueOf(r.getString(7)),
+                r.getLong(8),r.getString(9)),state,model.version(),limit);
+        for (var row:page) {
+            db.update("""
                 UPDATE kb_search_document SET state='RUNNING',batch_key=?,retry_at=DATE_ADD(NOW(3),INTERVAL 120 SECOND)
                 WHERE id=?
                 """,batch,row.id);
-            }
+        }
+        rows.addAll(page);
+        return page.size();
+    }
+
+    List<Claim> claim(int size) {
+        return tx.execute(t->{
+            String batch=UUID.randomUUID().toString();
+            var rows=new ArrayList<Claim>();
+            int recovered=Math.max(1,size/2), failed=Math.max(1,size/8);
+            boolean moreExpired=take(rows,batch,"RUNNING",recovered)==recovered;
+            boolean moreFailed=take(rows,batch,"FAILED",Math.min(failed,size-rows.size()))==failed;
+            take(rows,batch,"PENDING",size-rows.size());
+            // A state with spare work may take the remaining slots. Already claimed rows are not due again.
+            if (moreExpired) { take(rows,batch,"RUNNING",size-rows.size()); }
+            if (moreFailed) { take(rows,batch,"FAILED",size-rows.size()); }
             return rows;
         });
+    }
+
+    private void release(Claim owner) {
+        // Only relinquish our unfinished claims. Publication, revision changes and new owners
+        // change the state or batch key. A crashed connection still has the original lease timeout.
+        db.update("""
+            UPDATE kb_search_document SET retry_at=NOW(3)
+            WHERE batch_key=? AND state='RUNNING' AND model_version=? AND retry_at>NOW(3)
+            """,owner.key,owner.model);
     }
 
     /** Lock in the same order as refresh. A source can change before an event reaches this worker. */
@@ -163,7 +192,7 @@ final class IndexLedger {
         var work=claim(size);
         filledPage=work.size()==size;
         for (Claim c:work) {
-            if (!allowed.getAsBoolean()) { break; }
+            if (!allowed.getAsBoolean()) { release(c); break; }
             byte[] vector;
             try {
                 if (!Arrays.equals(c.hash,IndexSource.digest(c.text))) { throw new IllegalStateException("hash mismatch"); }
@@ -176,7 +205,7 @@ final class IndexLedger {
                 finish(c,null);
                 continue;
             }
-            if (!allowed.getAsBoolean()) { break; }
+            if (!allowed.getAsBoolean()) { release(c); break; }
             done+=finish(c,vector);
         }
         return done;

@@ -187,6 +187,57 @@ class IndexControlTest {
         } finally { worker.stop(); }
     }
 
+    @Test void saturatedQueueDrainsBeforeLimitedDiscoveryAndResumes(@TempDir Path root) throws IOException {
+        var ledger=fixture(200);
+        var cursor=root.resolve("checkpoint");
+        var worker=new IndexWorker(ledger,128,new IndexControl(true,false,cursor,()->false));
+        doReturn(true).when(ledger).hasBacklog();
+        doReturn(true).when(ledger).filledPage();
+        doReturn(java.util.List.of(new IndexLedger.Recent(901,true))).when(ledger).recent(Long.MAX_VALUE,256);
+        try {
+            for (int i=0;i<2;i++) { worker.enqueue(new SearchIndex.Changed("METHOD",i+1)); }
+            for (int i=0;i<3;i++) { worker.poll(i*2500L); }
+            verify(ledger,times(3)).process(eq(16),any(BooleanSupplier.class));
+            verify(ledger,times(0)).refresh(any(),anyLong());
+            verifyNoInteractions(ledger.db);
+            assertEquals("2",status(cursor).getProperty("queued"));
+            worker.poll(7_500);
+            verify(ledger,times(4)).refresh(any(),anyLong());
+            verify(ledger,times(2)).refresh(eq(Kind.METHOD),anyLong());
+            verify(ledger).refresh(Kind.QUESTION,901);
+            verify(ledger).refresh(Kind.QUESTION,1);
+            assertEquals("1",status(cursor).getProperty("scanned"));
+            assertEquals("0",status(cursor).getProperty("queued"));
+            doReturn(false).when(ledger).hasBacklog();
+            worker.poll(10_000);
+            assertEquals("0",status(cursor).getProperty("scanned"));
+            worker.poll(12_500);
+            assertEquals("16",status(cursor).getProperty("scanned"));
+        } finally { worker.stop(); }
+    }
+
+    @Test void interruptedFullClaimKeepsBackpressureAfterThirtySeconds(@TempDir Path root) throws IOException {
+        var ledger=fixture(200);
+        var cursor=root.resolve("checkpoint");
+        var busy=new AtomicBoolean();
+        var worker=new IndexWorker(ledger,16,new IndexControl(true,false,cursor,busy::get));
+        doReturn(true).when(ledger).filledPage();
+        doAnswer(c->{ busy.set(true); return 1; }).when(ledger).process(anyInt(),any(BooleanSupplier.class));
+        try {
+            worker.poll(0);
+            assertEquals("BACKOFF",status(cursor).getProperty("status"));
+            verify(ledger,times(16)).refresh(any(),anyLong());
+            busy.set(false);
+            clearInvocations(ledger.db);
+            worker.poll(29_999);
+            verifyNoInteractions(ledger.db);
+            worker.poll(30_000);
+            verify(ledger,times(2)).process(eq(16),any(BooleanSupplier.class));
+            verify(ledger,times(16)).refresh(any(),anyLong());
+            verifyNoInteractions(ledger.db);
+        } finally { worker.stop(); }
+    }
+
     @Test void removalDuringAPageStopsBeforeNextSource(@TempDir Path temporary) throws IOException {
         Path root=temporary.toRealPath(), cursor=root.resolve("checkpoint"), file=root.resolve("index.mode");
         Files.writeString(file,"RUN");

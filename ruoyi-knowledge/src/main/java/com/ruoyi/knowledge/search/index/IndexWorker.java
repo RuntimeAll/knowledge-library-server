@@ -41,6 +41,7 @@ final class IndexWorker {
     private long nextScan;
     private boolean backlog;
     private boolean drainPending;
+    private int drainTurns=-1;
     private int round;
     private int scanned;
     private static final int RECENT_PAGE=256;
@@ -120,21 +121,23 @@ final class IndexWorker {
             status("PILOT_STARTED");
         }
         int budget=pilot ? Math.min(4,size):size;
-        // Keep a share for the ordinary scan even during a burst of after-commit notices.
-        int events=pilot ? 0:drain(Math.max(1,budget/2),mode);
-        int recent=recentDue && allowed(mode) ? catchUp(now,budget/4,mode):0;
+        int intake=pilot ? budget : intakeBudget(budget);
+        int events=pilot || intake==0 ? 0:drain(Math.max(1,intake/2),mode);
+        int recent=recentDue && intake>=4 && allowed(mode) ? catchUp(now,intake/4,mode):0;
         boolean due=!complete() || now>=nextScan || pilot;
         scanned=0;
-        if (events+recent<budget && due && allowed(mode)) {
-            page(nextKind(),budget-events-recent,mode);
+        if (events+recent<intake && due && allowed(mode)) {
+            page(nextKind(),intake-events-recent,mode);
             if (complete()) { nextScan=now+60_000; }
         }
         if (stopBatch(now,mode)) { return; }
         int vectors=ledger.process(control.managed ? budget:Math.min(16,budget*2),()->allowed(mode));
+        // Remember a saturated claim even when pressure interrupts this page before the next poll.
+        drainPending=ledger.filledPage();
         if (stopBatch(now,mode)) { return; }
         if (!warm || due) { warm|=ledger.warm(control.managed ? budget:16); }
         backlog=ledger.hasBacklog();
-        drainPending=backlog && ledger.filledPage();
+        drainPending=backlog && drainPending;
         ready=!pilot && complete() && warm && !backlog && recentSeen==0;
         cursor.setProperty("events",Integer.toString(events));
         cursor.setProperty("recent",Integer.toString(recent));
@@ -142,6 +145,22 @@ final class IndexWorker {
         cursor.setProperty("vectors",Integer.toString(vectors));
         cursor.remove("error");
         status(pilot ? "PILOT_PAUSED" : ready ? "IDLE":"RUNNING");
+    }
+
+    private int intakeBudget(int budget) {
+        if (drainTurns<0) {
+            drainPending=ledger.hasBacklog();
+            drainTurns=0;
+        }
+        if (!drainPending) {
+            drainTurns=0;
+            return budget;
+        }
+        // Most groups create several documents. Drain three pages first, then admit a small
+        // slice of changes, recent questions and ordinary discovery even under sustained backlog.
+        if (++drainTurns<4) { return 0; }
+        drainTurns=0;
+        return Math.min(4,budget);
     }
 
     // Restart at the newest IDs. Re-reading this small range is idempotent, including after a lost event.
