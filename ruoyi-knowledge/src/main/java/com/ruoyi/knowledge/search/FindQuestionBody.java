@@ -41,8 +41,6 @@ public class FindQuestionBody {
         this.evidence=evidence;
     }
 
-    List<Long> unavailableIds(List<Long> ids) { return reviews.unavailableIds(ids); }
-
     // Only for saving/reading pending work. This predicate never returns a selectable question.
     boolean matchesOwnDraft(Map<String,Object> pin,String author) {
         long qid=id(pin.get("questionId"));
@@ -73,13 +71,10 @@ public class FindQuestionBody {
         return row;
     }
 
-    static final class MissingApproval extends RuntimeException {}
     @KbQualityRead
     @Transactional(readOnly=true)
-    public void inspect(long id,java.util.function.Consumer<KbQuestion> check) {
-        var row=current(id);
-        if (row!=null) { check.accept(row); }
-        else { throw new MissingApproval(); }
+    public void inspectMany(List<Long> ids,java.util.function.Consumer<Map<Long,KbQuestion>> check) {
+        check.accept(reviews.finderQuestions(ids));
     }
 
     @KbQualityRead

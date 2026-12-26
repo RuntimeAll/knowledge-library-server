@@ -1,5 +1,6 @@
 package com.ruoyi.knowledge.search;
 
+import com.ruoyi.knowledge.domain.KbQuestion;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -23,51 +24,122 @@ public class FindEvidence {
     public FindEvidence(DataSource source) { db = new JdbcTemplate(source); }
 
     private static final String METHODS = """
-            SELECT s.id,s.part_key,s.evidence_ref,s.solution_key,s.solution_version,s.steps_json,s.review_status,
-                   m.id AS method_id,m.method_code,d.name,u.role,u.definition_version,u.step_ref,u.seq
+            SELECT s.id,s.revision_id,s.part_key,s.evidence_ref,s.solution_key,s.solution_version,s.steps_json,s.review_status,
+                   m.id AS method_id,m.subject AS method_subject,m.method_code,d.name,u.role,u.definition_version,u.step_ref,u.seq
             FROM (
-                SELECT id,part_key,evidence_ref,solution_key,solution_version,steps_json,review_status,
-                    ROW_NUMBER() OVER(PARTITION BY part_key,solution_key ORDER BY solution_version DESC) AS rn
-                FROM kb_question_solution WHERE revision_id=? AND part_key IN (%s)
+                SELECT id,revision_id,part_key,evidence_ref,solution_key,solution_version,steps_json,review_status,
+                    ROW_NUMBER() OVER(PARTITION BY revision_id,part_key,solution_key ORDER BY solution_version DESC) AS rn
+                FROM kb_question_solution WHERE revision_id IN (%s) %s
             ) s
             LEFT JOIN kb_question_solution_method u ON u.solution_revision_id=s.id
-            LEFT JOIN kb_method m ON m.id=u.method_id AND m.subject=? AND m.status='ACTIVE'
+            LEFT JOIN kb_method m ON m.id=u.method_id AND m.status='ACTIVE'
             LEFT JOIN kb_method_revision d ON d.method_id=m.id AND d.definition_version=u.definition_version
                   AND d.review_status='VERIFIED'
             WHERE s.rn=1
             ORDER BY s.id,u.seq
             """;
 
+    @FunctionalInterface
+    interface Batch {
+        Facts read(Long revision,String part,String subject,List<Long> whole,List<String> prerequisites);
+    }
+
+    private record Scope(Long revision, String subject) {}
+    private record Key(Long revision, String part) {}
+    private record Point(Key key, String subject) {}
+
+    private static String marks(int size) {
+        return String.join(",", java.util.Collections.nCopies(size, "?"));
+    }
+
+    private static Key key(Map<String,Object> row) {
+        return new Key(((Number)row.get("revision_id")).longValue(), (String)row.get("part_key"));
+    }
+
+    /** A single candidate window, used only inside the caller's read transaction. */
+    Batch batch(List<KbQuestion> questions) {
+        if (questions.size() > 32) { throw new IllegalArgumentException("找题证据批次超过候选窗口"); }
+        Set<Scope> scopes = new LinkedHashSet<>();
+        Set<Long> ids = new LinkedHashSet<>();
+        for (var q : questions) {
+            if (q.getContentRevisionId() != null) {
+                scopes.add(new Scope(q.getContentRevisionId(), q.getSubject()));
+                ids.add(q.getContentRevisionId());
+            }
+        }
+        Map<Point,Set<Long>> points = new LinkedHashMap<>();
+        Map<Key,List<Map<String,Object>>> answers = new LinkedHashMap<>();
+        if (!ids.isEmpty()) {
+            String params = marks(ids.size());
+            String sql = """
+                    SELECT p.revision_id,p.part_key,p.kp_id,k.subject
+                    FROM kb_question_part_kp p JOIN kb_kp k ON k.id=p.kp_id
+                    WHERE p.revision_id IN (%s)
+                    """;
+            for (var row : db.queryForList(sql.formatted(params), ids.toArray())) {
+                var point = new Point(key(row), (String)row.get("subject"));
+                points.computeIfAbsent(point, unused -> new LinkedHashSet<>()).add(((Number)row.get("kp_id")).longValue());
+            }
+            for (var row : db.queryForList(METHODS.formatted(params, ""), ids.toArray())) {
+                answers.computeIfAbsent(key(row), unused -> new ArrayList<>()).add(row);
+            }
+        }
+        return (revision, part, subject, whole, prerequisites) -> {
+            var selected = wholePoints(part, whole);
+            if (revision == null) { return new Facts(selected, List.of(), false); }
+            if (subject == null || !scopes.contains(new Scope(revision, subject))) {
+                return new Facts(Set.of(), List.of(), true);
+            }
+            var key = new Key(revision, part);
+            if (!part.isEmpty()) { selected.addAll(points.getOrDefault(new Point(key, subject), Set.of())); }
+            var rows = new ArrayList<>(answers.getOrDefault(key, List.of()));
+            for (String prior : new LinkedHashSet<>(prerequisites)) {
+                if (!part.equals(prior)) { rows.addAll(answers.getOrDefault(new Key(revision, prior), List.of())); }
+            }
+            return resolve(selected, part, subject, prerequisites, rows);
+        };
+    }
+
+    private static Set<Long> wholePoints(String part, List<Long> whole) {
+        Set<Long> points = new LinkedHashSet<>();
+        if (part.isEmpty() && whole != null) { points.addAll(whole); }
+        return points;
+    }
+
     Facts read(Long revision,String part,String subject,List<Long> whole) {
         return read(revision,part,subject,whole,List.of());
     }
 
     Facts read(Long revision,String part,String subject,List<Long> whole,List<String> prerequisites) {
-        Set<Long> points = new LinkedHashSet<>();
-        if (part.isEmpty() && whole!=null) { points.addAll(whole); }
+        Set<Long> points = wholePoints(part, whole);
         if (revision==null) { return new Facts(points,List.of(),false); }
         if (!part.isEmpty()) {
             points.addAll(db.queryForList("SELECT p.kp_id FROM kb_question_part_kp p JOIN kb_kp k ON k.id=p.kp_id "
                     +"WHERE p.revision_id=? AND p.part_key=? AND k.subject=?",Long.class,revision,part,subject));
         }
-        Map<Long,Path> paths = new LinkedHashMap<>();
-        Set<Long> incomplete = new LinkedHashSet<>();
-        boolean withdrawn = false;
-        Map<Long,String> scopes = new LinkedHashMap<>();
         List<Object> bind = new ArrayList<>();
         bind.add(revision);
         bind.add(part);
         bind.addAll(prerequisites);
-        bind.add(subject);
-        String sql=METHODS.formatted(String.join(",",java.util.Collections.nCopies(prerequisites.size()+1,"?")));
-        for (Map<String,Object> row : db.queryForList(sql,bind.toArray())) {
+        String sql = METHODS.formatted("?", "AND part_key IN (" + marks(prerequisites.size()+1) + ")");
+        return resolve(points, part, subject, prerequisites, db.queryForList(sql, bind.toArray()));
+    }
+
+    private static Facts resolve(Set<Long> points, String part, String subject, List<String> prerequisites,
+                                 List<Map<String,Object>> rows) {
+        Map<Long,Path> paths = new LinkedHashMap<>();
+        Set<Long> incomplete = new LinkedHashSet<>();
+        boolean withdrawn = false;
+        Map<Long,String> scopes = new LinkedHashMap<>();
+        for (Map<String,Object> row : rows) {
             if (conflicted(row)) { return new Facts(points,List.of(),true); }
             if (!"VERIFIED".equals(row.get("review_status"))) {
                 withdrawn |= part.equals(row.get("part_key")) && "WITHDRAWN".equals(row.get("review_status"));
                 continue;
             }
             long id = ((Number)row.get("id")).longValue();
-            if (row.get("name")==null || row.get("method_code")==null) {
+            if (row.get("name")==null || row.get("method_code")==null
+                    || subject == null || !subject.equals(row.get("method_subject"))) {
                 incomplete.add(id);
                 continue;
             }

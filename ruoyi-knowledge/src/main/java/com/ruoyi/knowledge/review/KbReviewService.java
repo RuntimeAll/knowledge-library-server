@@ -123,6 +123,52 @@ public class KbReviewService {
                         List.of(approved.after().contentHash(), approved.after().facts()))));
     }
 
+    /** Bounded finder read only. The caller holds the quality gate and a consistent database view.
+     * Reuse the current approval check, never the draft checks, impact report or occurrence details. */
+    public Map<Long,KbQuestion> finderQuestions(List<Long> ids) {
+        if (ids.isEmpty()) { return Map.of(); }
+        if (ids.size()>32) { throw new IllegalArgumentException("finder window"); }
+        var observation = observePublicationReadiness(Set.copyOf(ids), false);
+        var rows = FindApprovalInputs.load(questions, ids);
+        var facts = FindApprovalInputs.facts(mapper, ids);
+        Map<Long,KbQuestion> result = new HashMap<>();
+        Map<String,Boolean> subjects = new HashMap<>();
+        Map<String,Boolean> types = new HashMap<>();
+        for (Long id : ids) {
+            var q = rows.get(id);
+            var approval = observation.selected.get(id);
+            if (q == null || !id.equals(q.getId()) || q.getRowVersion() == null || !"READY".equals(q.getStatus())
+                    || approval == null || !facts.containsKey(id) || facts.get(id).isEmpty()) { continue; }
+            var current = new ReviewModels.Snapshot(id.toString(), q.getRowVersion().toString(),
+                    q.getStatus(), KbQuestionFingerprint.content(q), facts.get(id));
+            if (!current.equals(approval.after()) || !observation.evidenceValid(approval)
+                    || !observation.usable(id)) { continue; }
+            // Dictionary retirement does not change the question fingerprint. Recheck each classification once.
+            if (!subjects.computeIfAbsent(q.getSubject(), key -> enabledCategory("kb_subject", key, "学科"))
+                    || !types.computeIfAbsent(q.getQuestionType(), key -> enabledCategory("kb_question_type", key, "题型"))) {
+                continue;
+            }
+            KbHtmlLayout.validateParts(q.getStemHtml(), q.getAnswerHtml(), q.getAnalysisHtml());
+            // get(id) normalizes legacy layout before computing the hash. Enforce the same second comparison.
+            com.ruoyi.knowledge.service.impl.KbQuestionServiceImpl.normalizeLegacyContentKind(q);
+            if (!current.contentHash().equals(KbQuestionFingerprint.content(q))) { continue; }
+            q.setContentHash(KbReviewLedger.hash(JSON.toJSONBytes(List.of(current.contentHash(), current.facts()))));
+            result.put(id, q);
+        }
+        observation.verifyCurrent();
+        return result;
+    }
+
+    private boolean enabledCategory(String type, String value, String label) {
+        try {
+            dictionary.validate(type, value, label);
+            return true;
+        } catch (ServiceException disabled) {
+            if (!Integer.valueOf(400).equals(disabled.getCode())) { throw disabled; }
+            return false;
+        }
+    }
+
     /** Snapshot for one read-only publication check while its caller owns the quality gate. */
     PublicationReadinessObservation observePublicationReadiness(Set<Long> ids, boolean recovering) {
         requireEnabled();

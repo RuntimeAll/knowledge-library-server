@@ -500,7 +500,7 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
         return reasons;
     }
 
-    private void normalizeLegacyContentKind(KbQuestion data) {
+    public static void normalizeLegacyContentKind(KbQuestion data) {
         if (data.getContentKind() == null || data.getContentKind().isBlank())
             data.setContentKind("EXERCISE");
         if (data.getLayoutMode() == null) data.setLayoutMode("PLAIN");

@@ -49,6 +49,20 @@ class QuestionFinderTest {
     private final QuestionFinder finder=new QuestionFinder(aliases,bodies,new FindPool(questions,index,proof,aliases),proof);
     private final Map<String,String> labels=new LinkedHashMap<>();
 
+    private final Map<Long,KbQuestion> all=new LinkedHashMap<>();
+
+    QuestionFinderTest() {
+        when(proof.batch(any())).thenReturn(proof::read);
+        when(reviews.finderQuestions(any())).thenAnswer(call->{
+            var rows=new LinkedHashMap<Long,KbQuestion>();
+            for (Long id:call.<List<Long>>getArgument(0)) {
+                var row=all.get(id);
+                if (row!=null && "READY".equals(row.getStatus())) { rows.put(id,row); }
+            }
+            return rows;
+        });
+    }
+
     static Stream<String> cases() {
         return DATA.getJSONArray("cases").toJavaList(JSONObject.class).stream().map(item->item.getString("id"));
     }
@@ -83,7 +97,7 @@ class QuestionFinderTest {
         var simulation=input.getJSONObject("simulate");
         var sim=simulation==null?new JSONObject():simulation;
         var items=new ArrayList<KbQuestion>();
-        var all=new LinkedHashMap<Long,KbQuestion>();
+
         var hits=new ArrayList<SearchIndex.Hit>();
         for (String k:List.of("A","B","C")) {
             var record=RECORDS.getJSONObject(k);
@@ -120,7 +134,7 @@ class QuestionFinderTest {
             when(questions.get(id)).thenReturn(q);
             if (sim.containsKey("sequence") && "B".equals(k)) { q.setStatus("DELETED"); }
             if (sim.containsKey("currentEligibility") && "B".equals(k)) {
-                when(reviews.readiness(id)).thenThrow(new QueryTimeoutException("test timeout"));
+                when(projections.read(q,null)).thenThrow(new QueryTimeoutException("test timeout"));
             } else {
                 when(reviews.readiness(id)).thenReturn(new Readiness(""+id,"1","READY",true,false,"P",List.of(),
                         null,null,q.getContentHash(),null));
@@ -273,6 +287,7 @@ class QuestionFinderTest {
         q.setRowVersion(revision==null?1L:2L);
         q.setStemHtml(stem);
         q.setStemText(org.jsoup.Jsoup.parseBodyFragment(stem).text());
+        all.put(id,q);
         q.setContentHash("e".repeat(64));
         when(questions.get(id)).thenReturn(q);
         when(reviews.readiness(id)).thenReturn(new Readiness(""+id,""+q.getRowVersion(),"READY",true,false,
@@ -310,12 +325,15 @@ class QuestionFinderTest {
         assertEquals(1,result.count());
         assertEquals("2074",result.results().get(0).questionId());
         assertEquals(List.of("VECTOR"),result.results().get(0).channels());
-        org.mockito.Mockito.verify(reviews).unavailableIds(List.of(2074L));
-        org.mockito.Mockito.verify(reviews).readiness(2074L);
-        org.mockito.Mockito.verify(questions).get(2074L);
-        when(reviews.unavailableIds(any())).thenReturn(List.of(2074L));
+        org.mockito.Mockito.verify(reviews).finderQuestions(List.of(2074L));
+        org.mockito.Mockito.verify(reviews,org.mockito.Mockito.never()).readiness(2074L);
+        org.mockito.Mockito.verify(questions,org.mockito.Mockito.never()).get(2074L);
+        org.mockito.Mockito.doReturn(Map.of()).when(reviews).finderQuestions(any());
         assertEquals(0,finder.find(input).count());
-        org.mockito.Mockito.verify(reviews).readiness(2074L);
+        org.mockito.Mockito.doThrow(new QueryTimeoutException("batch")).when(reviews).finderQuestions(any());
+        var timeout=finder.find(input);
+        assertTrue(timeout.candidateSearchLimited() && timeout.results().isEmpty());
+        org.mockito.Mockito.verify(reviews,org.mockito.Mockito.never()).readiness(2074L);
     }
 
     @Test void quoteInCurrentCommonStemLocatesGroupButWholePointIsNotPartEvidence() {
@@ -384,6 +402,7 @@ class QuestionFinderTest {
         when(index.recall(anyString(),anyInt())).thenReturn(new SearchIndex.Recall(List.of(),List.of(),false));
         assertEquals("31",finder.find(Map.of("text","光合作用")).results().get(0).questionId());
         org.mockito.Mockito.verify(reviews,org.mockito.Mockito.never()).readiness(32L);
+        org.mockito.Mockito.verify(projections,org.mockito.Mockito.never()).read(second,null);
         assertEquals("32",finder.find(Map.of("text","光合作用，最好二档")).results().get(0).questionId());
     }
 

@@ -83,46 +83,27 @@ public class QuestionFinder {
         var judge=new PartMatch(request,plan,alias);
         List<Match> exact=new ArrayList<>();
         List<Row> pending=new ArrayList<>(),near=new ArrayList<>();
-        final var intendedSubject=subject;
         boolean limited=candidates.limited();
-        boolean prefers=plan.conditions().stream().anyMatch(c->"prefer".equals(c.mode()));
-        var skip=new LinkedHashSet<Long>();
-        if (!candidates.rows().isEmpty() && System.nanoTime()<deadline) {
-            try {
-                skip.addAll(body.unavailableIds(candidates.rows().stream().map(e->e.question().getId()).toList()));
-                if (!skip.isEmpty()) { gaps.add("部分题仅供浏览或资格已变化，缺少当前可选用依据。"); }
-            } catch (QueryTimeoutException timeout) {
-                gaps.add("批量资格核对超时，改为按题核准。");
-                limited=true;
+        List<Long> ids=candidates.rows().stream().map(FindPool.Entry::question)
+                .filter(q->"READY".equals(q.getStatus())).map(KbQuestion::getId).distinct().toList();
+        if (!ids.isEmpty()) {
+            if (System.nanoTime()>=deadline) {
+                gaps.add(TIME_LIMIT);
+            } else {
+                try {
+                    body.inspectMany(ids,rows->verifyWindow(candidates,rows,ids.size(),subject,plan,judge,limit,
+                            deadline,exact,pending,near,gaps));
+                } catch (QueryTimeoutException timeout) {
+                    // A failed batch is not evidence. Do not retry the same expensive path per question.
+                    exact.clear();
+                    pending.clear();
+                    near.clear();
+                    gaps.add("批量资格或讲法核验超时，未计入可用数。");
+                    limited=true;
+                }
             }
         }
-        int selected=0;
-        for (var candidate:candidates.rows()) {
-            if (System.nanoTime()>deadline) {
-                limited=true;
-                gaps.add("核对已达到本次时间上限，请缩小范围后再查。");
-                break;
-            }
-            var seed=candidate.question();
-            if (!"READY".equals(seed.getStatus()) || skip.contains(seed.getId())) { continue; }
-            int before=exact.size();
-            try {
-                body.inspect(seed.getId(),q->{
-                    if (Objects.equals(seed.getRowVersion(),q.getRowVersion())
-                            && Objects.equals(seed.getContentRevisionId(),q.getContentRevisionId())
-                            && (intendedSubject==null || intendedSubject.equals(q.getSubject()))) {
-                        classify(q,plan,judge,candidate,exact,pending,near);
-                    }
-                });
-            } catch (FindQuestionBody.MissingApproval unavailable) {
-                gaps.add("部分题仅供浏览或资格已变化，缺少当前可选用依据。");
-            } catch (QueryTimeoutException timeout) {
-                gaps.add("部分题未完成当前资格或讲法核验，未计入可用数。");
-                pending.add(unknown(seed,candidate,"资格或讲法待复查"));
-            }
-            // The candidate list is already ranked. More questions cannot improve a request without preferences.
-            if (exact.size()>before && ++selected>=limit && !prefers) { break; }
-        }
+        limited|=gaps.contains(TIME_LIMIT);
         exact.sort(Comparator.comparingInt(Match::rank).reversed());
         var questions=new LinkedHashSet<String>();
         var rows=new ArrayList<Row>();
@@ -136,6 +117,35 @@ public class QuestionFinder {
                 plan.conditions(),null,List.of(),rows,pending.stream().limit(12).toList(),near.stream().limit(12).toList());
     }
 
+    private void verifyWindow(FindPool.Pool candidates,Map<Long,KbQuestion> rows,int expected,String subject,
+                              FindIntent plan,PartMatch judge,int limit,long deadline,List<Match> exact,
+                              List<Row> pending,List<Row> near,LinkedHashSet<String> gaps) {
+        if (rows.size()!=expected) { gaps.add("部分题仅供浏览或资格已变化，缺少当前可选用依据。"); }
+        if (System.nanoTime()>=deadline) { gaps.add(TIME_LIMIT); return; }
+        var batch=plan.needsEvidence() ? evidence.batch(List.copyOf(rows.values())) : null;
+        boolean prefers=plan.conditions().stream().anyMatch(c->"prefer".equals(c.mode()));
+        int selected=0;
+        for (var candidate:candidates.rows()) {
+            if (System.nanoTime()>=deadline) { gaps.add(TIME_LIMIT); break; }
+            var seed=candidate.question();
+            var q=rows.get(seed.getId());
+            if (q==null || !"READY".equals(seed.getStatus())
+                    || !Objects.equals(seed.getRowVersion(),q.getRowVersion())
+                    || !Objects.equals(seed.getContentRevisionId(),q.getContentRevisionId())
+                    || subject!=null && !subject.equals(q.getSubject())) { continue; }
+            int before=exact.size();
+            try {
+                classify(q,plan,judge,candidate,exact,pending,near,batch);
+            } catch (QueryTimeoutException timeout) {
+                gaps.add("部分题未完成当前资格或讲法核验，未计入可用数。");
+                pending.add(unknown(seed,candidate,"资格或讲法待复查"));
+            }
+            if (exact.size()>before && ++selected>=limit && !prefers) { break; }
+        }
+    }
+
+    private static final String TIME_LIMIT="核对已达到本次时间上限，请缩小范围后再查。";
+
     private static Reply ask(int count,String why,List<FindAliases.Choice> options) {
         return new Reply(count,0,count,List.of(),false,List.of(),why,options,List.of(),List.of(),List.of());
     }
@@ -148,7 +158,7 @@ public class QuestionFinder {
     }
 
     private void classify(KbQuestion q,FindIntent plan,PartMatch judge,FindPool.Entry candidate,
-                          List<Match> exact,List<Row> pending,List<Row> near) {
+                          List<Match> exact,List<Row> pending,List<Row> near,FindEvidence.Batch batch) {
         var pieces=body.parts(q);
         if (pieces.isEmpty()) { pending.add(unknown(q,candidate,"请核对当前题版、小问键和原图")); return; }
         List<Match> question=new ArrayList<>();
@@ -163,7 +173,7 @@ public class QuestionFinder {
             }
             if (channels.isEmpty()) { continue; }
             var facts=plan.needsEvidence()
-                    ? evidence.read(q.getContentRevisionId(),piece.part(),q.getSubject(),q.getKpIds(),piece.requires())
+                    ? batch.read(q.getContentRevisionId(),piece.part(),q.getSubject(),q.getKpIds(),piece.requires())
                     : new FindEvidence.Facts(java.util.Set.of(),List.of(),false);
             var ruling=judge.check(new PartMatch.Input(piece.part(),piece.ordinal(),piece.common(),piece.prompt(),
                     q.getDifficultyLevel(),q.getQuestionType(),facts));

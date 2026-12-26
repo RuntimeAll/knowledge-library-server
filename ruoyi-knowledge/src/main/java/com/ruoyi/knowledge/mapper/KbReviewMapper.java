@@ -7,7 +7,9 @@ import org.apache.ibatis.annotations.Param;
 
 /** Review-specific bounded persistence, including dependency invalidation and current facts. */
 public interface KbReviewMapper {
+    record QuestionFact(Long questionId, String kind, String identity, String stamp) { }
     List<ReviewModels.Fact> facts(Long questionId);
+    List<QuestionFact> factsForQuestions(@Param("ids") List<Long> ids);
     Long questionVersion(Long id);
     List<Long> relatedKpIds(Long id);
     List<Long> readyIds(@Param("ids") List<Long> ids);

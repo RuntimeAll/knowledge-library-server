@@ -206,6 +206,7 @@ class FindServiceIndependentTest {
         when(questions.get(9L)).thenReturn(q);
         when(questions.list(any())).thenReturn(List.of(q));
         var review=mock(KbReviewService.class);
+        when(review.finderQuestions(List.of(9L))).thenReturn(Map.of(9L,q));
         when(review.readiness(9L)).thenReturn(new Readiness("9","7","READY",true,false,"P",List.of(),null,null,hash,null));
         var index=mock(SearchIndex.class);
         when(index.recall(anyString(),anyInt())).thenReturn(new SearchIndex.Recall(
@@ -244,6 +245,7 @@ class FindServiceIndependentTest {
         assertEquals(0,finder.find(two).count());
         db.update("UPDATE kb_method SET status='RETIRED' WHERE id=1");
         assertThrows(ServiceException.class,()->finder.find(Map.of("text","小尺比比","aliasTarget","METHOD:1","filters",Map.of("subject","MATH"))));
+        when(review.finderQuestions(List.of(9L))).thenReturn(Map.of());
         when(review.readiness(9L)).thenReturn(new Readiness("9","7","READY",false,false,"P",List.of(),null,null,hash,null));
         assertEquals(0,finder.find(Map.of("text","排序")).count());
         System.out.println("QA228 service_projection_dependency_readiness_withdrawal_stale_index_ok");
