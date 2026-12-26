@@ -1881,6 +1881,176 @@
         "data.attachments.role": "ORIGINAL/EXCERPT/EVIDENCE附件角色。"
       }
     },
+      "report.period": {
+        "group": "question",
+        "action": "READ",
+        "summary": "读取工作汇报周期统计",
+        "responsibility": "用同一数据库快照汇总公共题库、考点、成品和发售。按当前存留记录回查，发售按成功操作时间和发布编号去重。只输出计数。",
+        "prdRefs": [
+          "PRD-116-01"
+        ],
+        "contractRefs": [
+          ".prd_ccw/PRD-116/PRD-116-01-工作汇报周期统计与自动同步/03-需求计划.md#i-01-正式只读汇总"
+        ],
+        "permissionRule": "@ss.hasPermi('knowledge:question:list') && @ss.hasPermi('knowledge:kp:list') && @ss.hasPermi('knowledge:product:list') && (@ss.hasRole('kb_cli_codex_materials') || @ss.hasPermi('knowledge:publication:all'))",
+        "invocationRules": {
+          "pagination": "每次只返回一个完整自然周期及上期的汇总。",
+          "limits": "kind 为 day、week、month，end 为已结束自然日、周日或月末。仅接受这两个参数且各出现一次。",
+          "idempotency": "只读，重复调用以各次读取时的现存记录为准。",
+          "concurrency": "同一只读事务按北京时间统一边界读取，历史覆盖采用当前关联。",
+          "partialSuccess": "无时间记录单列，验收账号不足两人时归属待核。主表签发独有项使发售总量待核。",
+          "recovery": "取数失败保留原回执，重新读取同一周期。"
+        },
+        "businessErrors": [
+          {
+            "httpStatus": 200,
+            "code": 400,
+            "condition": "日期或周期无效",
+            "message": "请选择已结束的自然日、周或月",
+            "retryable": false,
+            "recovery": "核对北京时间及输入字段。"
+          },
+          {
+            "httpStatus": 200,
+            "code": 403,
+            "condition": "无全库报表读取权",
+            "message": "没有权限，请联系管理员授权",
+            "retryable": false,
+            "recovery": "核对当前账号及角色。"
+          },
+          {
+            "httpStatus": 200,
+            "code": 503,
+            "condition": "数据库时区或统计分组不一致",
+            "message": "统计时区或读取时间待核",
+            "retryable": true,
+            "recovery": "核对时区与分组后重试。"
+          }
+        ],
+        "successExample": {
+          "code": 200,
+          "msg": "操作成功",
+          "data": {
+            "schemaVersion": "kb-report-period/v1",
+            "kind": "day",
+            "readAt": "2026-12-26T05:00:00",
+            "timeZone": "+08:00",
+            "previousStart": "2026-12-24",
+            "start": "2026-12-25",
+            "endExclusive": "2026-12-26",
+            "questions": {
+              "physical": 0,
+              "opening": 0,
+              "closing": 0,
+              "added": 0,
+              "previousAdded": 0,
+              "unknownCreationDate": 0
+            },
+            "overall": {
+              "current": false,
+              "questions": 0,
+              "stem": 0,
+              "exercises": 0,
+              "answer": 0,
+              "kp": 0,
+              "images": 0,
+              "linkedImages": 0,
+              "ready": 0,
+              "level": 0
+            },
+            "newQuality": {
+              "current": true,
+              "questions": 0,
+              "stem": 0,
+              "exercises": 0,
+              "answer": 0,
+              "kp": 0,
+              "images": 0,
+              "linkedImages": 0,
+              "ready": 0,
+              "level": 0
+            },
+            "coverage": [],
+            "acceptance": {
+              "accounts": 0,
+              "physical": 0,
+              "stock": 0,
+              "added": 0,
+              "previousAdded": 0
+            },
+            "questionTypes": {
+              "current": 0,
+              "previous": 0,
+              "undated": 0,
+              "closing": 0,
+              "opening": 0
+            },
+            "points": {
+              "current": 0,
+              "previous": 0,
+              "undated": 0,
+              "closing": 0,
+              "opening": 0
+            },
+            "works": {
+              "current": 0,
+              "previous": 0,
+              "undated": 0,
+              "closing": 0,
+              "opening": 0
+            },
+            "products": {
+              "files": 0,
+              "previousFiles": 0,
+              "firstFiles": 0,
+              "versions": 0,
+              "previousVersions": 0
+            },
+            "sales": {
+              "successfulCount": 0,
+              "signedCount": 0,
+              "successfulWithoutPeriodSoldAt": 0,
+              "signedWithoutPeriodSuccess": 0
+            },
+            "previousSales": {
+              "successfulCount": 0,
+              "signedCount": 0,
+              "successfulWithoutPeriodSoldAt": 0,
+              "signedWithoutPeriodSuccess": 0
+            }
+          }
+        },
+        "failureExample": {
+          "code": 400,
+          "msg": "请选择已结束的自然日、周或月"
+        },
+        "requestExample": {
+          "kind": "day",
+          "end": "2026-12-25"
+        },
+        "parameterDescriptions": {
+          "kind": "周期类型，day 日、week 周、month 月。",
+          "end": "北京时间已结束周期的最后一天，YYYY-MM-DD。",
+          "data.schemaVersion": "汇总契约版本。",
+          "data.kind": "报表周期。",
+          "data.readAt": "数据库取证时点。",
+          "data.timeZone": "北京时间偏移。",
+          "data.previousStart": "上期首日。",
+          "data.start": "本期首日。",
+          "data.endExclusive": "统计结束边界，排除当天。",
+          "data.questions": "公共题现存量及创建时间分组。",
+          "data.overall": "期末前创建存留题的当前字段完整性。",
+          "data.newQuality": "本期创建存留题的当前字段完整性。",
+          "data.coverage": "按学科统计考点关联与有效挂章。",
+          "data.acceptance": "验收账号题目计数。",
+          "data.questionTypes": "题型字典创建统计。",
+          "data.points": "考点字典创建统计。",
+          "data.works": "正式作品创建统计。",
+          "data.products": "文件与版本创建统计。",
+          "data.sales": "本期成功发售和主表签发对账。",
+          "data.previousSales": "上期成功发售和主表签发对账。"
+        }
+      },
     "product.delivery": {
       "group": "product",
       "action": "READ",

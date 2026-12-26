@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+  PUBLIC '-//mybatis.org//DTD Mapper 3.0//EN'
+  'http://mybatis.org/dtd/mybatis-3-mapper.dtd'>
+<mapper namespace="com.ruoyi.knowledge.report.mapper.ReportPeriodMapper">
+    <select id="clock" resultType="com.ruoyi.knowledge.report.ReportPeriod$Clock">
+        SELECT DATE_FORMAT(NOW(), '%Y-%m-%dT%H:%i:%s') AS readAt,
+               TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW()) AS offsetMinutes
+    </select>
+
+    <select id="questions" resultType="com.ruoyi.knowledge.report.ReportPeriod$QuestionCounts">
+        SELECT COUNT(*) AS physical,
+               COUNT(CASE WHEN create_time &lt; #{start} THEN 1 END) AS opening,
+               COUNT(CASE WHEN create_time &lt; #{endExclusive} THEN 1 END) AS closing,
+               COUNT(CASE WHEN create_time >= #{start} AND create_time &lt; #{endExclusive} THEN 1 END) AS added,
+               COUNT(CASE WHEN create_time >= #{previousStart} AND create_time &lt; #{start} THEN 1 END) AS previousAdded,
+               COUNT(CASE WHEN create_time IS NULL THEN 1 END) AS unknownCreationDate
+        FROM kb_question
+    </select>
+
+    <!-- 题干、主答案和图件只取存在性。按创建期一次扫描，避免一题多图或多考点放大分母。 -->
+    <select id="quality" resultType="com.ruoyi.knowledge.report.ReportPeriod$Quality">
+        SELECT q.create_time >= #{start} AS inPeriod,
+               COUNT(*) AS questions,
+               COUNT(CASE WHEN LENGTH(TRIM(q.stem_text)) > 0 OR LENGTH(TRIM(q.stem_html)) > 0 THEN 1 END) AS stem,
+               COUNT(CASE WHEN q.content_kind = 'EXERCISE' THEN 1 END) AS exercises,
+               COUNT(CASE WHEN q.content_kind = 'EXERCISE' AND LENGTH(TRIM(q.answer_html)) > 0 THEN 1 END) AS answer,
+               COUNT(CASE WHEN EXISTS (
+                   SELECT 1 FROM kb_question_kp k WHERE k.question_id = q.id
+               ) THEN 1 END) AS kp,
+               COUNT(CASE WHEN q.has_image = 1 THEN 1 END) AS images,
+               COUNT(CASE WHEN q.has_image = 1 AND EXISTS (
+                   SELECT 1 FROM kb_question_asset qa
+                   JOIN kb_asset a ON a.asset_id = qa.asset_id AND a.status = 'READY'
+                   WHERE qa.question_id = q.id
+               ) THEN 1 END) AS linkedImages,
+               COUNT(CASE WHEN q.status = 'READY' THEN 1 END) AS ready,
+               COUNT(q.difficulty_level) AS level
+        FROM kb_question q
+        WHERE q.create_time &lt; #{endExclusive}
+        GROUP BY inPeriod
+    </select>
+
+    <!-- 每题所有考点均有同科已确认教材的章节点，才计入有效挂章。 -->
+    <select id="coverage" resultType="com.ruoyi.knowledge.report.ReportPeriod$Coverage">
+        WITH valid_points AS (
+            SELECT DISTINCT k.id AS kp_id, k.subject
+            FROM kb_kp k
+            JOIN kb_outline_node_kp nk ON nk.kp_id = k.id
+            JOIN kb_outline_node n ON n.id = nk.node_id
+            JOIN kb_kp_outline ko ON ko.kp_id = k.id AND ko.outline_id = n.outline_id
+            JOIN kb_outline o ON o.id = n.outline_id AND o.subject = k.subject
+            WHERE o.catalog_kind = 'TEXTBOOK' AND o.status = 'CONFIRMED'
+        ), per_question AS (
+            SELECT q.id,
+                   CASE WHEN q.subject IN ('MATH', 'SCIENCE') THEN UPPER(q.subject)
+                        WHEN q.subject IS NULL OR TRIM(q.subject) = '' THEN 'UNKNOWN'
+                        ELSE 'OTHER' END AS subjectGroup,
+                   q.create_time >= #{start} AS inPeriod,
+                   MAX(qk.kp_id IS NOT NULL) AS linked,
+                   MIN(v.kp_id IS NOT NULL) AS validChapter
+            FROM kb_question q
+            LEFT JOIN kb_question_kp qk ON qk.question_id = q.id
+            LEFT JOIN valid_points v ON v.kp_id = qk.kp_id AND v.subject = q.subject
+            WHERE q.create_time &lt; #{endExclusive}
+            GROUP BY q.id, subjectGroup, inPeriod
+        )
+        SELECT subjectGroup AS subject,
+               COUNT(*) AS questions,
+               COUNT(CASE WHEN linked THEN 1 END) AS linked,
+               COUNT(CASE WHEN validChapter THEN 1 END) AS validChapter,
+               COUNT(CASE WHEN inPeriod THEN 1 END) AS added,
+               COUNT(CASE WHEN inPeriod AND linked THEN 1 END) AS addedLinked,
+               COUNT(CASE WHEN inPeriod AND validChapter THEN 1 END) AS addedValidChapter
+        FROM per_question
+        GROUP BY subjectGroup
+        ORDER BY subjectGroup
+    </select>
+
+    <!-- 固定沿用正式验收账号范围。仅对现有创建者字段做逐字节比对，姓名不出库。 -->
+    <select id="acceptance" resultType="com.ruoyi.knowledge.report.ReportPeriod$Acceptance">
+        WITH actors AS (
+            SELECT user_name FROM sys_user WHERE user_id IN (130, 131)
+        )
+        SELECT (SELECT COUNT(*) FROM actors) AS accounts,
+               COUNT(*) AS physical,
+               COUNT(CASE WHEN q.create_time &lt; #{endExclusive} THEN 1 END) AS stock,
+               COUNT(CASE WHEN q.create_time >= #{start} AND q.create_time &lt; #{endExclusive} THEN 1 END) AS added,
+               COUNT(CASE WHEN q.create_time >= #{previousStart} AND q.create_time &lt; #{start} THEN 1 END) AS previousAdded
+        FROM kb_question q
+        JOIN actors a ON CAST(a.user_name AS BINARY) = CAST(q.create_by AS BINARY)
+    </select>
+
+    <sql id="creationCounts">
+        COUNT(CASE WHEN create_time >= #{start} AND create_time &lt; #{endExclusive} THEN 1 END) AS inPeriod,
+        COUNT(CASE WHEN create_time >= #{previousStart} AND create_time &lt; #{start} THEN 1 END) AS priorPeriod,
+        COUNT(CASE WHEN create_time IS NULL THEN 1 END) AS undated,
+        COUNT(CASE WHEN create_time &lt; #{endExclusive} THEN 1 END) AS closing,
+        COUNT(CASE WHEN create_time &lt; #{start} THEN 1 END) AS opening
+    </sql>
+
+    <select id="questionTypes" resultType="com.ruoyi.knowledge.report.ReportPeriod$Growth">
+        SELECT <include refid="creationCounts"/>
+        FROM sys_dict_data
+        WHERE dict_type = 'kb_question_type'
+    </select>
+
+    <select id="points" resultType="com.ruoyi.knowledge.report.ReportPeriod$Growth">
+        SELECT <include refid="creationCounts"/> FROM kb_kp
+    </select>
+
+    <select id="works" resultType="com.ruoyi.knowledge.report.ReportPeriod$Growth">
+        SELECT COUNT(CASE WHEN created_at >= #{startMs} AND created_at &lt; #{endExclusiveMs} THEN 1 END) AS inPeriod,
+               COUNT(CASE WHEN created_at >= #{previousStartMs} AND created_at &lt; #{startMs} THEN 1 END) AS priorPeriod,
+               COUNT(CASE WHEN created_at IS NULL THEN 1 END) AS undated,
+               COUNT(CASE WHEN created_at &lt; #{endExclusiveMs} THEN 1 END) AS closing,
+               COUNT(CASE WHEN created_at &lt; #{startMs} THEN 1 END) AS opening
+        FROM kb_product_work
+    </select>
+
+    <select id="products" resultType="com.ruoyi.knowledge.report.ReportPeriod$Products">
+        SELECT f.files, f.previousFiles, f.firstFiles, v.versions, v.previousVersions
+        FROM (
+            SELECT COUNT(CASE WHEN create_time >= #{start} THEN 1 END) AS files,
+                   COUNT(CASE WHEN create_time &lt; #{start} THEN 1 END) AS previousFiles,
+                   COUNT(CASE WHEN create_time >= #{start} AND previous_product_id IS NULL THEN 1 END) AS firstFiles
+            FROM kb_product
+            WHERE create_time >= #{previousStart} AND create_time &lt; #{endExclusive}
+        ) f
+        CROSS JOIN (
+            SELECT COUNT(CASE WHEN created_at >= #{startMs} THEN 1 END) AS versions,
+                   COUNT(CASE WHEN created_at &lt; #{startMs} THEN 1 END) AS previousVersions
+            FROM kb_product_work_version
+            WHERE created_at >= #{previousStartMs} AND created_at &lt; #{endExclusiveMs}
+        ) v
+    </select>
+
+    <!-- 同一发布号可多次签发。只在同一报期去重，保留主表与成功操作之间的差异计数。 -->
+    <select id="sales" resultType="com.ruoyi.knowledge.report.ReportPeriod$PeriodSales">
+        WITH events AS (
+            SELECT publication_id, finished_at >= #{start} AS inPeriod, 1 AS succeeded, 0 AS signedRecord
+            FROM kb_publication_operation
+            WHERE action = 'SALE' AND status = 'SUCCEEDED'
+              AND finished_at >= #{previousStart} AND finished_at &lt; #{endExclusive}
+            UNION ALL
+            SELECT id, sold_at >= #{start} AS inPeriod, 0 AS succeeded, 1 AS signedRecord
+            FROM kb_publication
+            WHERE sold_at >= #{previousStart} AND sold_at &lt; #{endExclusive}
+        ), per_publication AS (
+            SELECT inPeriod, publication_id, MAX(succeeded) AS succeeded, MAX(signedRecord) AS signedRecord
+            FROM events
+            GROUP BY inPeriod, publication_id
+        )
+        SELECT inPeriod,
+               COUNT(CASE WHEN succeeded THEN 1 END) AS successfulCount,
+               COUNT(CASE WHEN signedRecord THEN 1 END) AS signedCount,
+               COUNT(CASE WHEN succeeded AND NOT signedRecord THEN 1 END) AS successfulWithoutPeriodSoldAt,
+               COUNT(CASE WHEN signedRecord AND NOT succeeded THEN 1 END) AS signedWithoutPeriodSuccess
+        FROM per_publication
+        GROUP BY inPeriod
+    </select>
+</mapper>

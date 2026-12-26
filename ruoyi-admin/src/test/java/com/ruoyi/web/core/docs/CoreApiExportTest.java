@@ -247,7 +247,8 @@ class CoreApiExportTest {
                 "GET /knowledge/personal-library/files/{blob}",
                 "GET /knowledge/personal-library/editions/{edition}/files/{slot}");
         assertTrue(exported.containsAll(personalLibraryRoutes));
-        assertEquals(148 + personalLibraryRoutes.size() + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
+        assertTrue(exported.contains("GET /knowledge/reports/period"));
+        assertEquals(149 + personalLibraryRoutes.size() + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
                         + automaticReviewRoutes.size() + frozenRosterRoutes.size() + deliveryRoutes.size() + 1,
                 exported.size());
@@ -828,6 +829,35 @@ class CoreApiExportTest {
             }
         }
         return false;
+    }
+
+    @Test
+    void periodReportRequiresDedicatedReaderAndRejectsUnexpectedParameters() throws Exception {
+        String route = "/knowledge/reports/period";
+        var permissions = Set.of("knowledge:question:list", "knowledge:kp:list", "knowledge:product:list");
+        authenticate(permissions);
+        var request = get(route).param("kind", "day").param("end", "2026-12-25")
+                .header("Authorization", "Bearer isolated");
+        var denied = mvc.perform(request).andReturn().getResponse();
+        assertEquals(403, json.readTree(denied.getContentAsString()).path("code").asInt());
+        var reader = new SysUser();
+        reader.setUserId(900002L);
+        var role = new com.ruoyi.common.core.domain.entity.SysRole();
+        role.setRoleKey("kb_cli_codex_materials");
+        reader.setRoles(List.of(role));
+        when(tokens.getLoginUser(any())).thenReturn(new LoginUser(900002L, 1L, reader, permissions));
+        var service = context.getBean(com.ruoyi.knowledge.report.ReportPeriodService.class);
+        var date = java.time.LocalDate.parse("2026-12-25");
+        var snapshot = new com.ruoyi.knowledge.report.ReportPeriod.Snapshot("kb-report-period/v1",
+                "day", "2026-12-26T05:00:00", "+08:00", date.minusDays(1), date, date.plusDays(1),
+                null, null, null, List.of(), null, null, null, null, null, null, null);
+        when(service.read("day", "2026-12-25")).thenReturn(snapshot);
+        var data = json.readTree(mvc.perform(request).andReturn().getResponse().getContentAsString()).path("data");
+        assertEquals("2026-12-25", data.path("start").asText());
+        assertEquals("2026-12-26", data.path("endExclusive").asText());
+        var rejected = mvc.perform(get(route).param("kind", "day", "week").param("end", "2026-12-25")
+                .header("Authorization", "Bearer isolated")).andReturn().getResponse();
+        assertEquals(400, json.readTree(rejected.getContentAsString()).path("code").asInt());
     }
 
     @Test
