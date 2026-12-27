@@ -27,6 +27,8 @@ import java.util.Set;
 public final class PersonalRetention {
     private PersonalRetention() { }
     public static final class Request extends Write {
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public String baseSeq;
         public String action;
         public String editionId;
         public String baseRowVersion;
@@ -69,7 +71,7 @@ public final class PersonalRetention {
         var all = decisions(t, Instant.now());
         var rows = all.stream().filter(d -> item.equals(d.edition().itemId)).map(d -> {
             var e = d.edition();
-            String expiry = e.recycledAt == null ? null : Instant.parse(e.recycledAt).plus(RetentionPolicy.GRACE).toString();
+            String expiry = PersonalTrash.manual(e) || e.recycledAt == null ? null : Instant.parse(e.recycledAt).plus(RetentionPolicy.GRACE).toString();
             return new Version(e.editionId, e.versionLabel, d.reason(),
                     d.hold() == null ? 0 : d.hold().devices.size(), e.recycledAt, expiry);
         }).toList();
@@ -83,7 +85,7 @@ public final class PersonalRetention {
     static void apply(LibraryTransaction t, Decision d, Instant now) {
         var e = d.edition();
         var hold = d.hold();
-        if (hold == null) { return; }
+        if (hold == null || PersonalTrash.manual(e)) { return; }
         String target = switch (d.reason()) {
             case WAIT -> "CANDIDATE";
             case RECYCLE -> "RECYCLED";
@@ -128,7 +130,7 @@ public final class PersonalRetention {
             claim(t, leases, edition, device, now, true);
         } else {
             for (var e : t.editions()) {
-                if (!purged(e) && e.files.stream().anyMatch(f -> "MAIN".equals(f.slot()) && blob.equals(f.blobId()))) {
+                if (!purged(e) && !PersonalTrash.manual(e) && e.files.stream().anyMatch(f -> "MAIN".equals(f.slot()) && blob.equals(f.blobId()))) {
                     claim(t, leases, e.editionId, device, now, true);
                 }
             }
@@ -149,10 +151,17 @@ public final class PersonalRetention {
     }
 
     static Receipt process(LibraryTransaction t, Request request) {
-        var e = t.edition(id(request.editionId));
+        if ("EMPTY_TRASH".equals(request.action)) { return PersonalTrash.empty(t, request); }
+        var e = "RESTORE".equals(request.action)
+                ? t.db.row(t.space,"edition",id(request.editionId),Edition.class,true)
+                : t.edition(id(request.editionId));
         t.item(e.itemId);
         check(number(request.baseRowVersion) == number(e.rowVersion), "版次状态已变化，请刷新", 409);
+        if ("TRASH".equals(request.action)) { return PersonalTrash.recycle(t, request, e); }
         var h = holds(t).get(e.editionId);
+        if ("RESTORE".equals(request.action) && PersonalTrash.manual(e)) {
+            return PersonalTrash.restore(t, e, h);
+        }
         check(h != null, "旧版或公共版本暂不清理", 409);
         Instant now = Instant.now();
         String action = LibraryData.oneOf(request.action, "ACK", "RESTORE", "CLAIM");

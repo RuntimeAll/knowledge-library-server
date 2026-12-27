@@ -113,3 +113,12 @@ purpose 仅接受 PDF、BODY、ASSET、PREVIEW。上传时先报整件小写 SHA
 清单可带 deviceId，返回 retentionProtocol 1。下载文件可带 deviceId，制作端和只读查看使用 readOnly=true。旧端未标设备的正文下载按可能离线处理。稿件 manifest 的 contentState 取 EDITED、EMPTY、CLEARED、UNKNOWN，只有明确清空才可将已编辑改回可清理状态。日常版本提交不要求预览 PDF。客户端须保存未确认队列，410 时保留待恢复手稿。
 
 回收基于既有七张表。保留所有编辑稿以及两份最新已确认空白稿。CANDIDATE 等设备主动 ACK，RECYCLED 可恢复 30 天，PURGED 仅留标识与摘要。用户主动恢复后临时保护 30 天。物理回收默认关闭，knowledge.personal-library.expiry-enabled 和 knowledge.personal-library.backup-ready 均启用才执行。先审查只读报告和备份。未完成上传、旧预览、未迁移版本及其他引用不做批量清理。对象分片逐一核验成功才扣用量。
+
+## 第 79 版手动回收与清空
+
+沿用 POST `/retention` 和本人空间的写入锁。以下写操作都传 spaceId、deviceId、opId。编号、行版本和清单序号均为字符串。重复发送相同请求使用原 opId。清单变化返回 409，重新读取和确认后再操作，禁止自动换序号重试。
+
+- TRASH 传确认时的 baseSeq、editionId、baseRowVersion。保留当前版和最后可用版。指定历史版及其有效手稿一并回收，手稿无法继续写入，其他版本和副本不动。手动回收的版本显示 RECYCLED，报告原因为 MANUAL，等待主动恢复或清空。个人书架引用的删除不改动公共原件。
+- RESTORE 沿用 editionId、baseRowVersion。恢复同批手稿，单独提前删除的手稿保持原状态。
+- EMPTY_TRASH 仅传公共写字段、action 和确认时的 baseSeq，回执含 spaceId、opId、seq。当前个人空间回收站内的目录、资料、手稿与已回收版本从清单移除，无法恢复。只保留防止旧端重用的记录标识、引入历史和幂等回执。仍依赖被移除公共来源鉴权的其他资料会阻止清空，需先解除关联。
+- 不自动执行清空。独占上传解除引用后进入既有延迟回收机制，含明确删除手稿的预览。引用检查、保护期、备份与回收开关及对象核验仍生效，手动清空后立即返还独占文件额度。相同内容再次上传或重新引用须重新核算额度，自动回收仍按原策略计费。

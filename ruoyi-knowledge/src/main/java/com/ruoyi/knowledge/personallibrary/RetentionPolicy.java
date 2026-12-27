@@ -56,6 +56,7 @@ final class RetentionPolicy {
 
     private static String protect(Edition e, Item item, Hold hold, List<Draft> drafts,
                                   Set<String> external, Instant now) {
+        if (PersonalTrash.manual(e)) { return "MANUAL"; }
         if (item == null || item.trashedAt != null || e.trashedAt != null) { return "TRASH"; }
         if (!"PDF".equals(item.format) || item.sourceWorkId != null || e.workId != null
                 || "PRODUCT".equals(item.source)) { return "PUBLIC"; }

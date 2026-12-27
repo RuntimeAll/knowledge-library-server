@@ -50512,8 +50512,8 @@
     "personalLibrary.retention": {
       "group": "asset",
       "action": "WRITE",
-      "summary": "确认设备状态或恢复版本",
-      "responsibility": "按版次行版本核对 ACK、CLAIM、RESTORE，回收期为三十天。",
+      "summary": "确认设备状态、管理版本或清空回收站",
+      "responsibility": "ACK、CLAIM、RESTORE 校验版次。TRASH 校验版次及清单序号，回收指定历史版及其手稿。EMPTY_TRASH 按本人确认的清单序号清空回收站，无法恢复。",
       "prdRefs": [
         "PRD-115-01"
       ],
@@ -50604,7 +50604,8 @@
         "deviceId": "操作设备稳定标识。",
         "opId": "同一请求重试时保持不变的操作号。",
         "editionId": "操作指定的题面版次。",
-        "action": "确认离线释放、恢复或重新登记。",
+        "action": "ACK、CLAIM、RESTORE、TRASH 或 EMPTY_TRASH。",
+        "baseSeq": "TRASH 和 EMPTY_TRASH 必传确认时的清单序号。EMPTY_TRASH 不传 editionId 和 baseRowVersion。",
         "baseRowVersion": "从当前清单读到的版次行版本。"
       }
     },

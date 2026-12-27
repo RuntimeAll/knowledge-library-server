@@ -37,6 +37,7 @@ final class LibraryTransaction {
     Edition edition(String key) {
         Edition e=db.row(space,"edition",key,Edition.class,true);
         check(!PersonalRetention.purged(e),"原版已释放，请保留本机稿并按原版摘要找回底稿",410);
+        check(!PersonalTrash.manual(e),"请先恢复已删除的版本",409);
         return e;
     }
     Draft draft(String key) {return db.row(space,"draft",key,Draft.class,true);}
@@ -114,6 +115,7 @@ final class LibraryTransaction {
         return row instanceof Item i?i.folderId:((Draft)row).itemId;
     }
     private Row restore(Row root) {
+        if (root instanceof Draft d && d.editionId!=null) { edition(d.editionId); }
         String group=root.trashGroup;
         check(group!=null,"该内容未回收",409);
         Map<String,Folder> folders=new LinkedHashMap<>();

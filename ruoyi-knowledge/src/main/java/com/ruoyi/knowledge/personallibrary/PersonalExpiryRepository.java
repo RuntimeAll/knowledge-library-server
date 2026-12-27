@@ -29,7 +29,7 @@ class PersonalExpiryRepository {
     static void detach(JdbcTemplate db, String space, String edition, boolean expired) {
         detachOwner(db,space,"edition",edition,expired);
     }
-    private static void detachOwner(JdbcTemplate db, String space, String kind, String key, boolean expired) {
+    static void detachOwner(JdbcTemplate db, String space, String kind, String key, boolean expired) {
         long after = (expired ? Instant.now() : Instant.now().plus(RetentionPolicy.GRACE)).toEpochMilli();
         db.update("""
             INSERT INTO kb_personal_record(space_id,kind,record_id,row_version,changed_seq,payload)
@@ -85,13 +85,13 @@ class PersonalExpiryRepository {
             """, (r,n) -> new Owner(r.getLong(1),r.getString(2)), after);
     }
 
-    /** Only released edition slots or retired blank revisions can enter this queue. Incomplete, shared and pinned uploads never qualify. */
+    /** Only released private references can enter this queue. Incomplete, shared and pinned uploads never qualify. */
     void fence(String space, Set<String> live, Instant now) {
         long time = now.toEpochMilli();
         var blobs = db.queryForList("""
             SELECT u.upload_id FROM kb_personal_record m
             JOIN kb_personal_upload u ON u.space_id=m.space_id AND u.upload_id=m.record_id
-            WHERE m.space_id=? AND m.kind='removed' AND u.purpose IN ('PDF','BODY','ASSET') AND u.completed_at IS NOT NULL
+            WHERE m.space_id=? AND m.kind='removed' AND u.purpose IN ('PDF','BODY','ASSET','PREVIEW') AND u.completed_at IS NOT NULL
                 AND CAST(JSON_EXTRACT(m.payload,'$.afterMs') AS UNSIGNED)<=?
                 AND NOT EXISTS (SELECT 1 FROM kb_personal_ref r WHERE r.space_id=m.space_id AND r.upload_id=u.upload_id)
                 AND NOT EXISTS (SELECT 1 FROM kb_personal_record p WHERE p.space_id=m.space_id
@@ -113,23 +113,23 @@ class PersonalExpiryRepository {
         return db.query("""
             SELECT u.upload_id,u.bucket_name,u.bytes_total FROM kb_personal_record m
             JOIN kb_personal_upload u ON u.space_id=m.space_id AND u.upload_id=m.record_id
-            WHERE m.space_id=? AND m.kind='gc' AND u.purpose IN ('PDF','BODY','ASSET') AND u.completed_at IS NOT NULL
+            WHERE m.space_id=? AND m.kind='gc' AND u.purpose IN ('PDF','BODY','ASSET','PREVIEW') AND u.completed_at IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM kb_personal_ref r WHERE r.space_id=m.space_id AND r.upload_id=u.upload_id)
             ORDER BY m.record_id LIMIT 4
             """, (r,n) -> new Pending(space,r.getString(1),r.getString(2),r.getLong(3)), space);
     }
 
-    /** The only step that changes used bytes. A rollback leaves a fenced, retryable target. */
+    /** Physical release updates used bytes unless already credited by explicit emptying. A rollback leaves a fenced, retryable target. */
     void finish(Pending file, int pieces) {
         String space=file.space(), blob=file.upload();
         check(pending(space).contains(file),"回收状态已变更",409);
         check(db.update("DELETE FROM kb_personal_part WHERE space_id=? AND upload_id=?",space,blob)==pieces,
                 "清理前分段数量变化",409);
         check(db.update("""
-                DELETE FROM kb_personal_upload WHERE space_id=? AND upload_id=? AND purpose IN ('PDF','BODY','ASSET')
+                DELETE FROM kb_personal_upload WHERE space_id=? AND upload_id=? AND purpose IN ('PDF','BODY','ASSET','PREVIEW')
                 AND NOT EXISTS (SELECT 1 FROM kb_personal_ref WHERE space_id=? AND upload_id=?)
                 """,space,blob,space,blob)==1,"文件存在新引用",409);
-        db.update("DELETE FROM kb_personal_record WHERE space_id=? AND record_id=? AND kind IN ('removed','uploadPin')",
+        db.update("DELETE FROM kb_personal_record WHERE space_id=? AND record_id=? AND kind IN ('removed','uploadPin','unbilled')",
                 space,blob);
         db.update("""
                 UPDATE kb_personal_record SET kind='gcDone',row_version=row_version+1,

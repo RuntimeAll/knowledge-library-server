@@ -69,7 +69,8 @@ final class PersonalBlobs {
         result.receivedParts=parts(space,upload).stream().map(Piece::n).toList();
         var file=get(space,upload);
         result.blobId=file.ready()?upload:null;
-        if(file.ready() && !"PREVIEW".equals(file.purpose())) {
+        if(file.ready()) {
+            restoreCharge(space,upload);
             // A second delivery or a new revision can be assembling a new reference to this blob.
             PersonalExpiryRepository.pin(db,space,upload);
         }
@@ -114,6 +115,8 @@ final class PersonalBlobs {
             check(length==file.size(),"分段尚未全部到齐",409);
             check(HexFormat.of().formatHex(digest.digest()).equals(file.hash()),"文件摘要不匹配，请使用新操作重新上传",409);
             db.update("UPDATE kb_personal_upload SET completed_at=NOW(3) WHERE space_id=? AND upload_id=?",space,id);
+        } else {
+            restoreCharge(space,id);
         }
         return new LibraryModels.Completed(id,""+file.size(),file.hash());
     }
@@ -149,7 +152,25 @@ final class PersonalBlobs {
         }
     }
 
+    // Under the owner lock, charge a cleared object before deduplication or direct blob reuse.
+    // A failed quota check leaves the credit intact. The enclosing transaction covers the link.
+    private void restoreCharge(String space,String blob) {
+        record Charge(Long quota,long bytes) {}
+        var charging=db.query("""
+            SELECT s.quota_bytes,u.bytes_total FROM kb_personal_record m
+            JOIN kb_personal_space s ON s.space_id=m.space_id
+            JOIN kb_personal_upload u ON u.space_id=m.space_id AND u.upload_id=m.record_id
+            WHERE m.space_id=? AND m.record_id=? AND m.kind='unbilled'
+            """,(rs,n)->new Charge(rs.getObject(1,Long.class),rs.getLong(2)),space,blob);
+        if (charging.isEmpty()) { return; }
+        var charge=charging.get(0);
+        if (charge.quota()!=null) {
+            check(number(usage(space,charge.quota()).usedBytes())<=charge.quota()-charge.bytes(),"个人空间容量不足",409);
+        }
+        db.update("DELETE FROM kb_personal_record WHERE space_id=? AND record_id=? AND kind='unbilled'",space,blob);
+    }
     private void link(String space,String blob,String kind,String id) {
+        restoreCharge(space,blob);
         db.update("INSERT INTO kb_personal_ref(space_id,upload_id,kind,record_id) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE kind=VALUES(kind)",space,blob,kind,id);
         if ("edition".equals(kind)) {
             db.update("DELETE FROM kb_personal_record WHERE space_id=? AND kind='removed' AND record_id=?",space,blob);
@@ -196,6 +217,8 @@ final class PersonalBlobs {
                 WHERE r.space_id=? GROUP BY r.upload_id
             ) x ON x.upload_id=u.upload_id
             WHERE u.space_id=? AND u.completed_at IS NOT NULL
+              AND (x.linked>0 OR NOT EXISTS (SELECT 1 FROM kb_personal_record m
+                WHERE m.space_id=u.space_id AND m.record_id=u.upload_id AND m.kind='unbilled'))
             """,space,space);
         return new LibraryModels.Usage(""+data.get("used"),quota==null?null:""+quota,""+data.get("trash"));
     }

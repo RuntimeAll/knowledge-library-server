@@ -119,7 +119,10 @@ final class PersonalSources {
             item.typeCode=r.typeCode==null?"其他":type(r.typeCode);item.source="PRODUCT";item.sourceWorkId=work;
         }
         check(item.trashedAt==null,"先恢复这份资料",409);
-        for(var old:t.editions()) { if(item.itemId.equals(old.itemId) && version.equals(old.workVersionId)) { return Receipt.of(old); } }
+        for(var old:t.editions()) { if(item.itemId.equals(old.itemId) && version.equals(old.workVersionId)) {
+            t.edition(old.editionId);
+            return Receipt.of(old);
+        } }
         var e=new Edition();e.editionId=uuid();e.itemId=item.itemId;e.versionLabel="v"+edition.versionNo();
         e.workId=work;e.workVersionId=version;e.files=new ArrayList<>();
         Set<String> slots=new HashSet<>();
@@ -175,6 +178,8 @@ final class PersonalSources {
         Edition current = null;
         for (var version : selected.versions()) {
             Edition e = previous.get(version.id());
+            // Re-following the shelf must not resurrect a personally discarded version.
+            if (e != null && (PersonalTrash.manual(e) || PersonalRetention.purged(e))) { continue; }
             boolean fresh = e == null;
             if (fresh) {
                 e = new Edition();

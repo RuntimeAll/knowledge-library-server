@@ -68,8 +68,8 @@ class PersonalLibraryRepository {
     }
     void save(String space,Row row,long version,long seq) {
         if(version==0) {
-            check(db.queryForObject("SELECT COUNT(*) FROM kb_personal_record WHERE space_id=? AND kind=? AND record_id=?",
-                    Long.class,space,row.kind(),row.key())==0,"标识已被使用",409);
+            check(db.queryForObject("SELECT COUNT(*) FROM kb_personal_record WHERE space_id=? AND kind IN (?,?) AND record_id=?",
+                    Long.class,space,row.kind(),"_"+row.kind(),row.key())==0,"标识已被使用",409);
             db.update("INSERT INTO kb_personal_record(space_id,kind,record_id,row_version,changed_seq,payload) VALUES(?,?,?,?,?,?)",
                     space,row.kind(),row.key(),1,seq,payload(row));
         } else {
@@ -77,6 +77,32 @@ class PersonalLibraryRepository {
                     version+1,seq,payload(row),space,row.kind(),row.key(),version);
             check(n==1,"记录已在其他设备更新",409);
         }
+    }
+    // Detach under the same owner lock. No object-store calls in the transaction.
+    void detach(String space, String kind, String key) {
+        // A manual clear credits only the last owner of a completed private upload.
+        // Unattached uploads and automatic R4 expiry keep their original accounting.
+        db.update("""
+            INSERT INTO kb_personal_record(space_id,kind,record_id,row_version,changed_seq,payload)
+            SELECT r.space_id,'unbilled',r.upload_id,1,0,JSON_OBJECT()
+            FROM kb_personal_ref r JOIN kb_personal_upload u ON u.space_id=r.space_id AND u.upload_id=r.upload_id
+            WHERE r.space_id=? AND r.kind=? AND r.record_id=? AND u.completed_at IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM kb_personal_ref sibling
+                WHERE sibling.space_id=r.space_id AND sibling.upload_id=r.upload_id
+                  AND (sibling.kind<>r.kind OR sibling.record_id<>r.record_id))
+            """,space,kind,key);
+        PersonalExpiryRepository.detachOwner(db,space,kind,key,false);
+    }
+    void retire(String space, Row row, long seq) {
+        detach(space,row.kind(),row.key());
+        if (row instanceof LibraryModels.Draft) {
+            db.update("DELETE FROM kb_personal_revision WHERE space_id=? AND draft_id=?",space,row.key());
+        }
+        // Keep the reserved identifier, not the personal content. Never reuse an offline client's ID.
+        check(db.update("""
+            UPDATE kb_personal_record SET kind=?,row_version=row_version+1,changed_seq=?,payload=JSON_OBJECT()
+            WHERE space_id=? AND kind=? AND record_id=? AND row_version=?
+            ""","_"+row.kind(),seq,space,row.kind(),row.key(),number(row.rowVersion))==1,"内容状态已变化",409);
     }
     Revision revision(String space,String draft,String rev) {
         var rows=db.query("SELECT revision,manifest,preview_blob_id FROM kb_personal_revision WHERE space_id=? AND draft_id=? AND revision=?",

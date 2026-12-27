@@ -177,7 +177,7 @@ public class PersonalLibraryService {
             result=blobs.begin(t.space,(Upload)request);
             result.opId=op;result.seq=""+t.seq;result.spaceId=t.space;
             db.replaceRetiredUpload(result,hash);
-        } else if (result.editionId!=null) {
+        } else if (result.editionId!=null && !"retention".equals(path)) {
             // Historical idempotency receipts must never resurrect an expired base.
             t.edition(result.editionId);
         }
