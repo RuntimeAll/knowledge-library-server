@@ -34,7 +34,11 @@ final class PersonalBlobs {
         this.db=new JdbcTemplate(source); this.objects=objects; this.storage=storage;
     }
     Upload get(String space,String blob) {
-        var rows=db.query("SELECT * FROM kb_personal_upload WHERE space_id=? AND upload_id=?",
+        var rows=db.query("""
+            SELECT * FROM kb_personal_upload u WHERE space_id=? AND upload_id=? AND NOT EXISTS (
+                SELECT 1 FROM kb_personal_record r WHERE r.space_id=u.space_id AND r.kind='gc'
+                    AND r.record_id=u.upload_id)
+            """,
             (r,i)->new Upload(blob,r.getString("purpose"),r.getString("sha256"),r.getLong("bytes_total"),
                     r.getString("mime_type"),r.getString("bucket_name"),r.getTimestamp("completed_at")!=null),space,blob);
         check(!rows.isEmpty(),"文件不存在",404);
@@ -63,7 +67,12 @@ final class PersonalBlobs {
         String upload=result.uploadId;
         result.partSize=PART;
         result.receivedParts=parts(space,upload).stream().map(Piece::n).toList();
-        result.blobId=get(space,upload).ready()?upload:null;
+        var file=get(space,upload);
+        result.blobId=file.ready()?upload:null;
+        if(file.ready() && !"PREVIEW".equals(file.purpose())) {
+            // A second delivery or a new revision can be assembling a new reference to this blob.
+            PersonalExpiryRepository.pin(db,space,upload);
+        }
     }
     LibraryModels.Part put(String space,String upload,int n,byte[] bytes) {
         var file=get(space,upload);
@@ -133,8 +142,18 @@ final class PersonalBlobs {
         link(space,blob,"draft",draft);
     }
 
+    void syncEdition(String space,LibraryModels.Edition e) {
+        PersonalExpiryRepository.detach(db,space,e.editionId,false);
+        for(var f:e.files) {
+            if(f.blobId()!=null) { reference(space,f.blobId(),"edition",e.editionId,"PDF"); }
+        }
+    }
+
     private void link(String space,String blob,String kind,String id) {
         db.update("INSERT INTO kb_personal_ref(space_id,upload_id,kind,record_id) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE kind=VALUES(kind)",space,blob,kind,id);
+        if ("edition".equals(kind)) {
+            db.update("DELETE FROM kb_personal_record WHERE space_id=? AND kind='removed' AND record_id=?",space,blob);
+        }
     }
 
     // A recycled file cannot be fetched using an old blob ID. Another active copy can still share it.
@@ -143,11 +162,12 @@ final class PersonalBlobs {
             SELECT EXISTS(
                 SELECT 1 FROM kb_personal_ref r
                 JOIN kb_personal_record d ON d.space_id=r.space_id AND d.kind=r.kind AND d.record_id=r.record_id
-                LEFT JOIN kb_personal_record p ON d.kind='draft' AND p.space_id=d.space_id
+                LEFT JOIN kb_personal_record p ON d.kind IN ('draft','edition') AND p.space_id=d.space_id
                     AND p.kind='item' AND p.record_id=JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.itemId'))
                 WHERE r.space_id=? AND r.upload_id=?
                     AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.trashedAt')),'null')='null'
-                    AND (d.kind='item' OR (d.kind='draft' AND p.record_id IS NOT NULL
+                    AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.retentionState')),'null')<>'RECYCLED'
+                    AND (d.kind='item' OR (d.kind IN ('draft','edition') AND p.record_id IS NOT NULL
                         AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.trashedAt')),'null')='null'))
             )
             """,Integer.class,space,id)==1;
@@ -166,10 +186,13 @@ final class PersonalBlobs {
              COALESCE(SUM(IF(x.linked>0 AND x.active=0,u.bytes_total,0)),0) trash
             FROM kb_personal_upload u LEFT JOIN (
                 SELECT r.upload_id,COUNT(*) linked,
-                 SUM(IF(JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.trashedAt')) IS NULL
-                     OR JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.trashedAt'))='null',1,0)) active
+                 SUM(IF(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.trashedAt')),'null')='null'
+                     AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.trashedAt')),'null')='null'
+                     AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.retentionState')),'null')<>'RECYCLED',1,0)) active
                 FROM kb_personal_ref r INNER JOIN kb_personal_record d
                 ON d.space_id=r.space_id AND d.kind=r.kind AND d.record_id=r.record_id
+                LEFT JOIN kb_personal_record p ON d.kind IN ('draft','edition') AND p.space_id=d.space_id
+                    AND p.kind='item' AND p.record_id=JSON_UNQUOTE(JSON_EXTRACT(d.payload,'$.itemId'))
                 WHERE r.space_id=? GROUP BY r.upload_id
             ) x ON x.upload_id=u.upload_id
             WHERE u.space_id=? AND u.completed_at IS NOT NULL

@@ -36,7 +36,10 @@ public final class LibraryModels {
     public record Part(int part, String sha256) {}
     public record Completed(String blobId, String size, String sha256) {}
     public record Snapshot(String spaceId, String snapshotSeq, String seq, String nextPageToken,
-                           List<Folder> folders, List<Item> items, List<Edition> editions, List<Draft> drafts) {}
+                           List<Folder> folders, List<Item> items, List<Edition> editions, List<Draft> drafts) {
+        @com.fasterxml.jackson.annotation.JsonProperty("retentionProtocol")
+        public int retentionProtocol() { return 1; }
+    }
 
     public abstract static class Write {
         public String spaceId;
@@ -239,6 +242,9 @@ public final class LibraryModels {
         public String answerSetId;
         public String workId;
         public String workVersionId;
+        @JsonInclude(JsonInclude.Include.NON_NULL) public String retentionState;
+        @JsonInclude(JsonInclude.Include.NON_NULL) public String recycledAt;
+        @JsonInclude(JsonInclude.Include.NON_NULL) public Boolean needsAck;
         public List<Slot> files;
         @Override String key() { return editionId; }
         @Override String kind() { return "edition"; }
@@ -250,6 +256,7 @@ public final class LibraryModels {
         public String label;
         public boolean isPrimary;
         public boolean conflict;
+        @JsonInclude(JsonInclude.Include.NON_NULL) public String contentState;
         public String headRevision;
         public String previewBlobId;
         @Override String key() { return draftId; }

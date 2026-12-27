@@ -49731,7 +49731,8 @@
         "code": "业务返回码。",
         "msg": "操作说明。",
         "data": "该操作的回执或查询结果。",
-        "spaceId": "从当前账号初始化回执获得的空间。"
+        "spaceId": "从当前账号初始化回执获得的空间。",
+        "deviceId": "设备稳定 ID，用于离线写入与回收确认。"
       }
     },
     "personalLibrary.changes": {
@@ -50386,6 +50387,314 @@
         "editionId": "指定文件版本 ID。",
         "title": "按标题筛选，写入时为资料名。",
         "source": "WEB、IPAD 或私人 PDF 的 CODEX。"
+      }
+    },
+    "personalLibrary.bundles": {
+      "group": "asset",
+      "action": "WRITE",
+      "summary": "交付一份个人资料",
+      "responsibility": "一次事务创建或更新题面、答案与解析。重交原题面只更新配套。",
+      "prdRefs": [
+        "PRD-115-01"
+      ],
+      "contractRefs": [
+        "backend/docs/no225-personal-library.md",
+        ".prd_ccw/PRD-115/PRD-115-01-个人资料文件与可编辑笔迹同步/03-需求计划.md#接口清单"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "单次返回，不含续页。",
+        "limits": "限当前登录账号。文件长度受存储上限约束，标识最长 128 个字符。",
+        "idempotency": "同一有效操作和 opId 返回原回执。",
+        "concurrency": "按身份和空间串行校验，冲突保留原数据。",
+        "partialSuccess": "单次请求独立处理，已封存上传不代表已关联。",
+        "recovery": "网络中断后保留原始请求，核对登录身份再重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "登录失效",
+          "message": "登录失效",
+          "retryable": false,
+          "recovery": "重新登录本人账号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "空间或资料未授权",
+          "message": "空间或资料未授权",
+          "retryable": false,
+          "recovery": "核对当前身份和角色权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "文件不存在或无有效关联",
+          "message": "文件不存在或无有效关联",
+          "retryable": false,
+          "recovery": "刷新本人清单，检查回收状态。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "操作内容或起始版本冲突",
+          "message": "操作内容或起始版本冲突",
+          "retryable": false,
+          "recovery": "保留本地数据，读取当前版本并确认差异。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数或文件类型无效",
+          "message": "参数或文件类型无效",
+          "retryable": false,
+          "recovery": "核对标识、内容类型及必需字段。"
+        }
+      ],
+      "requestExample": {
+        "spaceId": "space-1",
+        "deviceId": "device-1",
+        "opId": "op-1",
+        "mode": "CREATE",
+        "itemId": "file-1",
+        "editionId": "v-1",
+        "title": "练习",
+        "typeCode": "练习",
+        "main": {
+          "blobId": "blob-1",
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "answer": {
+          "blobId": "blob-2",
+          "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "analysis": {
+          "blobId": "blob-3",
+          "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "spaceId": "space-1",
+          "deviceId": "device-1",
+          "opId": "op-1",
+          "seq": "8",
+          "itemId": "file-1",
+          "editionId": "v-1",
+          "versionLabel": "V1",
+          "answerSetId": "set-1"
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "当前账号与空间不匹配"
+      },
+      "parameterDescriptions": {
+        "code": "业务返回码。",
+        "msg": "操作说明。",
+        "data": "该操作的回执或查询结果。",
+        "spaceId": "从当前账号初始化回执获得的空间。",
+        "deviceId": "操作设备稳定标识。",
+        "opId": "同一请求重试时保持不变的操作号。",
+        "baseSetId": "首次明确传 null，后续传当前答案配置 ID。",
+        "editionId": "操作指定的题面版次。",
+        "itemId": "个人资料稳定 ID。",
+        "mode": "CREATE 首次，APPEND 新题面，REPAIR 同版修改配套。",
+        "main": "已封存的题面。",
+        "answer": "答案文件。",
+        "analysis": "解析文件。",
+        "baseEditionId": "追加时指定上版，配套修订指定当前版。"
+      }
+    },
+    "personalLibrary.retention": {
+      "group": "asset",
+      "action": "WRITE",
+      "summary": "确认设备状态或恢复版本",
+      "responsibility": "按版次行版本核对 ACK、CLAIM、RESTORE，回收期为三十天。",
+      "prdRefs": [
+        "PRD-115-01"
+      ],
+      "contractRefs": [
+        "backend/docs/no225-personal-library.md",
+        ".prd_ccw/PRD-115/PRD-115-01-个人资料文件与可编辑笔迹同步/03-需求计划.md#接口清单"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "单次返回，不含续页。",
+        "limits": "限当前登录账号。文件长度受存储上限约束，标识最长 128 个字符。",
+        "idempotency": "同一有效操作和 opId 返回原回执。",
+        "concurrency": "按身份和空间串行校验，冲突保留原数据。",
+        "partialSuccess": "单次请求独立处理，已封存上传不代表已关联。",
+        "recovery": "网络中断后保留原始请求，核对登录身份再重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "登录失效",
+          "message": "登录失效",
+          "retryable": false,
+          "recovery": "重新登录本人账号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "空间或资料未授权",
+          "message": "空间或资料未授权",
+          "retryable": false,
+          "recovery": "核对当前身份和角色权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "文件不存在或无有效关联",
+          "message": "文件不存在或无有效关联",
+          "retryable": false,
+          "recovery": "刷新本人清单，检查回收状态。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "操作内容或起始版本冲突",
+          "message": "操作内容或起始版本冲突",
+          "retryable": false,
+          "recovery": "保留本地数据，读取当前版本并确认差异。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数或文件类型无效",
+          "message": "参数或文件类型无效",
+          "retryable": false,
+          "recovery": "核对标识、内容类型及必需字段。"
+        }
+      ],
+      "requestExample": {
+        "spaceId": "space-1",
+        "deviceId": "device-1",
+        "opId": "op-1",
+        "action": "RESTORE",
+        "editionId": "v-1",
+        "baseRowVersion": "3"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "spaceId": "space-1",
+          "deviceId": "device-1",
+          "opId": "op-1",
+          "seq": "10",
+          "editionId": "v-1",
+          "rowVersion": "5"
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "当前账号与空间不匹配"
+      },
+      "parameterDescriptions": {
+        "code": "业务返回码。",
+        "msg": "操作说明。",
+        "data": "该操作的回执或查询结果。",
+        "spaceId": "从当前账号初始化回执获得的空间。",
+        "deviceId": "操作设备稳定标识。",
+        "opId": "同一请求重试时保持不变的操作号。",
+        "editionId": "操作指定的题面版次。",
+        "action": "确认离线释放、恢复或重新登记。",
+        "baseRowVersion": "从当前清单读到的版次行版本。"
+      }
+    },
+    "personalLibrary.retentionReport": {
+      "group": "asset",
+      "action": "READ",
+      "summary": "查看个人版本回收预估",
+      "responsibility": "按当前账号核对指定资料各版的保留原因和去重后可释放的题面及配套字节。",
+      "prdRefs": [
+        "PRD-115-01"
+      ],
+      "contractRefs": [
+        "backend/docs/no225-personal-library.md",
+        ".prd_ccw/PRD-115/PRD-115-01-个人资料文件与可编辑笔迹同步/03-需求计划.md#接口清单"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "单次返回，不含续页。",
+        "limits": "限当前登录账号。文件长度受存储上限约束，标识最长 128 个字符。",
+        "idempotency": "只读，可重复请求。",
+        "concurrency": "结果对应当次读取，变更后重新核对。",
+        "partialSuccess": "单次请求独立处理，已封存上传不代表已关联。",
+        "recovery": "网络中断后保留原始请求，核对登录身份再重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "登录失效",
+          "message": "登录失效",
+          "retryable": false,
+          "recovery": "重新登录本人账号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "空间或资料未授权",
+          "message": "空间或资料未授权",
+          "retryable": false,
+          "recovery": "核对当前身份和角色权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "文件不存在或无有效关联",
+          "message": "文件不存在或无有效关联",
+          "retryable": false,
+          "recovery": "刷新本人清单，检查回收状态。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "操作内容或起始版本冲突",
+          "message": "操作内容或起始版本冲突",
+          "retryable": false,
+          "recovery": "保留本地数据，读取当前版本并确认差异。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数或文件类型无效",
+          "message": "参数或文件类型无效",
+          "retryable": false,
+          "recovery": "核对标识、内容类型及必需字段。"
+        }
+      ],
+      "requestExample": {
+        "spaceId": "space-1",
+        "itemId": "file-1"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "itemId": "file-1",
+          "seq": "10",
+          "potentialBytes": "0",
+          "versions": []
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "当前账号与空间不匹配"
+      },
+      "parameterDescriptions": {
+        "code": "业务返回码。",
+        "msg": "操作说明。",
+        "data": "该操作的回执或查询结果。",
+        "spaceId": "从当前账号初始化回执获得的空间。",
+        "itemId": "个人资料稳定 ID。"
       }
     },
     "personalLibrary.answers": {
@@ -51436,7 +51745,9 @@
         "code": "业务返回码。",
         "msg": "操作说明。",
         "data": "该操作的回执或查询结果。",
-        "blob": "已封存且有关联的文件标识。"
+        "blob": "已封存且有关联的文件标识。",
+        "deviceId": "设备稳定 ID，用于离线写入与回收确认。",
+        "readOnly": "只读预览或制作端校验设为 true，不登记离线编辑。"
       }
     },
     "personalLibrary.editionFile": {
@@ -51516,7 +51827,9 @@
         "msg": "操作说明。",
         "data": "该操作的回执或查询结果。",
         "edition": "请求的具体版次标识。",
-        "slot": "底稿 MAIN 或指定答案类型。"
+        "slot": "底稿 MAIN 或指定答案类型。",
+        "deviceId": "设备稳定 ID，用于离线写入与回收确认。",
+        "readOnly": "只读预览或制作端校验设为 true，不登记离线编辑。"
       }
     },
     "personalLibrary.newEdition": {

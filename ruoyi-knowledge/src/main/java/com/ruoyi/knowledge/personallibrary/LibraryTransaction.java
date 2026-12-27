@@ -25,7 +25,7 @@ import java.util.Set;
 
 /** This instance never outlives its owner-scoped transaction. */
 final class LibraryTransaction {
-    private final PersonalLibraryRepository db;
+    final PersonalLibraryRepository db;
     final String space;
     final Long quota;
     long seq;
@@ -34,7 +34,11 @@ final class LibraryTransaction {
     }
     Folder folder(String key) {return db.row(space,"folder",key,Folder.class,true);}
     Item item(String key) {return db.row(space,"item",key,Item.class,true);}
-    Edition edition(String key) {return db.row(space,"edition",key,Edition.class,true);}
+    Edition edition(String key) {
+        Edition e=db.row(space,"edition",key,Edition.class,true);
+        check(!PersonalRetention.purged(e),"原版已释放，请保留本机稿并按原版摘要找回底稿",410);
+        return e;
+    }
     Draft draft(String key) {return db.row(space,"draft",key,Draft.class,true);}
     List<Item> items(){return db.rows(space,"item",Item.class);}
     List<Edition> editions(){return db.rows(space,"edition",Edition.class);}
@@ -47,13 +51,24 @@ final class LibraryTransaction {
         row.updatedAt=Instant.now().toString();
         row.rowVersion=Long.toString(version+1);
         db.save(space,row,version,++seq);
+        if (version==0 && row instanceof Edition e && e.workId==null) {
+            save(new PersonalRetention.Hold(e.editionId));
+        }
     }
-    Snapshot snapshot(boolean trash) {
+    Snapshot snapshot(boolean trash) { return snapshot(trash,null); }
+    Snapshot snapshot(boolean trash,String deviceId) {
         var folders=folders();var items=items();var drafts=drafts();
         if(trash) {
             folders.removeIf(f->f.trashedAt==null);items.removeIf(f->f.trashedAt==null);drafts.removeIf(f->f.trashedAt==null);
         }
-        return new Snapshot(space,""+seq,""+seq,null,folders,items,trash?List.of():editions(),drafts);
+        List<Edition> versions=trash?List.of():editions();
+        if (!trash) {
+            var removed=new HashSet<String>();
+            versions.removeIf(e->PersonalRetention.purged(e)&&removed.add(e.editionId));
+            drafts.removeIf(d->removed.contains(d.editionId));
+            PersonalRetention.decorate(this,versions,deviceId);
+        }
+        return new Snapshot(space,""+seq,""+seq,null,folders,items,versions,drafts);
     }
     private void checkParent(String parent,String folder) {
         Set<String> visited=new HashSet<>();
@@ -157,7 +172,11 @@ final class LibraryTransaction {
         if(r.favorite!=null) { i.favorite=r.favorite; }
         if(r.folderPresent){checkFolder(r.folderId);i.folderId=r.folderId;}
         if(r.draftPresent){
-            if(r.lastDraftId!=null) { check(i.itemId.equals(draft(r.lastDraftId).itemId),"手稿不属于该资料",409); }
+            if(r.lastDraftId!=null) {
+                Draft target=draft(r.lastDraftId);
+                check(i.itemId.equals(target.itemId),"手稿不属于该资料",409);
+                if (target.editionId!=null) { edition(target.editionId); }
+            }
             i.lastDraftId=r.lastDraftId;
         }
     }

@@ -52,8 +52,10 @@ public class PersonalLibraryController {
         return AjaxResult.success(service.bootstrap(body));
     }
     @GetMapping("/manifest")
-    @CoreApi(value="personalLibrary.manifest",response=Snapshot.class,published=false,queryFields={"spaceId"})
-    public AjaxResult manifest(@RequestParam String spaceId){return AjaxResult.success(service.manifest(spaceId,false));}
+    @CoreApi(value="personalLibrary.manifest",response=Snapshot.class,published=false,queryFields={"spaceId","deviceId"})
+    public AjaxResult manifest(@RequestParam String spaceId,@RequestParam(required=false) String deviceId){
+        return AjaxResult.success(service.manifest(spaceId,deviceId));
+    }
     @GetMapping("/changes")
     @CoreApi(value="personalLibrary.changes",response=Changes.class,published=false,queryFields={"spaceId","after"})
     public AjaxResult changes(@RequestParam String spaceId,@RequestParam String after){
@@ -88,6 +90,11 @@ public class PersonalLibraryController {
     @CoreApi(value="personalLibrary.operation",response=Receipt.class,published=false)
     public AjaxResult operations(@RequestBody Operation body){
         return AjaxResult.success(service.transact("operations",null,body));
+    }
+    @PostMapping("/bundles")
+    @CoreApi(value="personalLibrary.bundles",response=Receipt.class,published=false)
+    public AjaxResult bundles(@RequestBody com.ruoyi.knowledge.personallibrary.PersonalBundles.Bundle body){
+        return AjaxResult.success(service.transact("bundles",null,body));
     }
     @PostMapping("/items")
     @CoreApi(value="personalLibrary.items",response=Receipt.class,published=false)
@@ -147,14 +154,16 @@ public class PersonalLibraryController {
         return AjaxResult.success(service.complete(id,body));
     }
     @GetMapping("/files/{blob}")
-    @CoreApi(value="personalLibrary.download",response=byte[].class,shape=CoreApi.Shape.BINARY,mediaType="application/octet-stream",published=false)
-    public void download(@PathVariable String blob,HttpServletResponse response)throws IOException{
-        stream(service.file(blob),response);
+    @CoreApi(value="personalLibrary.download",response=byte[].class,shape=CoreApi.Shape.BINARY,mediaType="application/octet-stream",published=false,queryFields={"deviceId","readOnly"})
+    public void download(@PathVariable String blob,HttpServletResponse response,
+            @RequestParam(required=false) String deviceId,@RequestParam(defaultValue="false") boolean readOnly)throws IOException{
+        stream(service.file(blob,deviceId,readOnly),response);
     }
     @GetMapping("/editions/{edition}/files/{slot}")
-    @CoreApi(value="personalLibrary.editionFile",response=byte[].class,shape=CoreApi.Shape.BINARY,mediaType="application/octet-stream",published=false)
-    public void edition(@PathVariable String edition,@PathVariable String slot,HttpServletResponse response)throws IOException{
-        stream(service.edition(edition,slot),response);
+    @CoreApi(value="personalLibrary.editionFile",response=byte[].class,shape=CoreApi.Shape.BINARY,mediaType="application/octet-stream",published=false,queryFields={"deviceId","readOnly"})
+    public void edition(@PathVariable String edition,@PathVariable String slot,HttpServletResponse response,
+            @RequestParam(required=false) String deviceId,@RequestParam(defaultValue="false") boolean readOnly)throws IOException{
+        stream(service.edition(edition,slot,deviceId,readOnly),response);
     }
     private void stream(PersonalLibraryService.FileStream file,HttpServletResponse response)throws IOException{
         String mime=Set.of("application/pdf","image/png","image/jpeg","image/webp").contains(file.mime())?file.mime():"application/octet-stream";

@@ -30,7 +30,7 @@ final class PersonalEditions {
     private final PersonalBlobs blobs;
     PersonalEditions(PersonalSources sources,PersonalBlobs blobs){this.sources=sources;this.blobs=blobs;}
 
-    private static Slot main(Edition e) {
+    static Slot main(Edition e) {
         return e.files.stream().filter(f->"MAIN".equals(f.slot())).findFirst()
                 .orElseThrow(()->new ServiceException("缺少原始底稿",409));
     }
@@ -49,9 +49,12 @@ final class PersonalEditions {
     }
     PersonalLibraryService.FileStream download(LibraryTransaction t,String edition,String slot) {
         var e=t.edition(edition);t.item(e.itemId);
+        check(!"RECYCLED".equals(e.retentionState),"请先恢复本版资料",409);
         Slot file=e.files.stream().filter(s->slot.equals(s.slot())).findFirst()
                 .orElseThrow(()->new ServiceException("此版无对应文件",404));
-        if(file.editionId()!=null && !file.editionId().equals(edition)){
+        // Private slots have their own immutable reference after R4. A moved or trashed
+        // source item must not invalidate a clean copy. Public members still check source rights.
+        if(file.blobId()==null && file.editionId()!=null && !file.editionId().equals(edition)){
             e=resolve(t,file.itemId(),file.editionId());
             Slot target=main(e);
             check(Objects.equals(file.sha256(),target.sha256()),"配套文件已变化",409);
@@ -66,6 +69,7 @@ final class PersonalEditions {
     }
     Receipt assign(LibraryTransaction t,String edition,SetAnswers r){
         var e=t.edition(edition);t.item(e.itemId);
+        check(!"RECYCLED".equals(e.retentionState),"请先恢复本版资料",409);
         check(r.setPresent && Objects.equals(r.baseSetId,e.answerSetId),"答案配置已更新，请刷新后重试",409);
         check(r.answers!=null && r.answers.size()<=2,"请指定配套文件",400);
         var files=new ArrayList<Slot>();files.add(main(e).as("MAIN",e.itemId,e.editionId));
@@ -74,14 +78,20 @@ final class PersonalEditions {
             check(answer!=null,"缺少答案引用",400);
             String slot=oneOf(answer.slot(),"ANSWER_INLINE","ANSWER_ONLY");
             check(seen.add(slot),"当前配套用途重复",400);
-            check(!e.itemId.equals(answer.itemId()),"不能将自己配为答案",409);
+            if(e.itemId.equals(answer.itemId())){
+                check(e.editionId.equals(answer.editionId()),"不能跨版本借用自己的配套",409);
+                files.add(e.files.stream().filter(s->slot.equals(s.slot()) && (PersonalCompanions.generated(t.space,e,s)
+                        || (e.itemId.equals(s.itemId()) && e.editionId.equals(s.editionId())))).findFirst()
+                        .orElseThrow(()->new ServiceException("原配套已变化",409)));
+                continue;
+            }
             Edition target=resolve(t,answer.itemId(),answer.editionId());
             Slot selected=main(target);
             fetch(t,target,selected);
             files.add(selected.as(slot,target.itemId,target.editionId));
         }
         saveAnswers(t,e,files);
-        t.save(e);return Receipt.of(e);
+        t.save(e);blobs.syncEdition(t.space,e);return Receipt.of(e);
     }
 
     // No draft/preview/attachment references are accepted from the client.
@@ -103,14 +113,14 @@ final class PersonalEditions {
         clean.files=new ArrayList<>();
         for(var part:origin.files){
             download(t,origin.editionId,part.slot());
-            boolean same=part.editionId()==null || origin.editionId.equals(part.editionId());
+            boolean same=part.blobId()!=null || part.editionId()==null || origin.editionId.equals(part.editionId());
             clean.files.add(same?part.as(part.slot(),clean.itemId,clean.editionId):part);
         }
-        Slot base=main(clean);
+        main(clean);
         dest.latestEditionId=clean.editionId;
         if(clean.files.size()>1) { saveAnswers(t,clean,clean.files); }
         t.save(clean);t.save(dest);
-        if(base.blobId()!=null) { blobs.reference(t.space,base.blobId(),"item",dest.itemId,"PDF"); }
+        blobs.syncEdition(t.space,clean);
         return Receipt.of(clean);
     }
 
@@ -142,7 +152,7 @@ final class PersonalEditions {
         var edition=createPdf(t,item,r.editionId,r.blobId,label,previous);
         // lastDraftId, old drafts, old answer sets and other file metadata are deliberately retained.
         t.save(item);
-        blobs.reference(t.space,r.blobId,"item",item.itemId,"PDF");
+        blobs.syncEdition(t.space,edition);
         return Receipt.of(edition);
     }
 
@@ -162,7 +172,7 @@ final class PersonalEditions {
         t.save(item);
         var receipt=Receipt.of(item);
         if(edition!=null) {
-            blobs.reference(t.space,r.blobId,"item",item.itemId,"PDF");
+            blobs.syncEdition(t.space,edition);
             receipt.versionLabel=edition.versionLabel;
         }
         return receipt;

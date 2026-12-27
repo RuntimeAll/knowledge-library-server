@@ -99,3 +99,17 @@ purpose 仅接受 PDF、BODY、ASSET、PREVIEW。上传时先报整件小写 SHA
 - `POST /knowledge/personal-library/items/from-product` 在原有 spaceId、deviceId、opId 外提交 workId、workVersionId、followShelf 为 true。自动模式不传文件夹、类别或主件。服务端再次验证版本、成员和访问权限。若已更新则刷新。在一次写入中补齐实际路径和可用 PDF 版本，回答文件按对应主件绑定。请求原样重试保留 opId。
 - 教材节点按学科、大纲和节点来源标识复用。只建立所需分支，多章取共同祖先，不推测章节。所有课程范围都缺失的可读 PDF 归到「未分类」。资料类型用于筛选，不生成目录。回收条目需先恢复。再次加入不挪动老师的资料，保留原位置、标签、手写和已手工维护的答案。
 - 返回 itemId、editionId 和归属目录。客户端刷新本人清单，按 folderId 定位，打开或主动下载时才取正文。其他账号不能通过这些标识读取本人资料。书架文件后续下载仍执行原有权限和摘要检查。
+
+## R4 同版交付和回收
+
+| 方法与相对路径 | 用途 | 请求 | 返回 |
+|---|---|---|---|
+| POST `/bundles` | 三件封存后按账号及 opId 一起写入 | 公共写字段、itemId、editionId、mode、baseEditionId、baseSetId、main、answer、analysis，首次含 title、typeCode、folderId | Receipt 含版次和 answerSetId |
+| GET `/retention` | 只读预估，不登记可写设备 | spaceId、itemId | 各版号、原因、待确认设备数、期限、可释放的独占 PDF 字节预估 |
+| POST `/retention` | 释放写入权、恢复或重新登记 | 公共写字段、editionId、baseRowVersion、action 取 ACK、RESTORE 或 CLAIM | Receipt |
+
+制作端 CREATE 首次交付，APPEND 指定先前最新版，REPAIR 的 baseEditionId 等于目标 editionId，须匹配原答案集。每个部件传 blobId 和 sha256。仅限本人已完成的 PDF。三件在同一数据库事务写入，独立的上传分片不代表成功发布。角色 MAIN 为题面、ANSWER_ONLY 为答案、ANSWER_INLINE 为解析。副本引用不可变内容并建立自己的当前版引用。保留自动配套时传当前资料 ID、当前版次及原有角色。手选关联照旧。原自动配套仅在精确匹配制作端标识、归属和内容且无独立操作时折叠显示，未做批量删除。
+
+清单可带 deviceId，返回 retentionProtocol 1。下载文件可带 deviceId，制作端和只读查看使用 readOnly=true。旧端未标设备的正文下载按可能离线处理。稿件 manifest 的 contentState 取 EDITED、EMPTY、CLEARED、UNKNOWN，只有明确清空才可将已编辑改回可清理状态。日常版本提交不要求预览 PDF。客户端须保存未确认队列，410 时保留待恢复手稿。
+
+回收基于既有七张表。保留所有编辑稿以及两份最新已确认空白稿。CANDIDATE 等设备主动 ACK，RECYCLED 可恢复 30 天，PURGED 仅留标识与摘要。用户主动恢复后临时保护 30 天。物理回收默认关闭，knowledge.personal-library.expiry-enabled 和 knowledge.personal-library.backup-ready 均启用才执行。先审查只读报告和备份。未完成上传、旧预览、未迁移版本及其他引用不做批量清理。对象分片逐一核验成功才扣用量。

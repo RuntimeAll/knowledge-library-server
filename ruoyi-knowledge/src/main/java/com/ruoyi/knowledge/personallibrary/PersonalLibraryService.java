@@ -61,7 +61,20 @@ public class PersonalLibraryService {
         return new BootstrapResult(t.space,""+t.seq);
     }
     @Transactional(readOnly=true)
-    public Snapshot manifest(String expected,boolean trash){return space(expected,false).snapshot(trash);}
+    public Snapshot manifest(String expected,String device){
+        var t=space(expected,false);
+        return PersonalCompanions.project(t,t.snapshot(false,device));
+    }
+    @Transactional(readOnly=true)
+    public PersonalRetention.Report retention(String expected,String item){
+        return PersonalRetention.report(space(id(expected),false),item);
+    }
+    @Transactional(readOnly=true)
+    public Snapshot manifest(String expected,boolean trash){
+        var t=space(expected,false);
+        var data=t.snapshot(trash);
+        return trash?data:PersonalCompanions.project(t,data);
+    }
     @Transactional(readOnly=true)
     public Changes changes(String expected,String after){
         var t=space(expected,false);
@@ -87,19 +100,32 @@ public class PersonalLibraryService {
         var t=space(id(r.spaceId()),true);
         return blobs.complete(t.space,id(upload),t.quota);
     }
-    @Transactional(readOnly=true)
-    public FileStream file(String blob){return blobs.download(space(null,false).space,id(blob));}
-    public FileStream edition(String key,String slot){return editions.download(space(null,false),key,slot);}
+    public FileStream file(String blob,String device,boolean readOnly){
+        var t=space(null,!readOnly);
+        var file=blobs.download(t.space,id(blob));
+        if(!readOnly && "application/pdf".equals(file.mime())) { PersonalRetention.downloaded(t,null,blob,device); }
+        return file;
+    }
+    public FileStream edition(String key,String slot,String device,boolean readOnly){
+        boolean lease=!readOnly && "MAIN".equals(slot);
+        var t=space(null,lease);
+        var file=editions.download(t,key,slot);
+        if(lease) { PersonalRetention.downloaded(t,key,null,device); }
+        return file;
+    }
     @Transactional(readOnly=true)
     public Revision revision(String draft,String rev){
         var t=space(null,false);
-        t.item(t.draft(draft).itemId);
+        var row=t.draft(draft);
+        t.item(row.itemId);
+        if (row.editionId!=null) { t.edition(row.editionId); }
         return db.revision(t.space,draft,rev);
     }
     public Receipt attachPreview(String draft,String rev,Preview r){
         var t=space(id(r.spaceId()),true);
         String blob=id(r.previewBlobId());
         var row=t.draft(draft);t.item(row.itemId);
+        if (row.editionId!=null) { t.edition(row.editionId); }
         var existing=db.revision(t.space,draft,rev);
         check(existing.previewBlobId()==null || blob.equals(existing.previewBlobId()),"此修订已有预览",409);
         if(existing.previewBlobId()==null){
@@ -127,6 +153,7 @@ public class PersonalLibraryService {
                     Operation r=(Operation)request;
                     yield "folder.generate".equals(r.action)?sources.generate(t,r):t.operation(r);
                 }
+                case "bundles" -> PersonalBundles.publish(editions,blobs,t,(PersonalBundles.Bundle)request);
                 case "items" -> editions.create(t,(NewItem)request);
                 case "items/editions" -> editions.append(t,target,(NewEdition)request);
                 case "items/copy" -> editions.copy(t,(Copy)request);
@@ -135,11 +162,24 @@ public class PersonalLibraryService {
                 case "drafts" -> createDraft(t,(NewDraft)request);
                 case "revisions" -> commit(t,target,(Commit)request);
                 case "uploads" -> blobs.begin(t.space,(Upload)request);
+                case "retention" -> PersonalRetention.process(t,(PersonalRetention.Request) request);
                 default -> throw new ServiceException("未定义的操作",400);
             };
+            if(!"uploads".equals(path) && !"retention".equals(path) &&
+                    (first!=t.seq || request instanceof NewDraft)) {
+                PersonalRetention.afterWrite(t,request,target);
+            }
             if(first!=t.seq) { db.publish(t); }
             result.opId=op;result.seq=""+t.seq;result.spaceId=t.space;
             db.remember(result,hash);
+        } else if ("uploads".equals(path) && db.retiredUpload(t.space,result.uploadId)) {
+            // Re-validate size, hash and purpose on an exact replay of a physically retired upload.
+            result=blobs.begin(t.space,(Upload)request);
+            result.opId=op;result.seq=""+t.seq;result.spaceId=t.space;
+            db.replaceRetiredUpload(result,hash);
+        } else if (result.editionId!=null) {
+            // Historical idempotency receipts must never resurrect an expired base.
+            t.edition(result.editionId);
         }
         if("uploads".equals(path)) { blobs.status(t.space,result); }
         return result;
@@ -164,6 +204,7 @@ public class PersonalLibraryService {
     private Receipt commit(LibraryTransaction t,String draft,Commit r){
         var row=t.draft(draft);
         var item=t.item(row.itemId);
+        if (row.editionId!=null) { t.edition(row.editionId); }
         long base=number(r.baseRevision);
         check(base==number(row.headRevision),"手稿已更新，请保留两边的修改",409);
         var manifest=r.manifest;
@@ -179,6 +220,7 @@ public class PersonalLibraryService {
             blobs.referenceDraftPart(t.space,draft,entry,"ASSET");
         } }
         if(r.previewBlobId!=null) { blobs.reference(t.space,id(r.previewBlobId),"draft",draft,"PREVIEW"); }
+        row.contentState=RetentionPolicy.state(row,manifest.path("contentState").asString("UNKNOWN"),!names.isEmpty());
         db.commit(t.space,draft,Math.addExact(base,1),r);
         row.previewBlobId=r.previewBlobId;row.headRevision=""+(base+1);t.save(row);
         if(!row.conflict && !draft.equals(item.lastDraftId)){item.lastDraftId=draft;t.save(item);}

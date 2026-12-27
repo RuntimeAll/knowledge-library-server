@@ -42,6 +42,14 @@ class PersonalLibraryRepository {
                 (rs,i)->{check(hash.equals(rs.getString(1)),"操作号已用于其他内容",409);return JSON.readValue(rs.getString(2),Receipt.class);},space,op);
         return old.isEmpty()?null:old.get(0);
     }
+    boolean retiredUpload(String space,String upload) {
+        return db.queryForObject("SELECT COUNT(*) FROM kb_personal_record WHERE space_id=? AND kind='gcDone' AND record_id=?",
+                Integer.class,space,upload)==1;
+    }
+    void replaceRetiredUpload(Receipt receipt, String hash) {
+        check(db.update("UPDATE kb_personal_operation SET receipt=? WHERE space_id=? AND op_id=? AND fingerprint=?",
+                JSON.writeValueAsString(receipt),receipt.spaceId,receipt.opId,hash)==1,"旧回执已变更",409);
+    }
     void remember(Receipt r,String hash) {
         db.update("INSERT INTO kb_personal_operation(space_id,op_id,fingerprint,receipt) VALUES(?,?,?,?)",
                 r.spaceId,r.opId,hash,JSON.writeValueAsString(r));

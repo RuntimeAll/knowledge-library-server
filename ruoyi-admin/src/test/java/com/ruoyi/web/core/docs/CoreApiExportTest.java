@@ -225,6 +225,9 @@ class CoreApiExportTest {
         assertTrue(exported.containsAll(deliveryRoutes));
         var personalLibraryRoutes = Set.of(
                 "POST /knowledge/personal-library/bootstrap",
+                "POST /knowledge/personal-library/bundles",
+                "GET /knowledge/personal-library/retention",
+                "POST /knowledge/personal-library/retention",
                 "GET /knowledge/personal-library/manifest",
                 "GET /knowledge/personal-library/changes",
                 "GET /knowledge/personal-library/trash",
