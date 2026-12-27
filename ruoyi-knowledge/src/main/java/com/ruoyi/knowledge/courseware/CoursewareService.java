@@ -12,9 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -22,10 +20,10 @@ public class CoursewareService {
     private final CoursewareRepository repo;
     private final CoursewareStorage storage;
     private final IKbProductService products;
-    private final TransactionTemplate tx;
+    private final CoursewareCommit commit;
     public CoursewareService(CoursewareRepository repo, CoursewareStorage storage,
-                             IKbProductService products, PlatformTransactionManager manager) {
-        this.repo=repo; this.storage=storage; this.products=products; this.tx=new TransactionTemplate(manager);
+                             IKbProductService products, CoursewareCommit commit) {
+        this.repo=repo; this.storage=storage; this.products=products; this.commit=commit;
     }
     static Query validate(Query q,boolean management) {
         check(q.pageNum()>0 && q.pageSize()>0 && q.pageSize()<=100,"分页范围无效",400);
@@ -120,7 +118,7 @@ public class CoursewareService {
         long asset=storage.store(main).getAssetId();
         Long picture=img==null?null:storage.store(img).getAssetId();
         try {
-            return tx.execute(status->{
+            return commit.publish(()->{
                 var tree=new CoursewareFolders(repo.folders(true));
                 tree.checkParent(folder);
                 var e=repo.lock(work,path,folder,title);

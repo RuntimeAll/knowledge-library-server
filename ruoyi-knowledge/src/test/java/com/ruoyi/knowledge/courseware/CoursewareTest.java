@@ -5,6 +5,17 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
+import com.ruoyi.knowledge.review.KbQualityWriteAspect;
+import com.ruoyi.knowledge.review.KbReviewGate;
+import com.ruoyi.knowledge.review.KbReviewService;
+import com.ruoyi.knowledge.service.impl.KbProductServiceImpl;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.EnableAspectJAutoProxy;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
@@ -76,5 +87,66 @@ class CoursewareTest {
         assertThrows(ServiceException.class,()->CoursewareStorage.inspect(file("a.png","<script>"),true));
         assertThrows(ServiceException.class,()->CoursewareStorage.inspect(file("a.js","<script>"),false));
         assertThrows(ServiceException.class,()->CoursewareStorage.inspect(file("a.html",""),false));
+    }
+
+    @EnableAspectJAutoProxy(proxyTargetClass=true)
+    @EnableTransactionManagement(proxyTargetClass=true)
+    static class AopConfiguration {}
+
+    @Test void reviewBarrierSurroundsTransactionAndNestedProductCreation() {
+        var gate=new KbReviewGate();
+        var events=new java.util.ArrayList<String>();
+        var manager=new AbstractPlatformTransactionManager() {
+            @Override protected Object doGetTransaction() { return this; }
+            @Override protected boolean isExistingTransaction(Object tx) {
+                return TransactionSynchronizationManager.isActualTransactionActive();
+            }
+            @Override protected void doBegin(Object tx,TransactionDefinition definition) {
+                events.add(gate.held()?"begin":"unguarded");
+            }
+            @Override protected void doCommit(DefaultTransactionStatus status) {
+                assertTrue(gate.held());
+                events.add("commit");
+            }
+            @Override protected void doSetRollbackOnly(DefaultTransactionStatus status) { events.add("cancel"); }
+            @Override protected void doRollback(DefaultTransactionStatus status) { events.add("rollback"); }
+        };
+        var reviews=new KbReviewService(null,gate,null,null,null,null,manager,false) {
+            @Override public void recover() {
+                assertTrue(gate.held());
+                assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+                events.add("recover");
+            }
+        };
+        try (var context=new AnnotationConfigApplicationContext()) {
+            context.register(AopConfiguration.class,CoursewareCommit.class);
+            context.registerBean("transactionManager",org.springframework.transaction.PlatformTransactionManager.class,()->manager);
+            context.registerBean(KbQualityWriteAspect.class,()->new KbQualityWriteAspect(gate,reviews,null,null,null,manager));
+            context.registerBean(KbProductServiceImpl.class,()->new KbProductServiceImpl(null,null,null,null,null,null,null));
+            context.refresh();
+            var products=context.getBean(KbProductServiceImpl.class);
+            var commit=context.getBean(CoursewareCommit.class);
+            var input=new com.ruoyi.knowledge.domain.KbProduct();
+            input.setPrimaryProductId(9L);
+            // The original fault must remain detectable when the outer barrier is missing.
+            var tx=new org.springframework.transaction.support.TransactionTemplate(manager);
+            var failure=assertThrows(IllegalStateException.class,()->tx.execute(s->products.createForComposition(input)));
+            assertTrue(failure.getMessage().contains("unguarded transaction"));
+            events.clear();
+            // Nested product validation runs inside the guard and failures roll everything back.
+            assertEquals(400,assertThrows(ServiceException.class,()->commit.publish(()->{
+                products.createForComposition(input);
+                return null;
+            })).getCode());
+            assertEquals(List.of("recover","begin","cancel","rollback"),events);
+            assertFalse(gate.held());
+            events.clear();
+            commit.publish(()->{
+                assertTrue(gate.held() && TransactionSynchronizationManager.isActualTransactionActive());
+                return null;
+            });
+            assertEquals(List.of("recover","begin","commit"),events);
+            assertFalse(gate.held());
+        }
     }
 }
