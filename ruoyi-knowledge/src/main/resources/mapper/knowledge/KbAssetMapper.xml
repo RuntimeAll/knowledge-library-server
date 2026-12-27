@@ -43,6 +43,7 @@
     SELECT (SELECT COUNT(*) FROM kb_question_asset WHERE asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_source_asset WHERE asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_product WHERE asset_id=#{assetId})
+      + (SELECT COUNT(*) FROM kb_courseware WHERE asset_id=#{assetId} OR cover_asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_question_source WHERE evidence_asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_import_batch WHERE input_asset_id=#{assetId})
       + (SELECT COUNT(*) FROM kb_import_resource WHERE asset_id=#{assetId})

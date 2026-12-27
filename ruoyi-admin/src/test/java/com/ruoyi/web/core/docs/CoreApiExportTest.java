@@ -251,7 +251,12 @@ class CoreApiExportTest {
                 "GET /knowledge/personal-library/editions/{edition}/files/{slot}");
         assertTrue(exported.containsAll(personalLibraryRoutes));
         assertTrue(exported.contains("GET /knowledge/reports/period"));
-        assertEquals(149 + personalLibraryRoutes.size() + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
+        var coursewareRoutes = Set.of("GET /public/courseware/list","GET /public/courseware/{workId}",
+                "GET /public/courseware/{workId}/file","GET /public/courseware/{workId}/cover","GET /public/courseware/legacy/**",
+                "GET /knowledge/courseware/list","POST /knowledge/courseware/upload","POST /knowledge/courseware/update",
+                "POST /knowledge/courseware/folder");
+        assertTrue(exported.containsAll(coursewareRoutes));
+        assertEquals(149 + coursewareRoutes.size() + personalLibraryRoutes.size() + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
                         + automaticReviewRoutes.size() + frozenRosterRoutes.size() + deliveryRoutes.size() + 1,
                 exported.size());
@@ -429,7 +434,8 @@ class CoreApiExportTest {
         assertEquals(Set.of("publication.publicGet", "publication.publicMaterials", "publication.publicRelations",
                 "publication.publicAsset", "publication.publicPage", "publication.publicMaterialLinkPage",
                 "publication.publicMaterialLinkView", "publication.publicMaterialLinkMaterials",
-                "publication.publicMaterialLinkAsset", "question.intakeEnvironment"), anonymous);
+                "publication.publicMaterialLinkAsset", "question.intakeEnvironment", "courseware.list", "courseware.detail",
+                "courseware.file", "courseware.cover", "courseware.legacy"), anonymous);
         JsonNode asset = spec.at("/paths/~1public~1publications~1{shareCode}~1assets~1{assetId}~1content/get/parameters");
         assertTrue(java.util.stream.StreamSupport.stream(asset.spliterator(), false).anyMatch(param ->
                 "scope".equals(param.path("name").asText()) && "query".equals(param.path("in").asText())
@@ -643,6 +649,18 @@ class CoreApiExportTest {
 
     @Test
     void personalLibraryRequiresLoginAndIndependentShelfPermission() throws Exception {
+        var courseware = context.getBean(com.ruoyi.knowledge.courseware.CoursewareService.class);
+        var page = new com.ruoyi.knowledge.courseware.Courseware.Page(List.of(),0,List.of());
+        when(courseware.list(any(),anyBoolean())).thenReturn(page);
+        mvc.perform(get("/public/courseware/list")).andExpect(jsonPath("$.code").value(200));
+        mvc.perform(get("/knowledge/courseware/list")).andExpect(jsonPath("$.code").value(401));
+        authenticate(Set.of("*:*:*","knowledge:product:edit"));
+        mvc.perform(get("/knowledge/courseware/list").header("Authorization","Bearer isolated"))
+                .andExpect(jsonPath("$.code").value(403));
+        authenticate(1L,"admin-test",Set.of("*:*:*"));
+        mvc.perform(get("/knowledge/courseware/list").header("Authorization","Bearer isolated"))
+                .andExpect(jsonPath("$.code").value(200));
+        reset(tokens);
         String route="/knowledge/personal-library";
         mvc.perform(get(route+"/manifest?spaceId=space-1"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(401));

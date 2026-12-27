@@ -1,5 +1,415 @@
 {
   "operations": {
+    "courseware.list": {
+      "group": "product",
+      "action": "READ",
+      "summary": "公开课件分页",
+      "responsibility": "公开课件分页，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "anonymous",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 404,
+          "code": 404,
+          "condition": "课件不可用",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "data": {
+          "rows": [
+            {
+              "workId": "work-1",
+              "title": "演示",
+              "folderId": "folder-1",
+              "isPublic": true
+            }
+          ],
+          "total": 1,
+          "folders": []
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "课件不可用"
+      },
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 24
+      },
+      "parameterDescriptions": {
+        "folderId": "目录编号，筛选包含下级",
+        "q": "名称或关键词",
+        "format": "HTML 或 PDF",
+        "pageNum": "从 1 开始",
+        "pageSize": "1 至 100，默认 24",
+        "sort": "newest、oldest、name 或 nameDesc"
+      }
+    },
+    "courseware.detail": {
+      "group": "product",
+      "action": "READ",
+      "summary": "已发布课件详情",
+      "responsibility": "已发布课件详情，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "anonymous",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 404,
+          "code": 404,
+          "condition": "课件不可用",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "data": {
+          "workId": "work-1",
+          "title": "演示",
+          "folderId": "folder-1",
+          "isPublic": true
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "课件不可用"
+      },
+      "requestExample": {
+        "workId": "work-1"
+      },
+      "parameterDescriptions": {
+        "workId": "稳定作品编号，字符串"
+      }
+    },
+    "courseware.file": {
+      "group": "product",
+      "action": "READ",
+      "summary": "读取公开课件原件",
+      "responsibility": "读取公开课件原件，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "anonymous",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 404,
+          "code": 404,
+          "condition": "课件不可用",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "httpStatus": 200
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "课件不可用"
+      },
+      "requestExample": {
+        "workId": "work-1"
+      },
+      "parameterDescriptions": {
+        "workId": "稳定作品编号，字符串"
+      }
+    },
+    "courseware.cover": {
+      "group": "product",
+      "action": "READ",
+      "summary": "读取公开课件封面",
+      "responsibility": "读取公开课件封面，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "anonymous",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 404,
+          "code": 404,
+          "condition": "课件不可用",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "httpStatus": 200
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "课件不可用"
+      },
+      "requestExample": {
+        "workId": "work-1"
+      },
+      "parameterDescriptions": {
+        "workId": "稳定作品编号，字符串"
+      }
+    },
+    "courseware.legacy": {
+      "group": "product",
+      "action": "READ",
+      "summary": "跳转旧课件地址",
+      "responsibility": "跳转旧课件地址，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "anonymous",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 404,
+          "code": 404,
+          "condition": "课件不可用",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "httpStatus": 302
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "课件不可用"
+      },
+      "requestExample": {
+        "legacyPath": "科学/示例.html"
+      },
+      "parameterDescriptions": {
+        "legacyPath": "原课件库中的相对路径"
+      }
+    },
+    "courseware.manageList": {
+      "group": "product",
+      "action": "READ",
+      "summary": "管理课件分页",
+      "responsibility": "管理课件分页，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "T(com.ruoyi.common.utils.SecurityUtils).isAdmin()",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "仅最高管理员可管理课件",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "data": {
+          "rows": [
+            {
+              "workId": "work-1",
+              "title": "演示",
+              "folderId": "folder-1",
+              "isPublic": true
+            }
+          ],
+          "total": 1,
+          "folders": []
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "仅最高管理员可管理课件"
+      },
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 24
+      },
+      "parameterDescriptions": {
+        "folderId": "目录编号，筛选包含下级",
+        "q": "名称或关键词",
+        "format": "HTML 或 PDF",
+        "pageNum": "从 1 开始",
+        "pageSize": "1 至 100，默认 24",
+        "sort": "newest、oldest、name 或 nameDesc",
+        "isPublic": "是否对外公开"
+      }
+    },
+    "courseware.upload": {
+      "group": "product",
+      "action": "WRITE",
+      "summary": "发布或替换课件",
+      "responsibility": "发布或替换课件，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "T(com.ruoyi.common.utils.SecurityUtils).isAdmin()",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "原件或目录已变化",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "data": {
+          "workId": "work-1",
+          "title": "演示",
+          "folderId": "folder-1",
+          "isPublic": true
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "原件或目录已变化"
+      },
+      "requestExample": {
+        "file": "示例.html",
+        "title": "示例"
+      },
+      "parameterDescriptions": {
+        "workId": "稳定作品编号，字符串",
+        "title": "课件名称",
+        "folderId": "目录编号，筛选包含下级",
+        "file": "HTML 或 PDF 原件",
+        "cover": "可选 PNG、JPEG 或 WebP 封面",
+        "keywords": "关键词",
+        "legacyPath": "原课件库中的相对路径",
+        "onlineUrl": "获准的在线交互入口",
+        "expectedSha256": "覆盖时必须匹配原件 SHA-256"
+      }
+    },
+    "courseware.update": {
+      "group": "product",
+      "action": "WRITE",
+      "summary": "修改课件元数据",
+      "responsibility": "修改课件元数据，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "T(com.ruoyi.common.utils.SecurityUtils).isAdmin()",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "原件或目录已变化",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "data": {
+          "workId": "work-1",
+          "title": "演示",
+          "folderId": "folder-1",
+          "isPublic": true
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "原件或目录已变化"
+      },
+      "requestExample": {
+        "workId": "work-1",
+        "isPublic": false
+      },
+      "parameterDescriptions": {
+        "workId": "稳定作品编号，字符串",
+        "title": "课件名称",
+        "folderId": "目录编号，筛选包含下级",
+        "keywords": "关键词",
+        "isPublic": "是否对外公开"
+      }
+    },
+    "courseware.folder": {
+      "group": "product",
+      "action": "WRITE",
+      "summary": "创建或调整目录",
+      "responsibility": "创建或调整目录，公开查询只读取已上架内容，管理操作仅最高管理员可用。",
+      "prdRefs": [
+        "PRD-115"
+      ],
+      "contractRefs": [
+        "docs/courseware.md"
+      ],
+      "permissionRule": "T(com.ruoyi.common.utils.SecurityUtils).isAdmin()",
+      "invocationRules": {
+        "retry": "按编号读回核对，覆盖前必须校验原件摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "原件或目录已变化",
+          "recovery": "核对权限、课件状态和原文件摘要。"
+        }
+      ],
+      "successExample": {
+        "code": 200,
+        "data": {
+          "id": "folder-1",
+          "name": "科学"
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "原件或目录已变化"
+      },
+      "requestExample": {
+        "name": "科学"
+      },
+      "parameterDescriptions": {
+        "id": "已存在目录编号",
+        "name": "目录名称",
+        "parentId": "上级目录编号",
+        "sortOrder": "排序整数",
+        "outlineNodeId": "关联大纲编号"
+      }
+    },
     "asset.upload": {
       "group": "asset",
       "action": "WRITE",
