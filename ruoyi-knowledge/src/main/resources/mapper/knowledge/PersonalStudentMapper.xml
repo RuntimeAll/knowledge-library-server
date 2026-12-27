@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.mapper.PersonalStudentMapper">
+    <sql id="header">id, row_version, name, grade_no, grade_year, subject, textbook_version,
+        CASE WHEN parent_phone IS NULL THEN NULL WHEN CHAR_LENGTH(parent_phone) &lt; 8 THEN '****'
+             WHEN CHAR_LENGTH(parent_phone) &lt; 11 THEN CONCAT('****',RIGHT(parent_phone,4))
+             ELSE CONCAT(LEFT(parent_phone,3),'****',RIGHT(parent_phone,4)) END AS parent_phone_mask</sql>
+    <sql id="detail"><include refid="header"/>, parent_phone, color, archived, create_time, update_time</sql>
+    <select id="list" resultType="com.ruoyi.knowledge.personalstudent.PersonalStudentModels$Row">
+        SELECT <include refid="header"/>, NULL AS parent_phone, color, archived, create_time, update_time
+        FROM kb_personal_student WHERE owner_id=#{owner} AND archived=#{archived}
+        <if test="q != null">AND name LIKE CONCAT('%', #{q}, '%') ESCAPE '!'</if>
+        ORDER BY update_time DESC, id DESC
+    </select>
+    <select id="find" resultType="com.ruoyi.knowledge.personalstudent.PersonalStudentModels$Row">
+        SELECT <include refid="detail"/> FROM kb_personal_student WHERE owner_id=#{owner} AND id=#{id}
+    </select>
+    <select id="lock" resultType="com.ruoyi.knowledge.personalstudent.PersonalStudentModels$Row">
+        SELECT <include refid="detail"/> FROM kb_personal_student WHERE owner_id=#{owner} AND id=#{id} FOR UPDATE
+    </select>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="student.id">
+        INSERT INTO kb_personal_student(owner_id,name,grade_no,grade_year,subject,textbook_version,parent_phone,color)
+        VALUES (#{owner},#{student.name},#{student.gradeNo},#{student.gradeYear},#{student.subject},
+            #{student.textbookVersion},#{student.parentPhone},#{student.color})
+    </insert>
+    <update id="update">
+        UPDATE kb_personal_student SET name=#{student.name},grade_no=#{student.gradeNo},grade_year=#{student.gradeYear},
+            subject=#{student.subject},textbook_version=#{student.textbookVersion},parent_phone=#{student.parentPhone},
+            color=#{student.color},row_version=row_version+1,update_time=CURRENT_TIMESTAMP(3)
+        WHERE owner_id=#{owner} AND id=#{id} AND row_version=#{version}
+    </update>
+    <update id="archive">
+        UPDATE kb_personal_student SET archived=#{archived},row_version=row_version+1,update_time=CURRENT_TIMESTAMP(3)
+        WHERE owner_id=#{owner} AND id=#{id} AND row_version=#{version}
+    </update>
+</mapper>

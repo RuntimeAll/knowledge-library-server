@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.mapper.TeacherGradingSourceMapper">
+    <!-- User confirmation is represented by COMPLETED on this task's current result.
+         Returned files, speculative task titles and prior versions alone are insufficient. -->
+    <sql id="confirmed">
+        SELECT w.id AS task_id, w.display_title, r.id AS result_id, r.result_version,
+               r.manifest_hash, r.created_at, w.updated_at
+        FROM kb_client_work_order w
+        JOIN kb_client_result_set r ON r.id=w.current_result_id AND r.work_order_id=w.id
+            AND r.submission_id=w.current_submission_id AND r.execution_id=w.current_execution_id
+        WHERE w.owner_user_id=#{owner} AND w.protocol_version='task-center/v1'
+            AND w.task_type='GRADING' AND w.lifecycle_state='COMPLETED'
+            AND r.manifest_version='task-manifest/v1' AND r.manifest_json IS NOT NULL
+            AND r.result_version &gt; 0 AND CHAR_LENGTH(r.manifest_hash)=64
+    </sql>
+    <select id="list" resultType="com.ruoyi.knowledge.teachergrading.TeacherGradingSourceModels$Source">
+        <include refid="confirmed"/> ORDER BY w.updated_at DESC,w.id DESC
+    </select>
+    <select id="lockConfirmed" resultType="com.ruoyi.knowledge.teachergrading.TeacherGradingSourceModels$Source"
+            useCache="false" flushCache="true">
+        <include refid="confirmed"/> AND w.id=#{taskId} FOR UPDATE
+    </select>
+</mapper>

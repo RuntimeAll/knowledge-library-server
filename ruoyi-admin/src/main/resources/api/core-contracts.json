@@ -1,5 +1,1363 @@
 {
   "operations": {
+    "personalStudent.list": {
+      "group": "student",
+      "action": "READ",
+      "summary": "查询本人学生名册",
+      "responsibility": "按当前账号、归档状态及姓名分页，列表只返回家长电话掩码。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人学生管理",
+        ".prd_ccw/PRD-112/PRD-112-04-学生与班级管理/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "服务端分页，越界为空页。",
+        "limits": "姓名最多 50 字符；选填字段按内部契约校验。",
+        "idempotency": "读取只读；写入使用当前行版本。",
+        "concurrency": "按本人和当前行版本修改。",
+        "partialSuccess": "单个档案原子写入。",
+        "recovery": "按业务码确认状态和当前登录账号。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "页码、学生资料或目标状态不符合要求",
+          "message": "学生档案请求格式无效",
+          "retryable": false,
+          "recovery": "核对请求字段和可选范围。"
+        }
+      ],
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 20,
+        "q": "示例",
+        "archived": false
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "查询成功",
+        "rows": [
+          {
+            "id": "84",
+            "rowVersion": "0",
+            "name": "示例学生",
+            "gradeNo": 7,
+            "gradeYear": 2026,
+            "currentGradeNo": 7,
+            "gradeLabel": "七年级",
+            "subject": "MATH",
+            "textbookVersion": "ZHEJIAO",
+            "parentPhoneMask": "****0123",
+            "color": "#0f766e",
+            "archived": false,
+            "createTime": "2026-12-05T10:00:00",
+            "updateTime": "2026-12-05T10:00:00"
+          }
+        ],
+        "total": 1
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "学生档案请求格式无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "rows[].id": "本人学生档案 ID 字符串。",
+        "rows[].rowVersion": "并发版本字符串，修改和归档需回传当前版本。",
+        "rows[].name": "学生姓名，必填，最多 50 字符。",
+        "rows[].gradeNo": "档案学年的年级 1 至 12，可为空。",
+        "rows[].gradeYear": "与 gradeNo 对应的起始年份，选择年级后省略时默认当前学年。",
+        "rows[].currentGradeNo": "按中国时区 7 月 1 日推算的当前年级。",
+        "rows[].gradeLabel": "当前年级的显示名。",
+        "rows[].subject": "MATH、SCIENCE、CHINESE、ENGLISH 或空白。",
+        "rows[].textbookVersion": "教材版本代码或填写的版本名称。",
+        "rows[].parentPhoneMask": "列表用的家长电话掩码。",
+        "rows[].color": "可选色标，六位十六进制颜色。",
+        "rows[].archived": "是否已归档。",
+        "rows[].createTime": "创建时间。",
+        "rows[].updateTime": "最后更新时间。",
+        "pageNum": "页码从 1 开始。",
+        "pageSize": "每页 1 至 100 条，默认 20 条。",
+        "q": "姓名部分匹配，最多 50 字符。",
+        "archived": "false 在读，true 已归档，默认 false。",
+        "rows": "本页结果。",
+        "total": "符合当前过滤条件的总数。"
+      }
+    },
+    "personalStudent.get": {
+      "group": "student",
+      "action": "READ",
+      "summary": "读取本人学生档案",
+      "responsibility": "读取当前账号名下指定学生的详情，含完整家长联系方式。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人学生管理",
+        ".prd_ccw/PRD-112/PRD-112-04-学生与班级管理/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "返回一个档案。",
+        "limits": "姓名最多 50 字符；选填字段按内部契约校验。",
+        "idempotency": "读取只读；写入使用当前行版本。",
+        "concurrency": "按本人和当前行版本修改。",
+        "partialSuccess": "单个档案原子写入。",
+        "recovery": "按业务码确认状态和当前登录账号。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "页码、学生资料或目标状态不符合要求",
+          "message": "学生档案请求格式无效",
+          "retryable": false,
+          "recovery": "核对请求字段和可选范围。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "记录不存在或不属于当前账号",
+          "message": "学生档案不存在",
+          "retryable": false,
+          "recovery": "核对本人名册并刷新。"
+        }
+      ],
+      "requestExample": {
+        "studentId": "84"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "84",
+          "rowVersion": "0",
+          "name": "示例学生",
+          "gradeNo": 7,
+          "gradeYear": 2026,
+          "currentGradeNo": 7,
+          "gradeLabel": "七年级",
+          "subject": "MATH",
+          "textbookVersion": "ZHEJIAO",
+          "parentPhoneMask": "****0123",
+          "color": "#0f766e",
+          "archived": false,
+          "createTime": "2026-12-05T10:00:00",
+          "updateTime": "2026-12-05T10:00:00",
+          "parentPhone": "2025550123"
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "学生档案不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data.id": "本人学生档案 ID 字符串。",
+        "data.rowVersion": "并发版本字符串，修改和归档需回传当前版本。",
+        "data.name": "学生姓名，必填，最多 50 字符。",
+        "data.gradeNo": "档案学年的年级 1 至 12，可为空。",
+        "data.gradeYear": "与 gradeNo 对应的起始年份，选择年级后省略时默认当前学年。",
+        "data.currentGradeNo": "按中国时区 7 月 1 日推算的当前年级。",
+        "data.gradeLabel": "当前年级的显示名。",
+        "data.subject": "MATH、SCIENCE、CHINESE、ENGLISH 或空白。",
+        "data.textbookVersion": "教材版本代码或填写的版本名称。",
+        "data.parentPhoneMask": "列表用的家长电话掩码。",
+        "data.parentPhone": "本人档案详情中的家长电话，可为空。",
+        "data.color": "可选色标，六位十六进制颜色。",
+        "data.archived": "是否已归档。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最后更新时间。",
+        "data": "本人学生档案。",
+        "studentId": "路径中的正整数字符串。"
+      }
+    },
+    "personalStudent.create": {
+      "group": "student",
+      "action": "WRITE",
+      "summary": "创建本人学生档案",
+      "responsibility": "校验姓名和自愿填写的选项，保存到当前若依账号。不同学生允许同名。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人学生管理",
+        ".prd_ccw/PRD-112/PRD-112-04-学生与班级管理/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "返回一个档案。",
+        "limits": "姓名最多 50 字符；选填字段按内部契约校验。",
+        "idempotency": "新建允许同名学生；响应未知先按姓名和资料查询。",
+        "concurrency": "按本人和当前行版本修改。",
+        "partialSuccess": "单个档案原子写入。",
+        "recovery": "按业务码确认状态和当前登录账号。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "页码、学生资料或目标状态不符合要求",
+          "message": "学生档案请求格式无效",
+          "retryable": false,
+          "recovery": "核对请求字段和可选范围。"
+        }
+      ],
+      "requestExample": {
+        "name": "示例学生",
+        "gradeNo": 7,
+        "gradeYear": 2026,
+        "subject": "MATH",
+        "textbookVersion": "ZHEJIAO",
+        "parentPhone": "2025550123",
+        "color": "#0f766e"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "84",
+          "rowVersion": "0",
+          "name": "示例学生",
+          "gradeNo": 7,
+          "gradeYear": 2026,
+          "currentGradeNo": 7,
+          "gradeLabel": "七年级",
+          "subject": "MATH",
+          "textbookVersion": "ZHEJIAO",
+          "parentPhoneMask": "****0123",
+          "color": "#0f766e",
+          "archived": false,
+          "createTime": "2026-12-05T10:00:00",
+          "updateTime": "2026-12-05T10:00:00",
+          "parentPhone": "2025550123"
+        }
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "学生档案请求格式无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data.id": "本人学生档案 ID 字符串。",
+        "data.rowVersion": "并发版本字符串，修改和归档需回传当前版本。",
+        "data.name": "学生姓名，必填，最多 50 字符。",
+        "data.gradeNo": "档案学年的年级 1 至 12，可为空。",
+        "data.gradeYear": "与 gradeNo 对应的起始年份，选择年级后省略时默认当前学年。",
+        "data.currentGradeNo": "按中国时区 7 月 1 日推算的当前年级。",
+        "data.gradeLabel": "当前年级的显示名。",
+        "data.subject": "MATH、SCIENCE、CHINESE、ENGLISH 或空白。",
+        "data.textbookVersion": "教材版本代码或填写的版本名称。",
+        "data.parentPhoneMask": "列表用的家长电话掩码。",
+        "data.parentPhone": "本人档案详情中的家长电话，可为空。",
+        "data.color": "可选色标，六位十六进制颜色。",
+        "data.archived": "是否已归档。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最后更新时间。",
+        "data": "本人学生档案。",
+        "name": "学生姓名，必填，最多 50 字符。",
+        "gradeNo": "档案学年的年级 1 至 12，可为空。",
+        "gradeYear": "与 gradeNo 对应的起始年份，选择年级后省略时默认当前学年。",
+        "subject": "MATH、SCIENCE、CHINESE、ENGLISH 或空白。",
+        "textbookVersion": "教材版本代码或填写的版本名称。",
+        "parentPhone": "本人档案详情中的家长电话，可为空。",
+        "color": "可选色标，六位十六进制颜色。"
+      }
+    },
+    "personalStudent.update": {
+      "group": "student",
+      "action": "WRITE",
+      "summary": "修改本人学生档案",
+      "responsibility": "校验本人归属与当前行版本，返回更新后的档案。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人学生管理",
+        ".prd_ccw/PRD-112/PRD-112-04-学生与班级管理/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "返回一个档案。",
+        "limits": "姓名最多 50 字符；选填字段按内部契约校验。",
+        "idempotency": "读取只读；写入使用当前行版本。",
+        "concurrency": "按本人和当前行版本修改。",
+        "partialSuccess": "单个档案原子写入。",
+        "recovery": "按业务码确认状态和当前登录账号。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "页码、学生资料或目标状态不符合要求",
+          "message": "学生档案请求格式无效",
+          "retryable": false,
+          "recovery": "核对请求字段和可选范围。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "记录不存在或不属于当前账号",
+          "message": "学生档案不存在",
+          "retryable": false,
+          "recovery": "核对本人名册并刷新。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "请求版本与当前档案不一致",
+          "message": "学生档案已变化，请刷新后重试",
+          "retryable": false,
+          "recovery": "读回最新档案后重试。"
+        }
+      ],
+      "requestExample": {
+        "name": "示例学生",
+        "gradeNo": 7,
+        "gradeYear": 2026,
+        "subject": "MATH",
+        "textbookVersion": "ZHEJIAO",
+        "parentPhone": "2025550123",
+        "color": "#0f766e",
+        "rowVersion": "0"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "84",
+          "rowVersion": "1",
+          "name": "示例学生",
+          "gradeNo": 7,
+          "gradeYear": 2026,
+          "currentGradeNo": 7,
+          "gradeLabel": "七年级",
+          "subject": "MATH",
+          "textbookVersion": "ZHEJIAO",
+          "parentPhoneMask": "****0123",
+          "color": "#0f766e",
+          "archived": false,
+          "createTime": "2026-12-05T10:00:00",
+          "updateTime": "2026-12-05T10:00:00",
+          "parentPhone": "2025550123"
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "学生档案已变化，请刷新后重试"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data.id": "本人学生档案 ID 字符串。",
+        "data.rowVersion": "并发版本字符串，修改和归档需回传当前版本。",
+        "data.name": "学生姓名，必填，最多 50 字符。",
+        "data.gradeNo": "档案学年的年级 1 至 12，可为空。",
+        "data.gradeYear": "与 gradeNo 对应的起始年份，选择年级后省略时默认当前学年。",
+        "data.currentGradeNo": "按中国时区 7 月 1 日推算的当前年级。",
+        "data.gradeLabel": "当前年级的显示名。",
+        "data.subject": "MATH、SCIENCE、CHINESE、ENGLISH 或空白。",
+        "data.textbookVersion": "教材版本代码或填写的版本名称。",
+        "data.parentPhoneMask": "列表用的家长电话掩码。",
+        "data.parentPhone": "本人档案详情中的家长电话，可为空。",
+        "data.color": "可选色标，六位十六进制颜色。",
+        "data.archived": "是否已归档。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最后更新时间。",
+        "data": "本人学生档案。",
+        "studentId": "路径中的正整数字符串。",
+        "name": "学生姓名，必填，最多 50 字符。",
+        "gradeNo": "档案学年的年级 1 至 12，可为空。",
+        "gradeYear": "与 gradeNo 对应的起始年份，选择年级后省略时默认当前学年。",
+        "subject": "MATH、SCIENCE、CHINESE、ENGLISH 或空白。",
+        "textbookVersion": "教材版本代码或填写的版本名称。",
+        "parentPhone": "本人档案详情中的家长电话，可为空。",
+        "color": "可选色标，六位十六进制颜色。",
+        "rowVersion": "并发版本字符串，修改和归档需回传当前版本。"
+      }
+    },
+    "personalStudent.archive": {
+      "group": "student",
+      "action": "WRITE",
+      "summary": "归档或恢复本人学生",
+      "responsibility": "按当前版本设置目标状态。已处于目标状态时沿用当前版本。",
+      "prdRefs": [
+        "PRD-112"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人学生管理",
+        ".prd_ccw/PRD-112/PRD-112-04-学生与班级管理/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "返回一个档案。",
+        "limits": "姓名最多 50 字符；选填字段按内部契约校验。",
+        "idempotency": "同版归档到已有状态可以重试。",
+        "concurrency": "按本人和当前行版本修改。",
+        "partialSuccess": "单个档案原子写入。",
+        "recovery": "按业务码确认状态和当前登录账号。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "页码、学生资料或目标状态不符合要求",
+          "message": "学生档案请求格式无效",
+          "retryable": false,
+          "recovery": "核对请求字段和可选范围。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "记录不存在或不属于当前账号",
+          "message": "学生档案不存在",
+          "retryable": false,
+          "recovery": "核对本人名册并刷新。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "请求版本与当前档案不一致",
+          "message": "学生档案已变化，请刷新后重试",
+          "retryable": false,
+          "recovery": "读回最新档案后重试。"
+        }
+      ],
+      "requestExample": {
+        "archived": true,
+        "rowVersion": "0"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "84",
+          "rowVersion": "1",
+          "name": "示例学生",
+          "gradeNo": 7,
+          "gradeYear": 2026,
+          "currentGradeNo": 7,
+          "gradeLabel": "七年级",
+          "subject": "MATH",
+          "textbookVersion": "ZHEJIAO",
+          "parentPhoneMask": "****0123",
+          "color": "#0f766e",
+          "archived": true,
+          "createTime": "2026-12-05T10:00:00",
+          "updateTime": "2026-12-05T10:00:00",
+          "parentPhone": "2025550123"
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "学生档案已变化，请刷新后重试"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data.id": "本人学生档案 ID 字符串。",
+        "data.rowVersion": "并发版本字符串，修改和归档需回传当前版本。",
+        "data.name": "学生姓名，必填，最多 50 字符。",
+        "data.gradeNo": "档案学年的年级 1 至 12，可为空。",
+        "data.gradeYear": "与 gradeNo 对应的起始年份，选择年级后省略时默认当前学年。",
+        "data.currentGradeNo": "按中国时区 7 月 1 日推算的当前年级。",
+        "data.gradeLabel": "当前年级的显示名。",
+        "data.subject": "MATH、SCIENCE、CHINESE、ENGLISH 或空白。",
+        "data.textbookVersion": "教材版本代码或填写的版本名称。",
+        "data.parentPhoneMask": "列表用的家长电话掩码。",
+        "data.parentPhone": "本人档案详情中的家长电话，可为空。",
+        "data.color": "可选色标，六位十六进制颜色。",
+        "data.archived": "是否已归档。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最后更新时间。",
+        "data": "本人学生档案。",
+        "studentId": "路径中的正整数字符串。",
+        "archived": "是否已归档。",
+        "rowVersion": "并发版本字符串，修改和归档需回传当前版本。"
+      }
+    },
+    "teacherGrading.sources": {
+      "group": "student",
+      "action": "READ",
+      "summary": "选取本人已确认的批改结果",
+      "responsibility": "只返回本人已完成批改任务及当前回执版本，供登记时核对来源。",
+      "prdRefs": [
+        "PRD-113"
+      ],
+      "contractRefs": [
+        "docs/TEACHER-RECORDS.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:client:query')",
+      "invocationRules": {
+        "pagination": "服务端分页，默认20条，最多100条。",
+        "limits": "只读已完成的本人任务，执行端不可用。",
+        "idempotency": "重复读取无写入。",
+        "concurrency": "登记时锁定任务并核对版本和摘要。",
+        "partialSuccess": "按页返回。",
+        "recovery": "核对本次登录账号，刷新结果列表。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "分页参数错误",
+          "message": "批改来源分页参数无效",
+          "retryable": false,
+          "recovery": "页码从1开始，每页1至100条。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "工作台未启用",
+          "message": "任务中心未启用",
+          "retryable": false,
+          "recovery": "可手工核对后登记。"
+        }
+      ],
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 20
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "查询成功",
+        "rows": [
+          {
+            "taskId": "f02d16ee-5010-4628-8af5-45e57632dfe5",
+            "displayTitle": "七上周练",
+            "resultId": "ec82f5db-058c-4189-9b12-4cba85d48431",
+            "resultVersion": 1,
+            "manifestHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "createdAt": 1797753600000,
+            "updatedAt": 1797753700000
+          }
+        ],
+        "total": 1
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "批改来源分页参数无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "pageNum": "页码从1开始。",
+        "pageSize": "每页1至100条，默认20条。",
+        "rows": "当前页批改记录。",
+        "total": "符合条件的总单数。",
+        "rows[].taskId": "原任务编号。",
+        "rows[].displayTitle": "原批改标题。",
+        "rows[].resultId": "已确认结果编号。",
+        "rows[].resultVersion": "已确认版本号。",
+        "rows[].manifestHash": "原结果清单摘要。",
+        "rows[].createdAt": "结果创建时刻，毫秒时间戳。",
+        "rows[].updatedAt": "任务最后更新时刻，毫秒时间戳。"
+      }
+    },
+    "teacherGrading.list": {
+      "group": "student",
+      "action": "READ",
+      "summary": "分页查看本人批改记录",
+      "responsibility": "只读当前账号的批改单，支持按学生或原批次号精确筛选。",
+      "prdRefs": [
+        "PRD-113"
+      ],
+      "contractRefs": [
+        "docs/TEACHER-RECORDS.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "服务端分页，默认20条，最多100条。",
+        "limits": "单次操作1至200个评分位置，学生和批改单均按当前登录教师核验。",
+        "idempotency": "相同教师请求键重试读回原版本。教师核对的原批次号在同一学生内去重。",
+        "concurrency": "教师行锁串行写入，改判和订正同时检查预期整单版本。",
+        "partialSuccess": "整批提交或整批回滚。",
+        "recovery": "超时沿用原请求标识和完整输入，或按批改单编号及版本读回。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数格式、判分或作答位置有误",
+          "message": "批改请求格式无效",
+          "retryable": false,
+          "recovery": "核对编号、作答时间和分数。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人不可读取此记录、学生或题版",
+          "message": "批改记录不存在",
+          "retryable": false,
+          "recovery": "核对账号和记录编号。"
+        }
+      ],
+      "requestExample": {
+        "pageNum": 1,
+        "pageSize": 20,
+        "studentId": "84"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "查询成功",
+        "rows": [
+          {
+            "id": "91",
+            "studentId": "84",
+            "studentName": "示例学生",
+            "title": "周练",
+            "subject": "MATH",
+            "submittedAt": "2026-12-20T09:00:00",
+            "sourceRef": "sample-20261220-1",
+            "version": 1,
+            "total": 1,
+            "reviewed": 1,
+            "correct": 0,
+            "wrong": 1,
+            "partial": 0,
+            "pending": 0,
+            "earnedScore": 0,
+            "maxScore": 2
+          }
+        ],
+        "total": 1
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "批改请求格式无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "pageNum": "页码从1开始。",
+        "pageSize": "每页1至100条，默认20条。",
+        "studentId": "本人名下学生档案编号，十进制字符串。",
+        "sourceRef": "教师核对的原批次号，选填，最长160字符。",
+        "rows": "当前页批改记录。",
+        "total": "符合条件的总单数。",
+        "rows[].id": "批改单编号，传十进制字符串。",
+        "rows[].studentId": "本人名下学生档案编号，十进制字符串。",
+        "rows[].studentName": "从本人名册读回的学生姓名。",
+        "rows[].title": "初答标题，最长120字符。",
+        "rows[].subject": "学科为 MATH、SCIENCE、CHINESE 或 ENGLISH。",
+        "rows[].submittedAt": "作答时间，按本地年月日和时分秒记录。",
+        "rows[].sourceRef": "教师核对的原批次号，选填，最长160字符。",
+        "rows[].version": "整单版本，从1开始。",
+        "rows[].total": "当前答位数，含待核。",
+        "rows[].reviewed": "有效已判答位数，即正确、错误及部分得分之和。",
+        "rows[].correct": "已判正确数。",
+        "rows[].wrong": "已判错误数。",
+        "rows[].partial": "部分得分数。",
+        "rows[].pending": "识读、判定或同版依据待核的答位数。",
+        "rows[].earnedScore": "有效已判总得分，无分值依据时为空。",
+        "rows[].maxScore": "有得分依据的对应总分，无依据时为空。"
+      }
+    },
+    "teacherGrading.get": {
+      "group": "student",
+      "action": "READ",
+      "summary": "回查本人批改版本",
+      "responsibility": "仅返回本人已登记的作答和判分历史，按指定整单版本还原当时的答次及分母。",
+      "prdRefs": [
+        "PRD-113"
+      ],
+      "contractRefs": [
+        "docs/TEACHER-RECORDS.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "指定本人名下的单笔记录或单个学生。",
+        "limits": "单次操作1至200个评分位置，学生和批改单均按当前登录教师核验。",
+        "idempotency": "相同教师请求键重试读回原版本。教师核对的原批次号在同一学生内去重。",
+        "concurrency": "教师行锁串行写入，改判和订正同时检查预期整单版本。",
+        "partialSuccess": "整批提交或整批回滚。",
+        "recovery": "超时沿用原请求标识和完整输入，或按批改单编号及版本读回。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数格式、判分或作答位置有误",
+          "message": "批改请求格式无效",
+          "retryable": false,
+          "recovery": "核对编号、作答时间和分数。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人不可读取此记录、学生或题版",
+          "message": "批改记录不存在",
+          "retryable": false,
+          "recovery": "核对账号和记录编号。"
+        }
+      ],
+      "requestExample": {
+        "id": "91",
+        "version": 1
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "91",
+          "studentId": "84",
+          "studentName": "示例学生",
+          "title": "周练",
+          "subject": "MATH",
+          "submittedAt": "2026-12-20T09:00:00",
+          "sourceRef": "sample-20261220-1",
+          "version": 1,
+          "total": 1,
+          "reviewed": 1,
+          "correct": 0,
+          "wrong": 1,
+          "partial": 0,
+          "pending": 0,
+          "earnedScore": 0,
+          "maxScore": 2,
+          "items": [
+            {
+              "id": "92",
+              "version": 1,
+              "attempt": 1,
+              "revision": 1,
+              "current": true,
+              "latestRevision": true,
+              "action": "INITIAL",
+              "submittedAt": "2026-12-20T09:00:00",
+              "bindingState": "MANUAL",
+              "captureState": "ANSWERED",
+              "reviewedAt": "2026-12-20T09:06:00",
+              "positionKey": "1",
+              "answer": "8",
+              "selectedOptions": [],
+              "judgement": "WRONG",
+              "earnedScore": 0,
+              "maxScore": 2,
+              "errorReasons": [
+                "计算失误"
+              ]
+            }
+          ],
+          "history": [
+            {
+              "id": "92",
+              "version": 1,
+              "attempt": 1,
+              "revision": 1,
+              "current": true,
+              "latestRevision": true,
+              "action": "INITIAL",
+              "submittedAt": "2026-12-20T09:00:00",
+              "bindingState": "MANUAL",
+              "captureState": "ANSWERED",
+              "reviewedAt": "2026-12-20T09:06:00",
+              "positionKey": "1",
+              "answer": "8",
+              "selectedOptions": [],
+              "judgement": "WRONG",
+              "earnedScore": 0,
+              "maxScore": 2,
+              "errorReasons": [
+                "计算失误"
+              ]
+            }
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "批改请求格式无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "id": "批改单编号，传十进制字符串。",
+        "version": "选填整单版本，省略取最新。",
+        "data": "当前账号可读的业务结果。",
+        "data.id": "批改单编号，传十进制字符串。",
+        "data.studentId": "本人名下学生档案编号，十进制字符串。",
+        "data.studentName": "从本人名册读回的学生姓名。",
+        "data.title": "初答标题，最长120字符。",
+        "data.subject": "学科为 MATH、SCIENCE、CHINESE 或 ENGLISH。",
+        "data.submittedAt": "作答时间，按本地年月日和时分秒记录。",
+        "data.sourceRef": "原批次号。工作台来源包含已核对的任务、结果、版本和清单摘要。",
+        "data.version": "整单版本，从1开始。",
+        "data.total": "当前答位数，含待核。",
+        "data.reviewed": "有效已判答位数，即正确、错误及部分得分之和。",
+        "data.correct": "已判正确数。",
+        "data.wrong": "已判错误数。",
+        "data.partial": "部分得分数。",
+        "data.pending": "识读、判定或同版依据待核的答位数。",
+        "data.earnedScore": "有效已判总得分，无分值依据时为空。",
+        "data.maxScore": "有得分依据的对应总分，无依据时为空。",
+        "data.materialId": "选填的定稿试卷编号，与结构版本成对使用。",
+        "data.materialStructureVersion": "试卷结构版，正整数，题位须为同版槽位。",
+        "data.items": "按原题位顺序返回各位置的当前判分。",
+        "data.history": "截至所选版本的全部答次和判分。",
+        "data.items[].id": "具体答次判分行编号。",
+        "data.items[].version": "产生该行的整单版本。",
+        "data.items[].attempt": "同一位置的答次，从1开始。",
+        "data.items[].revision": "该次作答的判分版，从1开始。",
+        "data.items[].current": "是否为所选整单版本内有效的当前答次与判分。",
+        "data.items[].latestRevision": "是否为所选版本内该答次的最新判分。",
+        "data.items[].action": "INITIAL 代表初答，REGRADE 代表改判，CORRECTION 代表订正。",
+        "data.items[].submittedAt": "本次作答时间，改判保留原值。",
+        "data.items[].bindingState": "MANUAL 教师手录、MATCHED 已核题版标识或 PENDING 依据待核。",
+        "data.items[].captureState": "ANSWERED 已答、BLANK 空白或 UNREADABLE 待辨认。",
+        "data.items[].supersedesId": "改判上一版的答次判分行编号。",
+        "data.items[].correctionOfId": "订正所依据的原作答判分行编号。",
+        "data.items[].reviewedAt": "本次登记时间。",
+        "data.items[].positionKey": "本次出现的题位键，最长96字符。",
+        "data.items[].unitKey": "可选小问键，最长96字符，整题留空。",
+        "data.items[].questionId": "可选公共题编号，和准确题版成对提供。",
+        "data.items[].questionRowVersion": "公共题版本字符串，允许0。",
+        "data.items[].answer": "学生原答，最多2000字符。",
+        "data.items[].selectedOptions": "已选选项键，按键去重后最多20项。",
+        "data.items[].judgement": "CORRECT 正确、WRONG 错误、PARTIAL 部分得分或 PENDING 待核。",
+        "data.items[].earnedScore": "选填实得分，0至9999.99，最多两位小数。",
+        "data.items[].maxScore": "满分须大于0，与得分成对提供，待核留空。",
+        "data.items[].errorReasons": "错因去重后最多10项，每项最长64字符。",
+        "data.history[].id": "具体答次判分行编号。",
+        "data.history[].version": "产生该行的整单版本。",
+        "data.history[].attempt": "同一位置的答次，从1开始。",
+        "data.history[].revision": "该次作答的判分版，从1开始。",
+        "data.history[].current": "是否为所选整单版本内有效的当前答次与判分。",
+        "data.history[].latestRevision": "是否为所选版本内该答次的最新判分。",
+        "data.history[].action": "INITIAL 代表初答，REGRADE 代表改判，CORRECTION 代表订正。",
+        "data.history[].submittedAt": "本次作答时间，改判保留原值。",
+        "data.history[].bindingState": "MANUAL 教师手录、MATCHED 已核题版标识或 PENDING 依据待核。",
+        "data.history[].captureState": "ANSWERED 已答、BLANK 空白或 UNREADABLE 待辨认。",
+        "data.history[].supersedesId": "改判上一版的答次判分行编号。",
+        "data.history[].correctionOfId": "订正所依据的原作答判分行编号。",
+        "data.history[].reviewedAt": "本次登记时间。",
+        "data.history[].positionKey": "本次出现的题位键，最长96字符。",
+        "data.history[].unitKey": "可选小问键，最长96字符，整题留空。",
+        "data.history[].questionId": "可选公共题编号，和准确题版成对提供。",
+        "data.history[].questionRowVersion": "公共题版本字符串，允许0。",
+        "data.history[].answer": "学生原答，最多2000字符。",
+        "data.history[].selectedOptions": "已选选项键，按键去重后最多20项。",
+        "data.history[].judgement": "CORRECT 正确、WRONG 错误、PARTIAL 部分得分或 PENDING 待核。",
+        "data.history[].earnedScore": "选填实得分，0至9999.99，最多两位小数。",
+        "data.history[].maxScore": "满分须大于0，与得分成对提供，待核留空。",
+        "data.history[].errorReasons": "错因去重后最多10项，每项最长64字符。",
+        "data.sourceTaskId": "本人已确认批改任务编号。",
+        "data.sourceResultId": "该任务确认时的结果编号。",
+        "data.sourceResultVersion": "已确认结果的正整数版本。",
+        "data.sourceManifestHash": "已确认结果清单摘要，64位小写十六进制。"
+      }
+    },
+    "teacherGrading.save": {
+      "group": "student",
+      "action": "WRITE",
+      "summary": "登记初答、改判或订正",
+      "responsibility": "以当前教师身份保存初答、改判或订正。工作台来源需另具本人任务查询权限，校验已确认批改版本。",
+      "prdRefs": [
+        "PRD-113"
+      ],
+      "contractRefs": [
+        "docs/TEACHER-RECORDS.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "指定本人名下的单笔记录或单个学生。",
+        "limits": "每次1至200个评分位置。仅初答可选工作台来源，必传任务号、结果号、结果版本与清单摘要。",
+        "idempotency": "相同教师请求键重试读回原版本。教师核对的原批次号在同一学生内去重。",
+        "concurrency": "教师行锁串行写入，改判和订正同时检查预期整单版本。",
+        "partialSuccess": "整批提交或整批回滚。",
+        "recovery": "超时沿用原请求标识和完整输入，或按批改单编号及版本读回。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数格式、判分或作答位置有误",
+          "message": "批改请求格式无效",
+          "retryable": false,
+          "recovery": "核对编号、作答时间和分数。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人不可读取此记录、学生或题版",
+          "message": "批改记录不存在",
+          "retryable": false,
+          "recovery": "核对账号和记录编号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "同键异值、档案已归档、预期版本或题版冲突",
+          "message": "批改版本已变化，请刷新后重试",
+          "retryable": false,
+          "recovery": "先按原批次号或批改单编号读回，确认新操作后再提交。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 503,
+          "condition": "任务中心不可用或公共题审核投影不可用",
+          "message": "任务中心未启用，暂不能引用批改结果",
+          "retryable": true,
+          "recovery": "恢复后沿用原标识与完整请求重试。"
+        }
+      ],
+      "requestExample": {
+        "eventKey": "teacher-grade-20261220-001",
+        "action": "INITIAL",
+        "items": [
+          {
+            "positionKey": "1",
+            "answer": "8",
+            "selectedOptions": [],
+            "judgement": "WRONG",
+            "earnedScore": 0,
+            "maxScore": 2,
+            "errorReasons": [
+              "计算失误"
+            ]
+          }
+        ],
+        "studentId": "84",
+        "title": "周练",
+        "subject": "MATH",
+        "submittedAt": "2026-12-20T09:00:00",
+        "sourceRef": "sample-20261220-1"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "91",
+          "studentId": "84",
+          "studentName": "示例学生",
+          "title": "周练",
+          "subject": "MATH",
+          "submittedAt": "2026-12-20T09:00:00",
+          "sourceRef": "sample-20261220-1",
+          "version": 1,
+          "total": 1,
+          "reviewed": 1,
+          "correct": 0,
+          "wrong": 1,
+          "partial": 0,
+          "pending": 0,
+          "earnedScore": 0,
+          "maxScore": 2,
+          "items": [
+            {
+              "id": "92",
+              "version": 1,
+              "attempt": 1,
+              "revision": 1,
+              "current": true,
+              "latestRevision": true,
+              "action": "INITIAL",
+              "submittedAt": "2026-12-20T09:00:00",
+              "bindingState": "MANUAL",
+              "captureState": "ANSWERED",
+              "reviewedAt": "2026-12-20T09:06:00",
+              "positionKey": "1",
+              "answer": "8",
+              "selectedOptions": [],
+              "judgement": "WRONG",
+              "earnedScore": 0,
+              "maxScore": 2,
+              "errorReasons": [
+                "计算失误"
+              ]
+            }
+          ],
+          "history": [
+            {
+              "id": "92",
+              "version": 1,
+              "attempt": 1,
+              "revision": 1,
+              "current": true,
+              "latestRevision": true,
+              "action": "INITIAL",
+              "submittedAt": "2026-12-20T09:00:00",
+              "bindingState": "MANUAL",
+              "captureState": "ANSWERED",
+              "reviewedAt": "2026-12-20T09:06:00",
+              "positionKey": "1",
+              "answer": "8",
+              "selectedOptions": [],
+              "judgement": "WRONG",
+              "earnedScore": 0,
+              "maxScore": 2,
+              "errorReasons": [
+                "计算失误"
+              ]
+            }
+          ]
+        }
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "批改请求格式无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "id": "批改单编号，传十进制字符串。",
+        "studentId": "本人名下学生档案编号，十进制字符串。",
+        "title": "初答标题，最长120字符。",
+        "subject": "学科为 MATH、SCIENCE、CHINESE 或 ENGLISH。",
+        "submittedAt": "作答时间，按本地年月日和时分秒记录。",
+        "sourceRef": "可选手工批次号，最多160字符，不接受系统保留的 tc: 前缀。选用本人工作台任务时改传完整四项来源凭据。",
+        "materialId": "选填的定稿试卷编号，与结构版本成对使用。",
+        "materialStructureVersion": "试卷结构版，正整数，题位须为同版槽位。",
+        "eventKey": "教师范围内唯一的请求标识，最多96字符，失败重试沿用原键。",
+        "action": "INITIAL 代表初答，REGRADE 代表改判，CORRECTION 代表订正。",
+        "expectedVersion": "改判或订正时必填当前整单版本。",
+        "items": "本次登记或改判的1至200个独立评分位置。",
+        "items[].targetId": "改判或订正的原答判分行编号。",
+        "items[].positionKey": "本次出现的题位键，最长96字符。",
+        "items[].unitKey": "可选小问键，最长96字符，整题留空。",
+        "items[].questionId": "可选公共题编号，和准确题版成对提供。",
+        "items[].questionRowVersion": "公共题版本字符串，允许0。",
+        "items[].answer": "学生原答，最多2000字符。",
+        "items[].selectedOptions": "已选选项键，按键去重后最多20项。",
+        "items[].judgement": "CORRECT 正确、WRONG 错误、PARTIAL 部分得分或 PENDING 待核。",
+        "items[].earnedScore": "选填实得分，0至9999.99，最多两位小数。",
+        "items[].maxScore": "满分须大于0，与得分成对提供，待核留空。",
+        "items[].errorReasons": "错因去重后最多10项，每项最长64字符。",
+        "data": "当前账号可读的业务结果。",
+        "data.id": "批改单编号，传十进制字符串。",
+        "data.studentId": "本人名下学生档案编号，十进制字符串。",
+        "data.studentName": "从本人名册读回的学生姓名。",
+        "data.title": "初答标题，最长120字符。",
+        "data.subject": "学科为 MATH、SCIENCE、CHINESE 或 ENGLISH。",
+        "data.submittedAt": "作答时间，按本地年月日和时分秒记录。",
+        "data.sourceRef": "原批次号。工作台来源包含已核对的任务、结果、版本和清单摘要。",
+        "data.version": "整单版本，从1开始。",
+        "data.total": "当前答位数，含待核。",
+        "data.reviewed": "有效已判答位数，即正确、错误及部分得分之和。",
+        "data.correct": "已判正确数。",
+        "data.wrong": "已判错误数。",
+        "data.partial": "部分得分数。",
+        "data.pending": "识读、判定或同版依据待核的答位数。",
+        "data.earnedScore": "有效已判总得分，无分值依据时为空。",
+        "data.maxScore": "有得分依据的对应总分，无依据时为空。",
+        "data.materialId": "选填的定稿试卷编号，与结构版本成对使用。",
+        "data.materialStructureVersion": "试卷结构版，正整数，题位须为同版槽位。",
+        "data.items": "按原题位顺序返回各位置的当前判分。",
+        "data.history": "截至所选版本的全部答次和判分。",
+        "data.items[].id": "具体答次判分行编号。",
+        "data.items[].version": "产生该行的整单版本。",
+        "data.items[].attempt": "同一位置的答次，从1开始。",
+        "data.items[].revision": "该次作答的判分版，从1开始。",
+        "data.items[].current": "是否为所选整单版本内有效的当前答次与判分。",
+        "data.items[].latestRevision": "是否为所选版本内该答次的最新判分。",
+        "data.items[].action": "INITIAL 代表初答，REGRADE 代表改判，CORRECTION 代表订正。",
+        "data.items[].submittedAt": "本次作答时间，改判保留原值。",
+        "data.items[].bindingState": "MANUAL 教师手录、MATCHED 已核题版标识或 PENDING 依据待核。",
+        "data.items[].captureState": "ANSWERED 已答、BLANK 空白或 UNREADABLE 待辨认。",
+        "data.items[].supersedesId": "改判上一版的答次判分行编号。",
+        "data.items[].correctionOfId": "订正所依据的原作答判分行编号。",
+        "data.items[].reviewedAt": "本次登记时间。",
+        "data.items[].positionKey": "本次出现的题位键，最长96字符。",
+        "data.items[].unitKey": "可选小问键，最长96字符，整题留空。",
+        "data.items[].questionId": "可选公共题编号，和准确题版成对提供。",
+        "data.items[].questionRowVersion": "公共题版本字符串，允许0。",
+        "data.items[].answer": "学生原答，最多2000字符。",
+        "data.items[].selectedOptions": "已选选项键，按键去重后最多20项。",
+        "data.items[].judgement": "CORRECT 正确、WRONG 错误、PARTIAL 部分得分或 PENDING 待核。",
+        "data.items[].earnedScore": "选填实得分，0至9999.99，最多两位小数。",
+        "data.items[].maxScore": "满分须大于0，与得分成对提供，待核留空。",
+        "data.items[].errorReasons": "错因去重后最多10项，每项最长64字符。",
+        "data.history[].id": "具体答次判分行编号。",
+        "data.history[].version": "产生该行的整单版本。",
+        "data.history[].attempt": "同一位置的答次，从1开始。",
+        "data.history[].revision": "该次作答的判分版，从1开始。",
+        "data.history[].current": "是否为所选整单版本内有效的当前答次与判分。",
+        "data.history[].latestRevision": "是否为所选版本内该答次的最新判分。",
+        "data.history[].action": "INITIAL 代表初答，REGRADE 代表改判，CORRECTION 代表订正。",
+        "data.history[].submittedAt": "本次作答时间，改判保留原值。",
+        "data.history[].bindingState": "MANUAL 教师手录、MATCHED 已核题版标识或 PENDING 依据待核。",
+        "data.history[].captureState": "ANSWERED 已答、BLANK 空白或 UNREADABLE 待辨认。",
+        "data.history[].supersedesId": "改判上一版的答次判分行编号。",
+        "data.history[].correctionOfId": "订正所依据的原作答判分行编号。",
+        "data.history[].reviewedAt": "本次登记时间。",
+        "data.history[].positionKey": "本次出现的题位键，最长96字符。",
+        "data.history[].unitKey": "可选小问键，最长96字符，整题留空。",
+        "data.history[].questionId": "可选公共题编号，和准确题版成对提供。",
+        "data.history[].questionRowVersion": "公共题版本字符串，允许0。",
+        "data.history[].answer": "学生原答，最多2000字符。",
+        "data.history[].selectedOptions": "已选选项键，按键去重后最多20项。",
+        "data.history[].judgement": "CORRECT 正确、WRONG 错误、PARTIAL 部分得分或 PENDING 待核。",
+        "data.history[].earnedScore": "选填实得分，0至9999.99，最多两位小数。",
+        "data.history[].maxScore": "满分须大于0，与得分成对提供，待核留空。",
+        "data.history[].errorReasons": "错因去重后最多10项，每项最长64字符。",
+        "data.sourceTaskId": "本人已确认批改任务编号。",
+        "data.sourceResultId": "该任务确认时的结果编号。",
+        "data.sourceResultVersion": "已确认结果的正整数版本。",
+        "data.sourceManifestHash": "已确认结果清单摘要，64位小写十六进制。",
+        "sourceTaskId": "本人已确认批改任务编号。",
+        "sourceResultId": "该任务确认时的结果编号。",
+        "sourceResultVersion": "已确认结果的正整数版本。",
+        "sourceManifestHash": "已确认结果清单摘要，64位小写十六进制。"
+      }
+    },
+    "teacherGrading.summary": {
+      "group": "student",
+      "action": "READ",
+      "summary": "核对本人学生逐题学情",
+      "responsibility": "每个答位只取最新答次的最新判分。待核单列，得分只加总已有分值依据的答位。",
+      "prdRefs": [
+        "PRD-113"
+      ],
+      "contractRefs": [
+        "docs/TEACHER-RECORDS.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "指定本人名下的单笔记录或单个学生。",
+        "limits": "单次操作1至200个评分位置，学生和批改单均按当前登录教师核验。",
+        "idempotency": "相同教师请求键重试读回原版本。教师核对的原批次号在同一学生内去重。",
+        "concurrency": "教师行锁串行写入，改判和订正同时检查预期整单版本。",
+        "partialSuccess": "整批提交或整批回滚。",
+        "recovery": "超时沿用原请求标识和完整输入，或按批改单编号及版本读回。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录失效",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "用本人账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "账号无对应权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对若依角色授权。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数格式、判分或作答位置有误",
+          "message": "批改请求格式无效",
+          "retryable": false,
+          "recovery": "核对编号、作答时间和分数。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人不可读取此记录、学生或题版",
+          "message": "批改记录不存在",
+          "retryable": false,
+          "recovery": "核对账号和记录编号。"
+        }
+      ],
+      "requestExample": {
+        "studentId": "84"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "recordCount": 1,
+          "corrected": 0,
+          "errors": [
+            {
+              "reason": "计算失误",
+              "count": 1
+            }
+          ],
+          "studentId": "84",
+          "studentName": "示例学生",
+          "total": 1,
+          "reviewed": 1,
+          "correct": 0,
+          "wrong": 1,
+          "partial": 0,
+          "pending": 0,
+          "earnedScore": 0,
+          "maxScore": 2
+        }
+      },
+      "failureExample": {
+        "code": 400,
+        "msg": "批改请求格式无效"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "studentId": "本人名下学生档案编号，十进制字符串。",
+        "data": "当前账号可读的业务结果。",
+        "data.total": "当前答位数，含待核。",
+        "data.reviewed": "有效已判答位数，即正确、错误及部分得分之和。",
+        "data.correct": "已判正确数。",
+        "data.wrong": "已判错误数。",
+        "data.partial": "部分得分数。",
+        "data.pending": "识读、判定或同版依据待核的答位数。",
+        "data.earnedScore": "有效已判总得分，无分值依据时为空。",
+        "data.maxScore": "有得分依据的对应总分，无依据时为空。",
+        "data.studentId": "本人名下学生档案编号，十进制字符串。",
+        "data.studentName": "从本人名册读回的学生姓名。",
+        "data.recordCount": "该生的批改单数。",
+        "data.corrected": "当前已复核且经历过订正的答位数。",
+        "data.errors": "按有效错误及部分得分答位统计的前20项错因。",
+        "data.errors[].reason": "错因。",
+        "data.errors[].count": "包含该错因的有效答位数。"
+      }
+    },
     "courseware.list": {
       "group": "product",
       "action": "READ",

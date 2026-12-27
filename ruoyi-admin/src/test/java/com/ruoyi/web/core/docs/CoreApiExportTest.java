@@ -256,7 +256,19 @@ class CoreApiExportTest {
                 "GET /knowledge/courseware/list","POST /knowledge/courseware/upload","POST /knowledge/courseware/update",
                 "POST /knowledge/courseware/folder");
         assertTrue(exported.containsAll(coursewareRoutes));
-        assertEquals(149 + coursewareRoutes.size() + personalLibraryRoutes.size() + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
+        var teacherGradingAndStudentRoutes = Set.of(
+                "GET /knowledge/personal-student/list",
+                "GET /knowledge/personal-student/{studentId}",
+                "POST /knowledge/personal-student",
+                "PUT /knowledge/personal-student/{studentId}",
+                "PUT /knowledge/personal-student/{studentId}/archive",
+                "GET /knowledge/teacher-grading/list",
+                "GET /knowledge/teacher-grading/{id}",
+                "GET /knowledge/teacher-grading/sources",
+                "GET /knowledge/teacher-grading/summary",
+                "POST /knowledge/teacher-grading");
+        assertTrue(exported.containsAll(teacherGradingAndStudentRoutes));
+        assertEquals(149 + coursewareRoutes.size() + teacherGradingAndStudentRoutes.size() + personalLibraryRoutes.size() + prd102.size() + followupRoutes.size() + expedited.size() + xhsFeedbackRoutes.size() + continuityRoutes.size()
                         + catalogueFollowups.size() + personalRoutes.size() + 1 + intakeRoutes.size()
                         + automaticReviewRoutes.size() + frozenRosterRoutes.size() + deliveryRoutes.size() + 1,
                 exported.size());

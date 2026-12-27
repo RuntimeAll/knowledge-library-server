@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.knowledge.mapper.TeacherGradingMapper">
+    <select id="lockOwner" resultType="long">
+        SELECT user_id FROM sys_user WHERE user_id=#{owner} AND status='0' AND del_flag='0' FOR UPDATE
+    </select>
+    <sql id="header">
+        SELECT h.id,h.student_id,s.name,h.title,h.subject,DATE_FORMAT(h.submitted_at,'%Y-%m-%dT%H:%i:%s'),
+            h.source_ref,h.material_id,h.material_structure_version,h.active_version
+        FROM kb_personal_student_answer_detail h
+        JOIN kb_personal_student s ON s.id=h.student_id AND s.owner_id=h.owner_id
+        WHERE h.owner_id=#{owner} AND h.row_kind='EVENT' AND h.record_id IS NULL
+    </sql>
+    <select id="list" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Header">
+        <include refid="header"/>
+        <if test="student != null">AND h.student_id=#{student}</if>
+        <if test="source != null">AND h.source_ref=#{source}</if>
+        ORDER BY h.submitted_at DESC,h.id DESC
+    </select>
+    <select id="header" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Header">
+        <include refid="header"/> AND h.id=#{id}
+    </select>
+
+    <!-- Higher attempt beats a later regrade of a previous answer. Keep pending rows in the total. -->
+    <sql id="effective">
+        r.owner_id=#{owner} AND r.row_kind='RESPONSE'
+        <if test="_parameter.containsKey('version') and version != null">AND r.version_no &lt;= #{version}</if>
+        AND NOT EXISTS (
+            SELECT 1 FROM kb_personal_student_answer_detail n
+            WHERE n.owner_id=r.owner_id AND n.record_id=r.record_id AND n.line_no=r.line_no
+              AND n.row_kind='RESPONSE'
+              <if test="_parameter.containsKey('version') and version != null">AND n.version_no &lt;= #{version}</if>
+              AND (n.attempt_no &gt; r.attempt_no OR
+                  (n.attempt_no=r.attempt_no AND n.revision_no &gt; r.revision_no))
+        )
+    </sql>
+    <sql id="reviewed">r.judgement!='PENDING' AND r.binding_state!='PENDING'</sql>
+    <sql id="counts">
+        COUNT(DISTINCT r.record_id), COUNT(*),
+        COUNT(CASE WHEN r.judgement='CORRECT' AND r.binding_state!='PENDING' THEN 1 END),
+        COUNT(CASE WHEN r.judgement='WRONG' AND r.binding_state!='PENDING' THEN 1 END),
+        COUNT(CASE WHEN r.judgement='PARTIAL' AND r.binding_state!='PENDING' THEN 1 END),
+        COUNT(CASE WHEN r.attempt_no &gt; 1 AND <include refid="reviewed"/> THEN 1 END),
+        SUM(CASE WHEN <include refid="reviewed"/> THEN r.earned_score END),
+        SUM(CASE WHEN <include refid="reviewed"/> THEN r.max_score END)
+    </sql>
+    <select id="totals" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Stats">
+        SELECT r.record_id,<include refid="counts"/> FROM kb_personal_student_answer_detail r
+        WHERE <include refid="effective"/> AND r.record_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY r.record_id
+    </select>
+    <select id="summary" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Stats">
+        SELECT 0,<include refid="counts"/> FROM kb_personal_student_answer_detail r
+        WHERE r.student_id=#{student} AND <include refid="effective"/>
+    </select>
+    <select id="reasons" resultType="com.ruoyi.knowledge.teachergrading.TeacherGradingModels$Reason">
+        SELECT c.item_key,COUNT(*) AS occurrences FROM kb_personal_student_answer_detail r
+        JOIN kb_personal_student_answer_detail c ON c.parent_response_id=r.id
+            AND c.owner_id=r.owner_id AND c.student_id=r.student_id AND c.row_kind='ERROR_REASON'
+        WHERE r.student_id=#{student} AND r.judgement IN ('WRONG','PARTIAL')
+            AND r.binding_state!='PENDING' AND <include refid="effective"/>
+        GROUP BY c.item_key ORDER BY occurrences DESC,c.item_key LIMIT 20
+    </select>
+    <select id="responses" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Response">
+        SELECT id,line_no,version_no,attempt_no,revision_no,action_kind,DATE_FORMAT(submitted_at,'%Y-%m-%dT%H:%i:%s'),
+            position_key,unit_key,question_id,question_row_version,binding_state,capture_state,judgement,
+            earned_score,max_score,supersedes_id,correction_of_id,DATE_FORMAT(reviewed_at,'%Y-%m-%dT%H:%i:%s'),
+            question_evidence
+        FROM kb_personal_student_answer_detail
+        WHERE owner_id=#{owner} AND record_id=#{id} AND row_kind='RESPONSE' AND version_no &lt;= #{version}
+        ORDER BY version_no,line_no
+    </select>
+    <select id="children" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Child">
+        SELECT parent_response_id,row_kind,item_key,entry_no,item_value
+        FROM kb_personal_student_answer_detail
+        WHERE owner_id=#{owner} AND record_id=#{id} AND row_kind IN ('ANSWER_VALUE','SELECTED_OPTION','ERROR_REASON')
+            AND version_no &lt;= #{version}
+        ORDER BY parent_response_id,row_kind,entry_no
+    </select>
+    <select id="byEvent" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Receipt">
+        SELECT COALESCE(record_id,id),version_no,event_payload_hash
+        FROM kb_personal_student_answer_detail WHERE owner_id=#{owner} AND event_key=#{key}
+    </select>
+    <select id="bySource" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Receipt">
+        SELECT id,version_no,event_payload_hash FROM kb_personal_student_answer_detail
+        WHERE owner_id=#{owner} AND student_id=#{student} AND source_ref=#{source} AND row_kind='EVENT'
+    </select>
+    <select id="publicQuestions" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$Question">
+        SELECT id,row_version,subject,JSON_OBJECT('stemHash',stem_hash,'items',JSON_EXTRACT(v2_record_json,'$.items[*].key'),
+            'options',JSON_EXTRACT(v2_record_json,'$.options[*].key'))
+        FROM kb_question WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND <include refid="com.ruoyi.knowledge.mapper.KbReviewMapper.eligible"/>
+        ORDER BY id FOR SHARE
+    </select>
+    <insert id="appendEvent" useGeneratedKeys="true" keyProperty="event.id">
+        INSERT INTO kb_personal_student_answer_detail
+            (owner_id,student_id,row_kind,record_id,version_no,event_key,event_payload_hash,action_kind,reviewer_id
+            <if test="event.recordId == null">,active_version,origin_kind,source_ref,title,subject,submitted_at,material_id,material_structure_version</if>)
+        VALUES (#{owner},#{event.edit.studentId},#{event.kind},#{event.recordId},#{event.version},#{event.edit.eventKey},
+            #{event.hash},#{event.edit.action},#{owner}
+            <if test="event.recordId == null">,1,'TEACHER',#{event.edit.sourceRef},#{event.edit.title},#{event.edit.subject},
+                #{event.edit.submittedAt},#{event.edit.materialId},#{event.edit.materialStructureVersion}</if>)
+    </insert>
+    <update id="advance">
+        UPDATE kb_personal_student_answer_detail SET active_version=active_version+1
+        WHERE owner_id=#{owner} AND student_id=#{student} AND id=#{id} AND row_kind='EVENT'
+            AND record_id IS NULL AND active_version=#{expected}
+    </update>
+    <insert id="appendResponses">
+        INSERT INTO kb_personal_student_answer_detail
+            (owner_id,student_id,row_kind,record_id,version_no,action_kind,submitted_at,line_no,position_key,unit_key,
+             question_id,question_row_version,binding_state,question_evidence,attempt_no,revision_no,supersedes_id,
+             correction_of_id,capture_state,judgement,earned_score,max_score,reviewer_id)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{owner},#{event.edit.studentId},'RESPONSE',#{record},#{version},#{event.edit.action},#{r.submittedAt},
+             #{r.line},#{r.answer.positionKey},#{r.answer.unitKey},#{r.answer.questionId},#{r.answer.questionRowVersion},
+             #{r.bindingState},#{r.evidence},#{r.attempt},#{r.revision},#{r.supersedesId},#{r.correctionOfId},
+             #{r.captureState},#{r.answer.judgement},#{r.answer.earnedScore},#{r.answer.maxScore},#{owner})
+        </foreach>
+    </insert>
+    <select id="keys" resultType="com.ruoyi.knowledge.teachergrading.GradingJournal$ResponseKey">
+        SELECT id,line_no FROM kb_personal_student_answer_detail
+        WHERE owner_id=#{owner} AND record_id=#{record} AND version_no=#{version} AND row_kind='RESPONSE'
+    </select>
+    <insert id="appendChildren">
+        INSERT INTO kb_personal_student_answer_detail
+            (owner_id,student_id,row_kind,record_id,version_no,parent_response_id,item_key,entry_no,item_value)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{owner},#{student},#{r.kind},#{record},#{version},#{r.parentId},#{r.itemKey},#{r.entryNo},#{r.value})
+        </foreach>
+    </insert>
+</mapper>

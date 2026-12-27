@@ -389,6 +389,11 @@ public final class CoreApiSchemas {
             nullable = List.of("configSchemaVersion", "materialTemplateSelection", "answerMode");
         } else if (bean == com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Edit.class) {
             nullable = List.of("answerHtml", "analysisHtml");
+        } else if (bean == com.ruoyi.knowledge.personalstudent.PersonalStudentModels.Edit.class) {
+            model.setRequired(List.of("name"));
+            nullable = List.of("gradeNo", "gradeYear", "subject", "textbookVersion", "parentPhone", "color");
+        } else if (bean == com.ruoyi.knowledge.personalstudent.PersonalStudentModels.Archive.class) {
+            model.setRequired(List.of("archived", "rowVersion"));
         }
         nullable.forEach(field -> nullableProperty(model, field));
     }
