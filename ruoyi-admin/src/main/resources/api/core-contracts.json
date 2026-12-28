@@ -5612,14 +5612,15 @@
       "group": "question",
       "action": "READ",
       "summary": "分页检索题目与知识内容",
-      "responsibility": "按正文、考点、教材、资料出处和当前真题/错题条件查内容；真题和错题范围可独立取交集，同一题只返回一行。 默认purpose=NORMAL，只返回批准版本、完整内容和当前依赖均有效的题目；MAINTENANCE按题目查看权限显式查看草稿/删除/停用。 PRD-012：可用题筛选读取两类已确认批准的有效投影；未知政策、内容/关联变化或未决账册不能进入可用范围。 五档难度、解法编码及主辅角色与考点、教材章节条件在同一道题上取交集。 按当前关系和内容修订缺口筛选，筛选先于数据库分页及总数统计。",
+      "responsibility": "按正文、考点、教材、资料出处和当前真题/错题条件查内容；真题和错题范围可独立取交集，同一题只返回一行。 默认purpose=NORMAL，只返回批准版本、完整内容和当前依赖均有效的题目；MAINTENANCE按题目查看权限显式查看草稿/删除/停用。 PRD-012：可用题筛选读取两类已确认批准的有效投影；未知政策、内容/关联变化或未决账册不能进入可用范围。 五档难度、解法编码及主辅角色与考点、教材章节条件在同一道题上取交集。 按当前关系和内容修订缺口筛选，筛选先于数据库分页及总数统计。PURE_STEM 仅用于维护查重，沿用 knowledge:question:query 查看权限，返回草稿和可用题候选。复用前仍需核对题目版本、数值、公式、选项、小问及题图。",
       "prdRefs": [
         "PRD-009",
         "PRD-010",
         "PRD-109-02",
         "PRD-012",
         "PRD-108-04",
-        "PRD-112-02"
+        "PRD-112-02",
+        "PRD-117-02"
       ],
       "contractRefs": [
         "docs/knowledge-api-contract.md",
@@ -5629,7 +5630,7 @@
       "permissionRule": "@ss.hasPermi('knowledge:question:list')",
       "invocationRules": {
         "pagination": "pageNum默认1、pageSize默认10且最大100；服务端先按相同正常资格筛选再count/limit；越界页返回空rows并保留total。",
-        "limits": "ids可选且1至100个唯一正整数；只取当前页并批量读取关联，不全量查询后前端过滤。",
+        "limits": "ids可选且1至100个唯一正整数；只取当前页并批量读取关联，不全量查询后前端过滤。PURE_STEM 的纯文本键须为 1 至 200 个字符。",
         "idempotency": "只读操作，无业务写入幂等键；相同参数可以重复查询。",
         "concurrency": "列表与关联读取同一只读事务；后续写入仍使用当前版本。",
         "partialSuccess": "不适用：返回本页 rows 与匹配总数 total；空 rows 是合法查询结果，不表示所有页都为空。",
@@ -5674,7 +5675,23 @@
           "condition": "题干匹配模式或分类选择无效",
           "message": "状态或分类值无效",
           "retryable": false,
-          "recovery": "matchMode使用CONTAINS或FULLTEXT，其他值按现行契约。"
+          "recovery": "matchMode 使用 CONTAINS 或 FULLTEXT。维护查询也支持 PURE_STEM。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "纯题干查重未显式选择维护用途",
+          "message": "PURE_STEM仅支持MAINTENANCE用途",
+          "retryable": false,
+          "recovery": "使用 purpose=MAINTENANCE 或保留普通检索。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "纯题干清洗后为空或超过 200 个字符",
+          "message": "纯题干检索需1至200个字母或数字（含汉字）",
+          "retryable": false,
+          "recovery": "选取纯题干片段，例如 2024成都马拉松于10月27日730开赛。"
         },
         {
           "httpStatus": 200,
@@ -5723,8 +5740,8 @@
         "isAsc": "若依排序方向 asc/desc，实际结果仍受对应 Mapper 排序逻辑约束。",
         "reasonable": "服务端强制false，不回退请求页码；超出末页返回空rows并保留total。客户端传true也不会改变此行为。",
         "title": "标题关键词。",
-        "query": "题干检索文本，配matchMode。",
-        "matchMode": "CONTAINS默认包含匹配；FULLTEXT全文检索。",
+        "query": "题干检索文本。PURE_STEM 按字母和数字（含汉字）子串匹配母题及有序小问，旧题无索引文本时回查题面。",
+        "matchMode": "默认 CONTAINS 包含匹配，FULLTEXT 全文检索。仅 MAINTENANCE 支持 PURE_STEM，范围为 DRAFT 和 READY。",
         "kpId": "真实考点ID；可结合expand扩展。",
         "expand": "考点检索是否展开现有嵌套/组合匹配，默认true。",
         "hasImage": "是否含图片筛选。",

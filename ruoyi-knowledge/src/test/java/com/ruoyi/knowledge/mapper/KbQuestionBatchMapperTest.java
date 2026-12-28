@@ -191,6 +191,24 @@ class KbQuestionBatchMapperTest {
                 .stream().map(ParameterMapping::getProperty).toList());
     }
 
+    @Test
+    void pureStemUsesV2TextAndLegacyFallbackBeforePagination() {
+        var query = new KbQuestionQuery();
+        query.setPurpose("MAINTENANCE");
+        query.setMatchMode("PURE_STEM");
+        query.setQuery("2024成都马拉松");
+        query.setSubject("SCIENCE");
+        query.setContentKind("EXERCISE");
+        var count = assertMatchingCountScope(query);
+        String sql = count.getSql().replaceAll("\\s+", " ");
+        assertTrue(sql.contains("kb_question.status IN ('DRAFT', 'READY')"));
+        assertTrue(sql.contains("COALESCE(NULLIF(kb_question.normalized_stem_text, ''), kb_question.stem_text)"));
+        assertTrue(sql.contains("REGEXP_REPLACE("));
+        assertFalse(sql.contains("2024成都马拉松"));
+        assertEquals(List.of("query", "query", "query", "subject", "contentKind"),
+                count.getParameterMappings().stream().map(ParameterMapping::getProperty).toList());
+    }
+
     private BoundSql assertMatchingCountScope(KbQuestionQuery query) {
         var list = statement("KbQuestionMapper.selectList").getBoundSql(query);
         var count = statement("KbQuestionMapper.selectList_COUNT").getBoundSql(query);

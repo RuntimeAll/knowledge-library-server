@@ -104,7 +104,8 @@ public class KbQuestionServiceImpl implements IKbQuestionService {
             throw new ServiceException("examRegionDescendants需要examRegionCode", 400);
         if (query.getExamYear() != null && (query.getExamYear() < 1 || query.getExamYear() > 9999))
             throw new ServiceException("考试年份无效", 400);
-        query.setMatchMode(choice(query.getMatchMode(), "CONTAINS", "CONTAINS", "FULLTEXT"));
+        query.setMatchMode(choice(query.getMatchMode(), "CONTAINS", "CONTAINS", "FULLTEXT", PureStem.MODE));
+        PureStem.prepare(query);
         if (query.getMethodRole() != null && query.getMethodCode() == null)
             throw new ServiceException("methodRole 需要 methodCode", 400);
         if (query.getKpId() != null) {

@@ -104,6 +104,7 @@
              THEN JSON_UNQUOTE(JSON_EXTRACT(kb_question.v2_record_json,'$.sourceSnapshot.missingKnowledgePointReason'))
         END AS missing_kp_reason
     </sql>
+    <sql id="searchableStem">COALESCE(NULLIF(kb_question.normalized_stem_text, ''), kb_question.stem_text)</sql>
     <sql id="listWhere">
         <where>
             <choose>
@@ -115,6 +116,17 @@
             <if test="title != null and title != ''">AND title LIKE CONCAT('%', #{title}, '%')</if>
             <if test="query != null and query != ''">
                 <choose>
+                    <when test="matchMode == 'PURE_STEM'">
+                        AND kb_question.status IN ('DRAFT', 'READY')
+                        <!-- Both boundary characters must occur before ICU strips punctuation.
+                             Requiring a contiguous ngram would miss separators inside the key. -->
+                        AND CASE
+                            WHEN LOCATE(LEFT(#{query}, 1), <include refid="searchableStem"/>) > 0
+                             AND LOCATE(RIGHT(#{query}, 1), <include refid="searchableStem"/>) > 0
+                            THEN LOCATE(#{query}, REGEXP_REPLACE(<include refid="searchableStem"/>, '[^[:L:][:N:]]+', ''))
+                            ELSE 0
+                        END > 0
+                    </when>
                     <when test="matchMode == 'FULLTEXT'">AND MATCH(stem_text) AGAINST(#{query} IN NATURAL LANGUAGE MODE)</when>
                     <otherwise>AND stem_text LIKE CONCAT('%', #{escapedQuery}, '%') ESCAPE '!'</otherwise>
                 </choose>
