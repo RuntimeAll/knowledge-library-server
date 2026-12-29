@@ -51,6 +51,38 @@ final class PersonalQuestionSnapshot {
         return record;
     }
 
+    static ObjectNode intake(PersonalQuestionModels.Intake input, Content content) {
+        ObjectNode record = JSON.createObjectNode();
+        record.put("schemaVersion", "kb-question-records/v2");
+        var body = Jsoup.parseBodyFragment(content.stemHtml()).body();
+        var group = childRole(body, "group");
+        var options = childRole(body, "options");
+        if (group != null) {
+            var items = record.putArray("items");
+            for (var child : group.children()) {
+                items.addObject().put("key", child.attr("data-item-key")).put("questionType", input.questionType());
+            }
+        }
+        if (options != null) {
+            var choices = record.putArray("options");
+            for (var child : options.children()) {
+                choices.addObject().put("key", child.attr("data-option-key"));
+            }
+        }
+        var meta = record.putObject("metadata");
+        meta.put("title", content.title()).put("subject", input.subject()).put("questionType", input.questionType())
+                .put("unitKind", group == null ? "SINGLE" : "GROUP").put("contentKind", "EXERCISE");
+        meta.putArray("kpIds");
+        meta.putArray("chapterRefs");
+        meta.putNull("primaryKpId");
+        record.putObject("sourceSnapshot").put("channel", "feishu")
+                .put("sourceKey", input.sourceKey()).put("sourceRef", input.sourceRef());
+        updateRegion(record, "stemHtml", content.stemHtml());
+        updateRegion(record, "answerHtml", content.answerHtml());
+        updateRegion(record, "analysisHtml", content.analysisHtml());
+        return record;
+    }
+
     static ObjectNode parse(String json) {
         return (ObjectNode) JSON.readTree(json);
     }

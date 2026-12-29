@@ -50532,6 +50532,472 @@
         "data.chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。"
       }
     },
+    "personalQuestion.layoutGet": {
+      "group": "question",
+      "action": "READ",
+      "summary": "读取本人整版 HTML 原稿",
+      "responsibility": "仅保存和读取当前教师的不可变原稿。以编码字节传输，禁止作为网页直接执行。",
+      "prdRefs": [
+        "PRD-112",
+        "PRD-117"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "UTF-8 HTML 最多 12 MiB。标题最多 300 字符。",
+        "idempotency": "本人同一来源键和内容重复提交取原版，内容变化须另用新版键。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "按本人身份和原稿键读回并复核字节摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "请求格式无效",
+          "message": "个人题库请求格式无效",
+          "retryable": false,
+          "recovery": "检查来源键、题面和题图。"
+        }
+      ],
+      "requestExample": {
+        "sourceKey": "8888888888888888888888888888888888888888888888888888888888888888"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "102",
+          "sourceKey": "8888888888888888888888888888888888888888888888888888888888888888",
+          "title": "练习",
+          "sha256": "363df2fa4f847d32ad651c24eefa96cf206ea6702dc0e1832ef3416325b039f4",
+          "htmlBase64": "PGh0bWw+PGJvZHk+PHA+57uD5LmgPC9wPjwvYm9keT48L2h0bWw+"
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data": "本次查询或写入读回结果。",
+        "sourceKey": "本人来源与版本信息的 SHA-256，64 位小写十六进制。",
+        "title": "原稿标题。",
+        "id": "本人整版原稿编号。",
+        "htmlBase64": "完整 UTF-8 HTML 字节的标准 Base64。",
+        "sha256": "原稿字节的 SHA-256。"
+      }
+    },
+    "personalQuestion.layoutSave": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "保存本人整版 HTML 原稿",
+      "responsibility": "仅保存和读取当前教师的不可变原稿。以编码字节传输，禁止作为网页直接执行。",
+      "prdRefs": [
+        "PRD-112",
+        "PRD-117"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "UTF-8 HTML 最多 12 MiB。标题最多 300 字符。",
+        "idempotency": "本人同一来源键和内容重复提交取原版，内容变化须另用新版键。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "按本人身份和原稿键读回并复核字节摘要。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "同一来源键的提交内容已变化",
+          "message": "来源键已用于另一份内容，请读回原题按版本修订",
+          "retryable": false,
+          "recovery": "按来源键查回本人原题，确认当前版本后修订。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "请求格式无效",
+          "message": "个人题库请求格式无效",
+          "retryable": false,
+          "recovery": "检查来源键、题面和题图。"
+        }
+      ],
+      "requestExample": {
+        "sourceKey": "8888888888888888888888888888888888888888888888888888888888888888",
+        "title": "练习",
+        "htmlBase64": "PGh0bWw+PGJvZHk+PHA+57uD5LmgPC9wPjwvYm9keT48L2h0bWw+"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "102",
+          "sourceKey": "8888888888888888888888888888888888888888888888888888888888888888",
+          "title": "练习",
+          "sha256": "363df2fa4f847d32ad651c24eefa96cf206ea6702dc0e1832ef3416325b039f4",
+          "htmlBase64": "PGh0bWw+PGJvZHk+PHA+57uD5LmgPC9wPjwvYm9keT48L2h0bWw+"
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data": "本次查询或写入读回结果。",
+        "sourceKey": "本人来源与版本信息的 SHA-256，64 位小写十六进制。",
+        "title": "原稿标题。",
+        "id": "本人整版原稿编号。",
+        "htmlBase64": "完整 UTF-8 HTML 字节的标准 Base64。",
+        "sha256": "原稿字节的 SHA-256。"
+      }
+    },
+    "personalQuestion.intake": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "直接录入本人题库",
+      "responsibility": "以登录教师为归属，以来源键恢复本人录入，保留独立题面、题图和版本。公共题库无新增记录。",
+      "prdRefs": [
+        "PRD-112",
+        "PRD-117"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "来源键最多 160 字符，题干、答案和解析各最多 1048576 字符，合计最多 2097152 字符。",
+        "idempotency": "同一教师同一来源键只登记一次，载荷变化时按版本修订。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "使用相同来源键读回本人的题号、原始版本和最新版本。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "同一来源键的提交内容已变化",
+          "message": "来源键已用于另一份内容，请读回原题按版本修订",
+          "retryable": false,
+          "recovery": "按来源键查回本人原题，确认当前版本后修订。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "请求格式无效",
+          "message": "个人题库请求格式无效",
+          "retryable": false,
+          "recovery": "检查来源键、题面和题图。"
+        }
+      ],
+      "requestExample": {
+        "sourceKey": "feishu:message:01",
+        "sourceRef": "{\"page\":1,\"number\":\"1\"}",
+        "title": "行程问题",
+        "subject": "MATH",
+        "questionType": "APPLICATION",
+        "stemHtml": "<p>步行 6 千米用时 2 小时，平均速度是多少？</p>",
+        "answerHtml": "<p>3 千米/时</p>",
+        "analysisHtml": "<p>6 ÷ 2 = 3</p>"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "31",
+          "sourceQuestionId": null,
+          "rowVersion": "0",
+          "title": "行程问题",
+          "subject": "MATH",
+          "questionType": "APPLICATION",
+          "stemHtml": "<p>步行 6 千米用时 2 小时，平均速度是多少？</p>",
+          "answerHtml": "<p>3 千米/时</p>",
+          "analysisHtml": "<p>6 ÷ 2 = 3</p>",
+          "assetIds": [],
+          "createTime": "2026-12-05T12:00:00",
+          "updateTime": "2026-12-05T12:00:00",
+          "contentRevisionId": "321",
+          "questionV2": {
+            "questionId": "31",
+            "rowVersion": "0",
+            "sourceSnapshot": {
+              "sourceKey": "feishu:message:01",
+              "sourceRef": "{\"page\":1,\"number\":\"1\"}",
+              "channel": "feishu",
+              "intakeRowVersion": "0",
+              "intakeRevisionId": "321"
+            }
+          }
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data.id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "data.sourceQuestionId": "从公共题复制时的公共题号，独立录题为空。",
+        "data.rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "data.title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "data.subject": "学科代码。",
+        "data.questionType": "题型代码。",
+        "data.stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "data.answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "data.analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最近更新时间。",
+        "data": "本次查询或写入读回结果。",
+        "relationshipIssue": "关系待核筛选。MISSING_KP 无考点，MISSING_PRIMARY 有考点但主考点待核，MISSING_CONTENT_REVISION 缺修订号，NEEDS_REVIEW 为三种缺口的并集。",
+        "contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "relationshipReview": "当前考点及内容修订缺口。",
+        "relationshipReview.missingKp": "题目没有已关联考点。",
+        "relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "data.contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "data.relationshipReview": "当前考点及内容修订缺口。",
+        "data.relationshipReview.missingKp": "题目没有已关联考点。",
+        "data.relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "data.relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "data.relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "data.relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "data.relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "data.chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "sourceKey": "本人飞书原消息和题位的稳定来源键。",
+        "data.questionV2": "本人的题元、题干与原件定位。",
+        "sourceRef": "题位、原件摘要、母题等简要来源记录。",
+        "title": "题目标题。",
+        "subject": "学科代码。",
+        "questionType": "题型代码。",
+        "stemHtml": "题面 HTML，配图使用内嵌 PNG 或 JPEG。",
+        "answerHtml": "答案 HTML。",
+        "analysisHtml": "解析 HTML。"
+      }
+    },
+    "personalQuestion.intakeByKey": {
+      "group": "question",
+      "action": "READ",
+      "summary": "按来源键读回本人题目",
+      "responsibility": "以登录教师为归属，以来源键恢复本人录入，保留独立题面、题图和版本。公共题库无新增记录。",
+      "prdRefs": [
+        "PRD-112",
+        "PRD-117"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-112/PRD-112-03-个人题库与收藏关系/02-需求抽象.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "单次请求，无页码。",
+        "limits": "来源键最多 160 字符，题干、答案和解析各最多 1048576 字符，合计最多 2097152 字符。",
+        "idempotency": "同一教师同一来源键只登记一次，载荷变化时按版本修订。",
+        "concurrency": "操作根据当前已提交记录及本人归属校验。",
+        "partialSuccess": "不返回跨用户对象或部分写入结果。",
+        "recovery": "使用相同来源键读回本人的题号、原始版本和最新版本。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "请求格式无效",
+          "message": "个人题库请求格式无效",
+          "retryable": false,
+          "recovery": "检查来源键、题面和题图。"
+        }
+      ],
+      "requestExample": {
+        "sourceKey": "feishu:message:01"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "id": "31",
+          "sourceQuestionId": null,
+          "rowVersion": "0",
+          "title": "行程问题",
+          "subject": "MATH",
+          "questionType": "APPLICATION",
+          "stemHtml": "<p>步行 6 千米用时 2 小时，平均速度是多少？</p>",
+          "answerHtml": "<p>3 千米/时</p>",
+          "analysisHtml": "<p>6 ÷ 2 = 3</p>",
+          "assetIds": [],
+          "createTime": "2026-12-05T12:00:00",
+          "updateTime": "2026-12-05T12:00:00",
+          "contentRevisionId": "321",
+          "questionV2": {
+            "questionId": "31",
+            "rowVersion": "0",
+            "sourceSnapshot": {
+              "sourceKey": "feishu:message:01",
+              "sourceRef": "{\"page\":1,\"number\":\"1\"}",
+              "channel": "feishu",
+              "intakeRowVersion": "0",
+              "intakeRevisionId": "321"
+            }
+          }
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务结果码。",
+        "msg": "操作说明。",
+        "data.id": "业务 ID 字符串。个人副本 ID 与公共原题 ID 分属不同集合。",
+        "data.sourceQuestionId": "从公共题复制时的公共题号，独立录题为空。",
+        "data.rowVersion": "并发版本字符串，更新或删除须传当前版本。",
+        "data.title": "题目标题，更新时必须非空且不超过 300 字符。",
+        "data.subject": "学科代码。",
+        "data.questionType": "题型代码。",
+        "data.stemHtml": "裁净后的题干 HTML，更新时必须有有效内容，最多 65536 字符。",
+        "data.answerHtml": "裁净后的答案 HTML，最多 65536 字符。",
+        "data.analysisHtml": "裁净后的解析 HTML，最多 65536 字符。",
+        "data.assetIds": "创建副本时实际继承且仍可访问的题图 ID。",
+        "data.createTime": "创建时间。",
+        "data.updateTime": "最近更新时间。",
+        "data": "本次查询或写入读回结果。",
+        "relationshipIssue": "关系待核筛选。MISSING_KP 无考点，MISSING_PRIMARY 有考点但主考点待核，MISSING_CONTENT_REVISION 缺修订号，NEEDS_REVIEW 为三种缺口的并集。",
+        "contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "relationshipReview": "当前考点及内容修订缺口。",
+        "relationshipReview.missingKp": "题目没有已关联考点。",
+        "relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "data.contentRevisionId": "可核对的当前内容修订号字符串。缺失时省略。",
+        "data.relationshipReview": "当前考点及内容修订缺口。",
+        "data.relationshipReview.missingKp": "题目没有已关联考点。",
+        "data.relationshipReview.missingPrimary": "有考点关联但缺有效主考点。",
+        "data.relationshipReview.needsReview": "存在关系或内容修订缺口。",
+        "data.relationshipReview.missingContentRevision": "当前内容修订没有可核指针。",
+        "data.relationshipReview.reasons": "稳定缺口代码，可有多项。",
+        "data.relationshipReview.missingKnowledgePointReason": "已保存的缺考点原因，仅存在时返回。",
+        "data.chapterNames[].outlineId": "该章所属分册 ID，用字符串传输。",
+        "sourceKey": "本人飞书原消息和题位的稳定来源键。",
+        "data.questionV2": "本人的题元、题干与原件定位。"
+      }
+    },
     "personalQuestion.copy": {
       "group": "question",
       "action": "WRITE",

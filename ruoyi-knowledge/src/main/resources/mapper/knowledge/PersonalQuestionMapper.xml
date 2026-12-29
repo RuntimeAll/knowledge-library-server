@@ -76,6 +76,31 @@
         WHERE c.owner_id=#{owner} AND c.id=#{id}
         ORDER BY r.seq
     </select>
+    <select id="intakeOrigin" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$Origin">
+        SELECT source_key, source_ref, request_hash, copy_id, copy_version, revision_id
+        FROM kb_personal_question_intake WHERE owner_id=#{owner} AND source_key=#{key}
+    </select>
+    <insert id="bindOrigin">
+        INSERT INTO kb_personal_question_intake(owner_id,source_key,source_ref,request_hash,copy_id,copy_version,revision_id)
+        VALUES (#{owner},#{origin.sourceKey},#{origin.sourceRef},#{origin.requestHash},#{origin.copyId},
+                #{origin.copyVersion},#{origin.revisionId})
+        ON DUPLICATE KEY UPDATE source_key=source_key
+    </insert>
+    <insert id="insertDirect">
+        INSERT INTO kb_personal_question_copy(owner_id, intake_hash, title, subject, question_type,
+            stem_html, stem_text, answer_html, analysis_html)
+        VALUES (#{owner}, #{hash}, #{content.title}, #{subject}, #{type},
+            #{content.stemHtml}, #{content.stemText}, #{content.answerHtml}, #{content.analysisHtml})
+        ON DUPLICATE KEY UPDATE id=id
+    </insert>
+    <select id="lockDirect" resultType="com.ruoyi.knowledge.personalquestion.PersonalQuestionModels$CopyRow">
+        SELECT <include refid="copyColumns"/> FROM kb_personal_question_copy
+        WHERE owner_id=#{owner} AND intake_hash=#{hash} AND source_question_id IS NULL FOR UPDATE
+    </select>
+    <update id="updateDirectHash">
+        UPDATE kb_personal_question_copy SET intake_hash=#{hash}
+        WHERE owner_id=#{owner} AND id=#{id} AND source_question_id IS NULL
+    </update>
     <insert id="insertCopy">
         INSERT INTO kb_personal_question_copy(owner_id, source_question_id, source_row_version, title,
           subject, question_type, stem_html, stem_text, answer_html, analysis_html)

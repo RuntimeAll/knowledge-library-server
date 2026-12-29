@@ -9,6 +9,7 @@ import com.ruoyi.knowledge.layout.IKbRenderService;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Copy;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Edit;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Favorite;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Intake;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Page;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionService;
 import com.ruoyi.knowledge.storage.IKbAssetService;
@@ -74,6 +75,20 @@ public class PersonalQuestionController extends BaseController {
     @CoreApi(value = "personalQuestion.get", response = Copy.class, published = false)
     public AjaxResult get(@PathVariable long copyId) {
         return success(service.get(copyId));
+    }
+
+    @PostMapping("/intake")
+    @Log(title = "个人题库直录", businessType = BusinessType.INSERT, isSaveRequestData = false,
+            isSaveResponseData = false)
+    @CoreApi(value = "personalQuestion.intake", response = Copy.class, published = false)
+    public AjaxResult intake(@Valid @RequestBody Intake request) {
+        return success(service.intake(request));
+    }
+
+    @GetMapping("/intake")
+    @CoreApi(value = "personalQuestion.intakeByKey", response = Copy.class, published = false)
+    public AjaxResult intakeByKey(@RequestParam String sourceKey) {
+        return success(service.intakeByKey(sourceKey));
     }
 
     @PostMapping("/copy/{publicId}")

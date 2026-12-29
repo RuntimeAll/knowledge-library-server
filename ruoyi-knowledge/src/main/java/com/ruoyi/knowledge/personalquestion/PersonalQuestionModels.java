@@ -1,6 +1,9 @@
 package com.ruoyi.knowledge.personalquestion;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.ruoyi.common.exception.ServiceException;
+import jakarta.validation.constraints.NotBlank;
 import com.ruoyi.knowledge.dto.QuestionRelationshipReview;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -14,12 +17,35 @@ public final class PersonalQuestionModels {
     private PersonalQuestionModels() {
     }
 
+    public static final String INTAKE_KEY = "[A-Za-z0-9_:.-]{1,160}";
+    private static final String CODE = "[A-Za-z][A-Za-z0-9_]{0,39}";
+    static final int MAX_HTML = 1_048_576;
+
+    public record Intake(
+            @NotNull @Pattern(regexp = INTAKE_KEY) String sourceKey,
+            @NotBlank @Size(max = 1000) String sourceRef,
+            @NotBlank @Size(max = 300) String title,
+            @NotNull @Pattern(regexp = CODE) String subject,
+            @NotNull @Pattern(regexp = CODE) String questionType,
+            @NotBlank @Size(max = MAX_HTML) String stemHtml,
+            @Size(max = MAX_HTML) String answerHtml,
+            @Size(max = MAX_HTML) String analysisHtml) {
+        @JsonAnySetter
+        public void rejectUnknown(String field, Object value) {
+            throw new ServiceException("个人题不接受额外字段", 400);
+        }
+    }
+
+    public record Origin(String sourceKey, String sourceRef, String requestHash,
+                         Long copyId, long copyVersion, long revisionId) {
+    }
+
     public record Edit(
             @NotNull @Pattern(regexp = "(0|[1-9][0-9]{0,18})") String rowVersion,
             @NotNull @Size(max = 300) String title,
-            @NotNull @Size(max = 65536) String stemHtml,
-            @Size(max = 65536) String answerHtml,
-            @Size(max = 65536) String analysisHtml) {
+            @NotNull @Size(max = MAX_HTML) String stemHtml,
+            @Size(max = MAX_HTML) String answerHtml,
+            @Size(max = MAX_HTML) String analysisHtml) {
     }
 
     public record RelationshipEdit(
@@ -51,7 +77,7 @@ public final class PersonalQuestionModels {
     }
 
     public record CopyRow(
-            long id, long sourceQuestionId, long rowVersion, String title, String subject,
+            long id, Long sourceQuestionId, long rowVersion, String title, String subject,
             String questionType, String stemHtml, String answerHtml, String analysisHtml,
             LocalDateTime createTime, LocalDateTime updateTime,
             Long contentRevisionId, boolean hasPoint, boolean hasPrimary) {

@@ -203,11 +203,15 @@ class CoreApiExportTest {
                 "GET /knowledge/personal-question/by-ids",
                 "GET /knowledge/personal-question/favorites",
                 "GET /knowledge/personal-question/favorites/status",
+                "GET /knowledge/personal-question/intake",
+                "GET /knowledge/personal-question/layout",
                 "GET /knowledge/personal-question/list",
                 "GET /knowledge/personal-question/{copyId}",
                 "GET /knowledge/personal-question/{copyId}/assets/{assetId}",
                 "PATCH /knowledge/personal-question/{copyId}",
                 "POST /knowledge/personal-question/copy/{publicId}",
+                "POST /knowledge/personal-question/intake",
+                "POST /knowledge/personal-question/layout",
                 "PUT /knowledge/personal-question/favorites/{publicId}",
                 "PUT /knowledge/personal-question/{copyId}");
         assertTrue(exported.containsAll(personalRoutes));

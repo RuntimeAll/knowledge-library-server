@@ -7,6 +7,7 @@ import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Content;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.CopyRow;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.FavoriteRow;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.SnapshotRow;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Origin;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
@@ -30,6 +31,17 @@ public interface PersonalQuestionMapper {
     SnapshotRow copySnapshot(@Param("owner") long owner, @Param("id") long id);
 
     List<ChapterName> copyChapterNames(@Param("owner") long owner, @Param("id") long id);
+
+    Origin intakeOrigin(@Param("owner") long owner, @Param("key") String key);
+
+    void bindOrigin(@Param("owner") long owner, @Param("origin") Origin origin);
+
+    void insertDirect(@Param("owner") long owner, @Param("hash") String hash, @Param("content") Content content,
+            @Param("subject") String subject, @Param("type") String type);
+
+    CopyRow lockDirect(@Param("owner") long owner, @Param("hash") String hash);
+
+    void updateDirectHash(@Param("owner") long owner, @Param("id") long id, @Param("hash") String hash);
 
     void insertCopy(@Param("owner") long owner, @Param("source") KbQuestion source);
 

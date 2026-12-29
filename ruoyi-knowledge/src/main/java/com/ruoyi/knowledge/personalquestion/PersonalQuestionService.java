@@ -19,6 +19,8 @@ import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Content;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Copy;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.CopyRow;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Edit;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Intake;
+import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Origin;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.Favorite;
 import com.ruoyi.knowledge.personalquestion.PersonalQuestionModels.FavoriteRow;
 import com.ruoyi.knowledge.review.KbQualityRead;
@@ -120,6 +122,68 @@ public class PersonalQuestionService {
         return copy(owner, saved);
     }
 
+    private static long intakeOwner(String key) {
+        long owner = currentOwner();
+        if (SecurityUtils.isAdmin(owner) || "yumi-materials".equals(SecurityUtils.getUsername())) {
+            throw new ServiceException("个人录题须使用本人的教师账号", 403);
+        }
+        if (key == null || !key.matches(PersonalQuestionModels.INTAKE_KEY)) {
+            throw new ServiceException("个人题来源键无效", 400);
+        }
+        return owner;
+    }
+
+    @Transactional(readOnly = true)
+    public Copy intakeByKey(String sourceKey) {
+        long owner = intakeOwner(sourceKey);
+        return intakeResult(owner, mapper.intakeOrigin(owner, sourceKey), null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Copy intake(Intake input) {
+        long owner = intakeOwner(input.sourceKey());
+        String request = PersonalIntakeContent.requestHash(input);
+        Origin existing = mapper.intakeOrigin(owner, input.sourceKey());
+        if (existing != null) return intakeResult(owner, existing, request);
+        Content data = new PersonalIntakeContent(html).prepare(input.title(), input.stemHtml(),
+                input.answerHtml(), input.analysisHtml());
+        String hash = PersonalIntakeContent.fingerprint(input.subject(), input.questionType(), data);
+        // Owner + content serializes repeat uploads, including submissions with different message keys.
+        mapper.insertDirect(owner, hash, data, input.subject(), input.questionType());
+        CopyRow saved = requireCopy(mapper.lockDirect(owner, hash));
+        Long revision = saved.contentRevisionId();
+        if (revision == null) {
+            var snapshot = PersonalQuestionSnapshot.withIdentity(PersonalQuestionSnapshot.intake(input, data),
+                    saved.id(), saved.rowVersion());
+            revision = sharedContent.savePersonal(saved.id(), saved.rowVersion(), snapshot,
+                    PersonalQuestionSnapshot.stemHash(data.stemHtml()), List.of(), SecurityUtils.getUsername());
+        }
+        mapper.bindOrigin(owner, new Origin(input.sourceKey(), input.sourceRef(), request, saved.id(),
+                saved.rowVersion(), revision));
+        // A competing transaction may already own this key. A mismatch rolls back our private insert.
+        return intakeResult(owner, mapper.intakeOrigin(owner, input.sourceKey()), request);
+    }
+
+    private Copy intakeResult(long owner, Origin origin, String request) {
+        if (origin == null || origin.copyId() == null) {
+            throw new ServiceException("个人题目不存在", 404);
+        }
+        if (request != null && !request.equals(origin.requestHash())) {
+            throw new ServiceException("来源键已用于另一份内容，请读回原题按版本修订", 409);
+        }
+        CopyRow row = requireCopy(request == null ? mapper.copy(owner, origin.copyId())
+                : mapper.lockCopy(owner, origin.copyId()));
+        if (row.sourceQuestionId() != null) throw conflict();
+        Copy result = copy(owner, row);
+        if (result.questionV2() == null || !result.questionV2().isObject()) throw conflict();
+        // Show the requested source, including the original revision, without rewriting the saved snapshot.
+        ((tools.jackson.databind.node.ObjectNode) result.questionV2()).withObjectProperty("sourceSnapshot")
+                .put("sourceKey", origin.sourceKey()).put("sourceRef", origin.sourceRef())
+                .put("intakeRowVersion", Long.toString(origin.copyVersion()))
+                .put("intakeRevisionId", Long.toString(origin.revisionId()));
+        return result;
+    }
+
     @Transactional
     public Copy updateCopy(long id, Edit edit) {
         long owner = currentOwner();
@@ -130,18 +194,17 @@ public class PersonalQuestionService {
             throw new ServiceException("题目名称不能为空", 400);
         }
         List<Long> assets = mapper.copyAssets(owner, List.of(id)).stream().map(AssetRef::assetId).toList();
-        Set<String> assetIds = assets.stream().map(String::valueOf).collect(Collectors.toUnmodifiableSet());
-        String stem = part(edit.stemHtml(), current.stemHtml(), "stem", assetIds);
-        if (stem == null) {
-            throw new ServiceException("副本题干不能为空", 400);
+        Content content = current.sourceQuestionId() == null
+                ? new PersonalIntakeContent(html).prepare(title, edit.stemHtml(), edit.answerHtml(), edit.analysisHtml())
+                : editedCopy(current, edit, title, assets);
+        if (current.sourceQuestionId() == null) {
+            try {
+                mapper.updateDirectHash(owner, id,
+                        PersonalIntakeContent.fingerprint(current.subject(), current.questionType(), content));
+            } catch (DuplicateKeyException duplicate) {
+                throw new ServiceException("修改后的内容与本人另一题相同", 409);
+            }
         }
-        String answer = part(edit.answerHtml(), current.answerHtml(), "answer", assetIds);
-        String analysis = part(edit.analysisHtml(), current.analysisHtml(), "analysis", assetIds);
-        Element stemBody = Jsoup.parseBodyFragment(stem).body();
-        if (stemBody.text().isBlank() && stemBody.selectFirst("img,svg,[data-latex]") == null) {
-            throw new ServiceException("副本题干不能为空", 400);
-        }
-        var content = new Content(title, stem, stemBody.text(), answer, analysis);
         var stored = mapper.copySnapshot(owner, id);
         var snapshot = stored == null ? null : PersonalQuestionSnapshot.parse(stored.snapshot());
         if (snapshot != null) {
@@ -154,7 +217,7 @@ public class PersonalQuestionService {
         if (snapshot != null) {
             sharedContent.savePersonal(id, saved.rowVersion(),
                     PersonalQuestionSnapshot.withIdentity(snapshot, id, saved.rowVersion()),
-                    PersonalQuestionSnapshot.stemHash(stem), assets, SecurityUtils.getUsername());
+                    PersonalQuestionSnapshot.stemHash(content.stemHtml()), assets, SecurityUtils.getUsername());
         }
         return copy(owner, saved);
     }
@@ -248,6 +311,21 @@ public class PersonalQuestionService {
         }
     }
 
+    private Content editedCopy(CopyRow current, Edit edit, String title, List<Long> assets) {
+        Set<String> assetIds = assets.stream().map(String::valueOf).collect(Collectors.toUnmodifiableSet());
+        String stem = part(edit.stemHtml(), current.stemHtml(), "stem", assetIds);
+        if (stem == null) {
+            throw new ServiceException("副本题干不能为空", 400);
+        }
+        String answer = part(edit.answerHtml(), current.answerHtml(), "answer", assetIds);
+        String analysis = part(edit.analysisHtml(), current.analysisHtml(), "analysis", assetIds);
+        Element stemBody = Jsoup.parseBodyFragment(stem).body();
+        if (stemBody.text().isBlank() && stemBody.selectFirst("img,svg,[data-latex]") == null) {
+            throw new ServiceException("副本题干不能为空", 400);
+        }
+        return new Content(title, stem, stemBody.text(), answer, analysis);
+    }
+
     private String part(String value, String current, String kind, Set<String> assetIds) {
         if (value == null || value.isBlank()) {
             return null;
@@ -305,7 +383,7 @@ public class PersonalQuestionService {
                 .map(asset -> Long.toString(asset.assetId())).toList();
         var stored = mapper.copySnapshot(owner, row.id());
         if (stored == null) {
-            return new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()), Long.toString(row.rowVersion()),
+            return new Copy(Long.toString(row.id()), Objects.toString(row.sourceQuestionId(), null), Long.toString(row.rowVersion()),
                     row.title(), row.subject(), row.questionType(), row.stemHtml(), row.answerHtml(), row.analysisHtml(),
                     assets, row.createTime(), row.updateTime(), null, null, null, List.of(),
                     QuestionRelationshipReview.from(true, false, null, null));
@@ -314,7 +392,7 @@ public class PersonalQuestionService {
                 row.id(), row.rowVersion());
         var names = record.path("metadata").path("chapterRefs").isArray() && SecurityUtils.hasPermi("knowledge:outline:query")
                 ? mapper.copyChapterNames(owner, row.id()) : List.<PersonalQuestionModels.ChapterName>of();
-        return new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()), Long.toString(row.rowVersion()),
+        return new Copy(Long.toString(row.id()), Objects.toString(row.sourceQuestionId(), null), Long.toString(row.rowVersion()),
                 row.title(), row.subject(), row.questionType(), row.stemHtml(), row.answerHtml(), row.analysisHtml(),
                 assets, row.createTime(), row.updateTime(), Long.toString(stored.revisionId()),
                 record, record.get("metadata"), names,
@@ -329,7 +407,7 @@ public class PersonalQuestionService {
         Map<Long, List<String>> assets = mapper.copyAssets(owner, rows.stream().map(CopyRow::id).toList())
                 .stream().collect(Collectors.groupingBy(AssetRef::copyId,
                         Collectors.mapping(a -> Long.toString(a.assetId()), Collectors.toList())));
-        return rows.stream().map(row -> new Copy(Long.toString(row.id()), Long.toString(row.sourceQuestionId()),
+        return rows.stream().map(row -> new Copy(Long.toString(row.id()), Objects.toString(row.sourceQuestionId(), null),
                 Long.toString(row.rowVersion()), row.title(), row.subject(), row.questionType(), row.stemHtml(),
                 row.answerHtml(), row.analysisHtml(), assets.getOrDefault(row.id(), List.of()),
                 row.createTime(), row.updateTime(),
