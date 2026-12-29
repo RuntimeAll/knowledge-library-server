@@ -17,7 +17,7 @@ public class PersonalLayoutController extends BaseController {
     @PostMapping
     @CoreApi(value = "personalQuestion.layoutSave", response = PersonalLayoutService.Edition.class, published = false)
     public AjaxResult save(@RequestBody PersonalLayoutService.Request body) {
-        return success(service.put(body));
+        return AjaxResult.error(410, "整版原稿仅保存在本地，请逐题录入个人题库");
     }
 
     @GetMapping

@@ -91,6 +91,22 @@ public class PersonalQuestionController extends BaseController {
         return success(service.intakeByKey(sourceKey));
     }
 
+    @GetMapping("/intake/originals")
+    @CoreApi(value = "personalQuestion.originals", response = Copy.class, published = false, shape = CoreApi.Shape.ARRAY,
+            queryFields = {"sourceDigest"})
+    public AjaxResult originals(@RequestParam String sourceDigest) {
+        return success(service.originals(sourceDigest));
+    }
+
+    @PostMapping("/intake/merge")
+    @Log(title = "归并本人解题记录", businessType = BusinessType.UPDATE, isSaveRequestData = false,
+            isSaveResponseData = false)
+    @CoreApi(value = "personalQuestion.merge", response = Copy.class, published = false,
+            queryFields = {"originalKey", "solvedKey"})
+    public AjaxResult merge(@RequestParam String originalKey, @RequestParam String solvedKey) {
+        return success(service.mergeIntakes(originalKey, solvedKey));
+    }
+
     @PostMapping("/copy/{publicId}")
     @Log(title = "创建个人题目副本", businessType = BusinessType.INSERT, isSaveRequestData = false,
             isSaveResponseData = false)

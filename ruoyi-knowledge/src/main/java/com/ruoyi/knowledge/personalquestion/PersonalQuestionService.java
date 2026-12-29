@@ -147,21 +147,38 @@ public class PersonalQuestionService {
         if (existing != null) return intakeResult(owner, existing, request);
         Content data = new PersonalIntakeContent(html).prepare(input.title(), input.stemHtml(),
                 input.answerHtml(), input.analysisHtml());
-        String hash = PersonalIntakeContent.fingerprint(input.subject(), input.questionType(), data);
-        // Owner + content serializes repeat uploads, including submissions with different message keys.
-        mapper.insertDirect(owner, hash, data, input.subject(), input.questionType());
-        CopyRow saved = requireCopy(mapper.lockDirect(owner, hash));
-        Long revision = saved.contentRevisionId();
-        if (revision == null) {
-            var snapshot = PersonalQuestionSnapshot.withIdentity(PersonalQuestionSnapshot.intake(input, data),
-                    saved.id(), saved.rowVersion());
-            revision = sharedContent.savePersonal(saved.id(), saved.rowVersion(), snapshot,
-                    PersonalQuestionSnapshot.stemHash(data.stemHtml()), List.of(), SecurityUtils.getUsername());
-        }
-        mapper.bindOrigin(owner, new Origin(input.sourceKey(), input.sourceRef(), request, saved.id(),
-                saved.rowVersion(), revision));
+        new PersonalIntakeWriter(mapper, sharedContent).store(owner, input, data, request);
         // A competing transaction may already own this key. A mismatch rolls back our private insert.
         return intakeResult(owner, mapper.intakeOrigin(owner, input.sourceKey()), request);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Copy mergeIntakes(String originalKey, String solvedKey) {
+        long owner = intakeOwner(originalKey);
+        intakeOwner(solvedKey);
+        new PersonalIntakeWriter(mapper, sharedContent).merge(owner, mapper.intakeOrigin(owner, originalKey),
+                mapper.intakeOrigin(owner, solvedKey));
+        return intakeResult(owner, mapper.intakeOrigin(owner, originalKey), null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Copy> originals(String sourceDigest) {
+        PersonalIntakeWriter.digest(sourceDigest);
+        long owner = intakeOwner(sourceDigest);
+        var sources = new java.util.LinkedHashMap<Long, Origin>();
+        for (Origin origin : mapper.originalSources(owner, sourceDigest, null)) {
+            sources.putIfAbsent(origin.copyId(), origin);
+        }
+        if (sources.isEmpty()) return List.of();
+        if (sources.size() > MAX_PAGE_SIZE) throw new ServiceException("单批原题查询最多100题", 400);
+        List<Long> ids = List.copyOf(sources.keySet());
+        var snapshots = mapper.activeSnapshots(owner, ids).stream().collect(Collectors.toMap(
+                PersonalQuestionModels.SnapshotRow::revisionId, Function.identity()));
+        return mapper.copiesByIds(owner, ids).stream().map(row -> {
+            var stored = snapshots.get(row.contentRevisionId());
+            if (row.sourceQuestionId() != null || stored == null) throw conflict();
+            return sourceView(detailed(row, List.of(), stored, List.of()), sources.get(row.id()));
+        }).toList();
     }
 
     private Copy intakeResult(long owner, Origin origin, String request) {
@@ -174,7 +191,10 @@ public class PersonalQuestionService {
         CopyRow row = requireCopy(request == null ? mapper.copy(owner, origin.copyId())
                 : mapper.lockCopy(owner, origin.copyId()));
         if (row.sourceQuestionId() != null) throw conflict();
-        Copy result = copy(owner, row);
+        return sourceView(copy(owner, row), origin);
+    }
+
+    private Copy sourceView(Copy result, Origin origin) {
         if (result.questionV2() == null || !result.questionV2().isObject()) throw conflict();
         // Show the requested source, including the original revision, without rewriting the saved snapshot.
         ((tools.jackson.databind.node.ObjectNode) result.questionV2()).withObjectProperty("sourceSnapshot")
@@ -197,16 +217,18 @@ public class PersonalQuestionService {
         Content content = current.sourceQuestionId() == null
                 ? new PersonalIntakeContent(html).prepare(title, edit.stemHtml(), edit.answerHtml(), edit.analysisHtml())
                 : editedCopy(current, edit, title, assets);
+        var stored = mapper.copySnapshot(owner, id);
+        var snapshot = stored == null ? null : PersonalQuestionSnapshot.parse(stored.snapshot());
         if (current.sourceQuestionId() == null) {
+            var source = PersonalIntakeWriter.reference(snapshot == null ? null :
+                    snapshot.path("sourceSnapshot").path("sourceRef").asString(""));
             try {
                 mapper.updateDirectHash(owner, id,
-                        PersonalIntakeContent.fingerprint(current.subject(), current.questionType(), content));
+                        PersonalIntakeWriter.identity(current.subject(), current.questionType(), content, source));
             } catch (DuplicateKeyException duplicate) {
                 throw new ServiceException("修改后的内容与本人另一题相同", 409);
             }
         }
-        var stored = mapper.copySnapshot(owner, id);
-        var snapshot = stored == null ? null : PersonalQuestionSnapshot.parse(stored.snapshot());
         if (snapshot != null) {
             PersonalQuestionSnapshot.update(snapshot, current, content);
         }
@@ -392,6 +414,18 @@ public class PersonalQuestionService {
                 row.id(), row.rowVersion());
         var names = record.path("metadata").path("chapterRefs").isArray() && SecurityUtils.hasPermi("knowledge:outline:query")
                 ? mapper.copyChapterNames(owner, row.id()) : List.<PersonalQuestionModels.ChapterName>of();
+        return renderCopy(row, assets, stored, names, record);
+    }
+
+    private Copy detailed(CopyRow row, List<String> assets, PersonalQuestionModels.SnapshotRow stored,
+            List<PersonalQuestionModels.ChapterName> names) {
+        var record = PersonalQuestionSnapshot.withIdentity(PersonalQuestionSnapshot.parse(stored.snapshot()),
+                row.id(), row.rowVersion());
+        return renderCopy(row, assets, stored, names, record);
+    }
+
+    private Copy renderCopy(CopyRow row, List<String> assets, PersonalQuestionModels.SnapshotRow stored,
+            List<PersonalQuestionModels.ChapterName> names, tools.jackson.databind.node.ObjectNode record) {
         return new Copy(Long.toString(row.id()), Objects.toString(row.sourceQuestionId(), null), Long.toString(row.rowVersion()),
                 row.title(), row.subject(), row.questionType(), row.stemHtml(), row.answerHtml(), row.analysisHtml(),
                 assets, row.createTime(), row.updateTime(), Long.toString(stored.revisionId()),

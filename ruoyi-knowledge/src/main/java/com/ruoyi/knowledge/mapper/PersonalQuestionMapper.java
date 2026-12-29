@@ -36,6 +36,18 @@ public interface PersonalQuestionMapper {
 
     void bindOrigin(@Param("owner") long owner, @Param("origin") Origin origin);
 
+    List<SnapshotRow> activeSnapshots(@Param("owner") long owner, @Param("ids") List<Long> ids);
+
+    List<Origin> originalSources(@Param("owner") long owner, @Param("digest") String digest,
+            @Param("copyId") Long copyId);
+
+    List<Origin> directSources(@Param("owner") long owner, @Param("id") long id);
+
+    int relocateSource(@Param("owner") long owner, @Param("key") String key, @Param("old") long oldId,
+            @Param("id") long id, @Param("version") long version, @Param("revision") long revision);
+
+    boolean hasDerived(@Param("owner") long owner, @Param("id") long id);
+
     void insertDirect(@Param("owner") long owner, @Param("hash") String hash, @Param("content") Content content,
             @Param("subject") String subject, @Param("type") String type);
 

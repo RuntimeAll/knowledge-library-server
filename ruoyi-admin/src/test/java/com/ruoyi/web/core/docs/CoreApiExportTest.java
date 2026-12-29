@@ -204,6 +204,8 @@ class CoreApiExportTest {
                 "GET /knowledge/personal-question/favorites",
                 "GET /knowledge/personal-question/favorites/status",
                 "GET /knowledge/personal-question/intake",
+                "GET /knowledge/personal-question/intake/originals",
+                "POST /knowledge/personal-question/intake/merge",
                 "GET /knowledge/personal-question/layout",
                 "GET /knowledge/personal-question/list",
                 "GET /knowledge/personal-question/{copyId}",

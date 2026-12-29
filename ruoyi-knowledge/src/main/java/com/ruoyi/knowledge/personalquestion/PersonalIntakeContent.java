@@ -34,8 +34,8 @@ final class PersonalIntakeContent {
     }
 
     static String fingerprint(String subject, String questionType, Content data) {
-        String fields = JSON.writeValueAsString(Arrays.asList(subject, questionType, data.stemHtml(),
-                data.answerHtml(), data.analysisHtml()));
+        // Preserve the historical unanswered hash, even when the answer arrives first.
+        String fields = JSON.writeValueAsString(Arrays.asList(subject, questionType, data.stemHtml(), null, null));
         return PersonalQuestionSnapshot.stemHash(fields);
     }
 
