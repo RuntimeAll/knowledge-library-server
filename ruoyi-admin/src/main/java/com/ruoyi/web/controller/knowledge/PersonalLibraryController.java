@@ -6,6 +6,7 @@ import com.ruoyi.knowledge.personallibrary.LibraryModels.BootstrapResult;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Changes;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Commit;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Completed;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Companion;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Copy;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.FromProduct;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.NewDraft;
@@ -110,6 +111,11 @@ public class PersonalLibraryController {
     @CoreApi(value="personalLibrary.copy",response=Receipt.class,published=false)
     public AjaxResult copy(@RequestBody Copy body){
         return AjaxResult.success(service.transact("items/copy",null,body));
+    }
+    @PostMapping("/editions/{edition}/companion")
+    @CoreApi(value="personalLibrary.companion",response=Receipt.class,published=false)
+    public AjaxResult companion(@PathVariable String edition,@RequestBody Companion body){
+        return AjaxResult.success(service.transact("companion",edition,body));
     }
     @PostMapping("/editions/{edition}/answers")
     @CoreApi(value="personalLibrary.answers",response=Receipt.class,published=false)

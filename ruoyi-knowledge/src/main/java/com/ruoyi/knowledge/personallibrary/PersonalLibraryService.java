@@ -12,6 +12,7 @@ import com.ruoyi.knowledge.personallibrary.LibraryModels.BootstrapResult;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Changes;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Commit;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Completed;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Companion;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Copy;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Draft;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.FromProduct;
@@ -157,6 +158,7 @@ public class PersonalLibraryService {
                 case "items" -> editions.create(t,(NewItem)request);
                 case "items/editions" -> editions.append(t,target,(NewEdition)request);
                 case "items/copy" -> editions.copy(t,(Copy)request);
+                case "companion" -> editions.companion(t,target,(Companion)request);
                 case "answers" -> editions.assign(t,target,(SetAnswers)request);
                 case "items/from-product" -> sources.join(t,(FromProduct)request);
                 case "drafts" -> createDraft(t,(NewDraft)request);

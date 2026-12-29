@@ -92,6 +92,11 @@ final class ShelfPaths {
 
     static String folder(LibraryTransaction tx, List<ShelfNode> path) {
         check(!path.isEmpty(), "资料尚未设置学科，请先在书架补齐", 409);
+        // Retain the full shelf path for browsing. Only personal filing stops at the first chapter.
+        if (path.size() > 3 && path.get(0).id().startsWith("subject:")
+                && path.get(1).id().startsWith("outline:") && path.get(2).id().startsWith(path.get(1).id() + ":")) {
+            path = path.subList(0, 3);
+        }
         var folders = tx.folders();
         Map<String, Folder> byId = new HashMap<>();
         Map<String, Folder> bySource = new HashMap<>();
@@ -114,26 +119,31 @@ final class ShelfPaths {
             }
         }
         for (var node : path.subList(start, path.size())) {
-            Folder found = null;
-            boolean recycled = false;
-            for (var folder : folders) {
-                if (folder.outlineSourceKey != null || !Objects.equals(parent, folder.parentId)
-                        || !node.name().equals(folder.name)) { continue; }
-                if (folder.trashedAt != null) { recycled = true; }
-                else {
-                    check(found == null, "同一位置有多个同名目录，请先整理", 409);
-                    found = folder;
-                }
-            }
-            if (found == null) {
-                check(!recycled, "请先从回收站恢复目录", 409);
-                found = tx.createFolder(uuid(), parent, node.name(), node.id());
-            } else {
-                found.outlineSourceKey = node.id();
-                tx.save(found);
-            }
-            parent = found.folderId;
+            parent = bindOrCreate(tx, folders, parent, node).folderId;
         }
         return parent;
+    }
+
+    // Both entry points adopt a single unbound directory at this location, never an arbitrary namesake.
+    static Folder bindOrCreate(LibraryTransaction tx, List<Folder> folders, String parent, ShelfNode node) {
+        Folder found = null;
+        boolean recycled = false;
+        for (var folder : folders) {
+            if (folder.outlineSourceKey != null || !Objects.equals(parent, folder.parentId)
+                    || !node.name().equals(folder.name)) { continue; }
+            if (folder.trashedAt != null) { recycled = true; }
+            else {
+                check(found == null, "同一位置有多个同名目录，请先整理", 409);
+                found = folder;
+            }
+        }
+        if (found == null) {
+            check(!recycled, "请先从回收站恢复目录", 409);
+            found = tx.createFolder(uuid(), parent, node.name(), node.id());
+        } else {
+            found.outlineSourceKey = node.id();
+            tx.save(found);
+        }
+        return found;
     }
 }

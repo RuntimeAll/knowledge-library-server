@@ -53299,6 +53299,112 @@
         "edition": "请求的具体版次标识。"
       }
     },
+    "personalLibrary.companion": {
+      "group": "asset",
+      "action": "WRITE",
+      "summary": "上传或更换单个答案或解析",
+      "responsibility": "在本人指定 PDF 版次维护一个配套，校验原件摘要与当前答案配置。保留其他附件与手写。",
+      "prdRefs": [
+        "PRD-115-26"
+      ],
+      "contractRefs": [
+        "backend/docs/no225-personal-library.md",
+        ".prd_ccw/PRD-115/PRD-115-01-个人资料文件与可编辑笔迹同步/03-需求计划.md#接口清单"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list')",
+      "invocationRules": {
+        "pagination": "单次返回，不含续页。",
+        "limits": "限当前登录账号。文件长度受存储上限约束，标识最长 128 个字符。",
+        "idempotency": "同一有效操作和 opId 返回原回执。",
+        "concurrency": "按身份和空间串行校验，冲突保留原数据。",
+        "partialSuccess": "单次请求独立处理，已封存上传不代表已关联。",
+        "recovery": "网络中断后保留原始请求，核对登录身份再重试。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "登录失效",
+          "message": "登录失效",
+          "retryable": false,
+          "recovery": "重新登录本人账号。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "空间或资料未授权",
+          "message": "空间或资料未授权",
+          "retryable": false,
+          "recovery": "核对当前身份和角色权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "文件不存在或无有效关联",
+          "message": "文件不存在或无有效关联",
+          "retryable": false,
+          "recovery": "刷新本人清单，检查回收状态。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "操作内容或起始版本冲突",
+          "message": "操作内容或起始版本冲突",
+          "retryable": false,
+          "recovery": "保留本地数据，读取当前版本并确认差异。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数或文件类型无效",
+          "message": "参数或文件类型无效",
+          "retryable": false,
+          "recovery": "核对标识、内容类型及必需字段。"
+        }
+      ],
+      "requestExample": {
+        "spaceId": "space-1",
+        "deviceId": "pad-1",
+        "opId": "operation-1",
+        "baseSetId": "set-1",
+        "itemId": "file-1",
+        "slot": "ANSWER_INLINE",
+        "blobId": "upload-2",
+        "mainSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "itemId": "file-1",
+          "editionId": "version-1",
+          "answerSetId": "set-2",
+          "spaceId": "space-1",
+          "opId": "operation-1",
+          "seq": "2"
+        }
+      },
+      "failureExample": {
+        "code": 403,
+        "msg": "当前账号与空间不匹配"
+      },
+      "parameterDescriptions": {
+        "code": "业务返回码。",
+        "msg": "操作说明。",
+        "data": "该操作的回执或查询结果。",
+        "spaceId": "从当前账号初始化回执获得的空间。",
+        "deviceId": "操作设备稳定标识。",
+        "opId": "同一请求重试时保持不变的操作号。",
+        "baseSetId": "首次明确传 null，后续传当前答案配置 ID。",
+        "edition": "请求的具体版次标识。",
+        "itemId": "题面所属的个人资料标识。",
+        "slot": "ANSWER_ONLY 为答案，ANSWER_INLINE 为解析。",
+        "blobId": "已上传并校验的本人 PDF。",
+        "sha256": "本次配套 PDF 的 SHA-256。",
+        "mainSha256": "当前版次题面的 SHA-256。"
+      }
+    },
     "personalLibrary.shelf": {
       "group": "asset",
       "action": "READ",

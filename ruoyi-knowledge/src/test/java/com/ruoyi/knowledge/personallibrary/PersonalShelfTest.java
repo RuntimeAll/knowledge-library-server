@@ -150,9 +150,12 @@ class PersonalShelfTest {
         assertEquals("subject:MATH", subject.outlineSourceKey);
         folders.get(2).name = "自定义";
         folders.get(2).parentId = null;
-        ShelfPaths.folder(tx, path(scope(2)));
-        assertEquals(4, folders.size());
-        assertEquals(chapter, folders.get(3).parentId);
+        assertEquals(chapter, ShelfPaths.folder(tx, path(scope(2))));
+        assertEquals(3, folders.size());
+        // Existing subfolders and their contents survive the new filing policy.
+        var legacy=tx.createFolder("section",chapter,"数轴","outline:34:2");
+        assertEquals(chapter, ShelfPaths.folder(tx, path(scope(2))));
+        assertEquals(chapter, legacy.parentId);
         folders.get(2).trashedAt = "now";
         assertThrows(ServiceException.class, () -> ShelfPaths.folder(tx, path(scope(2))));
         assertEquals(4, folders.size());
@@ -173,8 +176,8 @@ class PersonalShelfTest {
         }
         var selection = PersonalShelf.project(work, List.of(scope(2)), tree, all);
         var receipt = sources.follow(tx, selection);
-        assertEquals(4, folders.size());
-        assertEquals(folders.get(3).folderId, receipt.folderId);
+        assertEquals(3, folders.size());
+        assertEquals(folders.get(2).folderId, receipt.folderId);
         assertEquals("练习", receipt.typeCode);
         assertEquals(1, items.size());
         assertEquals(2, editions.size());

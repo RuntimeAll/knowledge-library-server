@@ -9,6 +9,7 @@ import static com.ruoyi.knowledge.personallibrary.LibraryData.type;
 import static com.ruoyi.knowledge.personallibrary.LibraryData.uuid;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.AnswerSet;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Companion;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Copy;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Edition;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.FileRef;
@@ -67,6 +68,33 @@ final class PersonalEditions {
         set.answerSetId=uuid();set.editionId=e.editionId;set.previousSetId=e.answerSetId;set.files=List.copyOf(files);
         t.save(set);e.answerSetId=set.answerSetId;e.files=set.files;
     }
+    // One personal PDF, one immutable base, one slot. The owner lock also covers publishing the set.
+    Receipt companion(LibraryTransaction t,String edition,Companion r){
+        String role=oneOf(r.slot,"ANSWER_ONLY","ANSWER_INLINE");
+        Item item=t.item(id(r.itemId));
+        check("PDF".equals(item.format),"请选择个人资料中的 PDF",400);
+        Edition e=t.edition(id(edition));
+        check(item.itemId.equals(e.itemId),"文件与版次不匹配",409);
+        check(!"RECYCLED".equals(e.retentionState),"请先恢复本版资料",409);
+        check(r.setPresent && Objects.equals(r.baseSetId,e.answerSetId),"答案配置已更新，请刷新后重试",409);
+        String original=main(e).sha256();
+        check(original!=null && original.equals(r.mainSha256),"指定题面不匹配",409);
+        var file=blobs.require(t.space,id(r.blobId),"PDF");
+        check(file.hash().equals(r.sha256) && "application/pdf".equals(file.mime()),"配套文件摘要或格式不匹配",409);
+        check(!original.equals(file.hash()),"请勿将题面作为配套",400);
+        var part=new Slot(role,file.id(),null,file.hash(),Long.toString(file.size()),null,file.mime(),e.itemId,e.editionId);
+        var files=new ArrayList<>(e.files);
+        var prior=files.stream().filter(s->role.equals(s.slot())).findFirst();
+        if(prior.isPresent()){
+            if(part.equals(prior.get()) && e.answerSetId!=null) { return Receipt.of(e); }
+            files.set(files.indexOf(prior.get()),part);
+        } else { files.add(part); }
+        saveAnswers(t,e,files);
+        t.save(e);
+        blobs.syncEdition(t.space,e);
+        return Receipt.of(e);
+    }
+
     Receipt assign(LibraryTransaction t,String edition,SetAnswers r){
         var e=t.edition(edition);t.item(e.itemId);
         check(!"RECYCLED".equals(e.retentionState),"请先恢复本版资料",409);

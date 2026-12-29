@@ -108,6 +108,9 @@ public final class LibraryModels {
     }
     public record FileRef(String itemId,String editionId) {}
     public record Answer(String slot,String itemId,String editionId) {}
+    public static final class Companion extends WithAnswers {
+        public String itemId, slot, blobId, sha256, mainSha256;
+    }
     public static final class SetAnswers extends WithAnswers {
         public List<Answer> answers;
     }

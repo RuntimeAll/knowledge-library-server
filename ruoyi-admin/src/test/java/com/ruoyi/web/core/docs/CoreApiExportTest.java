@@ -245,6 +245,7 @@ class CoreApiExportTest {
                 "POST /knowledge/personal-library/items/{itemId}/editions",
                 "POST /knowledge/personal-library/items/copy",
                 "POST /knowledge/personal-library/editions/{edition}/answers",
+                "POST /knowledge/personal-library/editions/{edition}/companion",
                 "POST /knowledge/personal-library/items/from-product",
                 "POST /knowledge/personal-library/drafts",
                 "POST /knowledge/personal-library/drafts/{id}/revisions",
@@ -297,6 +298,10 @@ class CoreApiExportTest {
         JsonNode exportedSpec = json.readTree(Files.readString(specification));
         JsonNode library = exportedSpec.path("paths").path("/knowledge/personal-library/items/{itemId}/editions").path("post");
         assertEquals("personalLibrary.newEdition", library.path("operationId").asText());
+        var companion=exportedSpec.path("paths").path("/knowledge/personal-library/editions/{edition}/companion").path("post");
+        assertEquals("personalLibrary.companion",companion.path("operationId").asText());
+        assertEquals("@ss.hasPermi('knowledge:question:list')",companion.path("x-kb-permission-rule").asText());
+        assertEquals("PRD-115-26",companion.path("x-kb-prd-refs").get(0).asText());
         assertEquals("@ss.hasPermi('knowledge:question:list')", library.path("x-kb-permission-rule").asText());
         assertEquals("PRD-115-01", library.path("x-kb-prd-refs").path(0).asText());
         assertTrue(library.path("security").get(0).has("bearerAuth"));
@@ -663,6 +668,33 @@ class CoreApiExportTest {
                 new com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfPage(java.util.List.of(), 0, 1, 100));
         mvc.perform(get(route).header("Authorization", "Bearer isolated"))
                 .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.rows").isArray());
+    }
+
+    @Test
+    void companionIsPrivateAndBindsOnlyTheRouteEdition() throws Exception {
+        var route="/knowledge/personal-library/editions/v2/companion";
+        var body="""
+                {"opId":"o","spaceId":"mine","deviceId":"ipad","itemId":"file","slot":"ANSWER_INLINE",
+                 "baseSetId":null,"mainSha256":"main","sha256":"attachment","blobId":"b"}
+                """;
+        reset(tokens);
+        mvc.perform(post(route).contentType("application/json").content(body))
+                .andExpect(jsonPath("$.code").value(401));
+        authenticate(Set.of("knowledge:source:query"));
+        mvc.perform(post(route).header("Authorization","Bearer isolated").contentType("application/json").content(body))
+                .andExpect(jsonPath("$.code").value(403));
+        authenticate(Set.of("knowledge:question:list"));
+        var service=context.getBean(com.ruoyi.knowledge.personallibrary.PersonalLibraryService.class);
+        var out=new com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt();
+        out.itemId="file";out.editionId="v2";out.answerSetId="new";
+        when(service.transact(eq("companion"),eq("v2"),
+                argThat(r->r instanceof com.ruoyi.knowledge.personallibrary.LibraryModels.Companion c
+                        && "ANSWER_INLINE".equals(c.slot) && "main".equals(c.mainSha256) && "file".equals(c.itemId))))
+                .thenReturn(out);
+        mvc.perform(post(route).header("Authorization","Bearer isolated").contentType("application/json").content(body))
+                .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.editionId").value("v2"))
+                .andExpect(jsonPath("$.data.answerSetId").value("new"));
+        reset(tokens);
     }
 
     @Test

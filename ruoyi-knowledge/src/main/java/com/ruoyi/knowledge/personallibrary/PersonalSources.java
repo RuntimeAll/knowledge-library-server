@@ -43,9 +43,13 @@ final class PersonalSources {
         this.shelf=shelf;
         this.outlines=outlines;this.products=products;this.renders=renders;this.assets=assets;
     }
-    private String generated(LibraryTransaction t,String source,String parent,String name,Map<String,Folder> existing){
+    private String generated(LibraryTransaction t,String source,String parent,String name,Map<String,Folder> existing,
+                             java.util.List<Folder> folders){
         var row=existing.get(source);
-        if(row==null) { row=t.createFolder(uuid(),parent,name,source); }
+        if(row==null) {
+            row=ShelfPaths.bindOrCreate(t,folders,parent,new LibraryModels.ShelfNode(source,name));
+            existing.put(source,row);
+        }
         return row.trashedAt==null?row.folderId:null;
     }
     Receipt generate(LibraryTransaction t,Operation r){
@@ -57,26 +61,28 @@ final class PersonalSources {
               (r.textbookVersion==null || r.textbookVersion.equals(book.getTextbookVersion())),"教材与所选范围不符",409);
         String parent=optional(r.parentId);t.checkFolder(parent);
         Map<String,Folder> existing=new HashMap<>();
-        for(var row:t.folders()) { if(row.outlineSourceKey!=null) { existing.put(row.outlineSourceKey,row); } }
+        var folders=t.folders();
+        for(var row:folders) { if(row.outlineSourceKey!=null) { existing.put(row.outlineSourceKey,row); } }
         String subject=book.getSubject();
         String label=ShelfPaths.subjectName(subject);
-        if(parent==null) { parent=generated(t,"subject:"+subject,null,label,existing); }
+        if(parent==null) { parent=generated(t,"subject:"+subject,null,label,existing,folders); }
         check(parent!=null,"先恢复已回收的学科目录",409);
         String name=ShelfPaths.bookName(book.getGrade(),book.getTerm(),book.getTitle());
         String prefix="outline:"+book.getId();
-        String root=generated(t,prefix,parent,name,existing);
+        String root=generated(t,prefix,parent,name,existing,folders);
         check(root!=null,"先恢复已回收的册次",409);
-        Map<Long,String> parents=new HashMap<>();
-        parents.put(0L,root);
+        // Validate the original graph, but only materialize top-level chapters/units in the personal space.
+        Set<Long> parents=new HashSet<>();
+        parents.add(0L);
         var pending=new ArrayList<>(book.getNodes());
         pending.sort(Comparator.comparing(KbOutlineNode::getSortOrder,Comparator.nullsLast(Comparator.naturalOrder())));
         while(!pending.isEmpty()){
             int initial=pending.size();
             for(var it=pending.iterator();it.hasNext();){
                 var n=it.next(); Long relation=Objects.requireNonNullElse(n.getParentId(),0L);
-                if(!parents.containsKey(relation)) { continue; }
-                String destination=parents.get(relation);
-                parents.put(n.getId(),destination==null?null:generated(t,prefix+":"+n.getId(),destination,n.getTitle(),existing));
+                if(!parents.contains(relation)) { continue; }
+                check(n.getId()!=null && parents.add(n.getId()),"教材节点无效或重复，未创建",409);
+                if(relation==0L) { generated(t,prefix+":"+n.getId(),root,n.getTitle(),existing,folders); }
                 it.remove();
             }
             check(pending.size()<initial,"教材目录不完整，未创建",409);
