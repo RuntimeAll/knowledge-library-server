@@ -51453,6 +51453,248 @@
         "data": "本次查询或写入读回结果。"
       }
     },
+    "personalQuestion.teachingGet": {
+      "group": "question",
+      "action": "READ",
+      "summary": "核对本人题版的考点、教材与解法",
+      "responsibility": "仅查本人当前直录题及有效的章节、考点、解法与解答。缺关系时 linked=false，可选关联字段省略。",
+      "prdRefs": [
+        "PRD-117-02"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-117/PRD-117-02-批改全流程标准化/01-需求澄清.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "每次一题，无分页。",
+        "limits": "仅限本人飞书直录题。",
+        "idempotency": "只读。",
+        "concurrency": "同一事务核对当前题版与关联。",
+        "partialSuccess": "无部分提交。缺原始解析或复核时不记为已核解答。",
+        "recovery": "先 GET 核已办结果。版本冲突重新读回并按新版本复核。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        }
+      ],
+      "requestExample": {
+        "id": "31"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "questionId": "31",
+          "rowVersion": "1",
+          "contentRevisionId": "202",
+          "linked": true,
+          "kpId": "17",
+          "kpName": "两位数加法",
+          "kpVersion": "1",
+          "nodeId": "8",
+          "nodeName": "加法",
+          "nodeVersion": "1",
+          "outlineId": "4",
+          "outlineName": "小学数学",
+          "outlineVersion": "1",
+          "methodId": "2",
+          "methodCode": "MATH_ADD",
+          "methodName": "列竖式",
+          "definitionVersion": "1",
+          "evidenceRef": "growth:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "reviewRef": "growth:v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "solutionVerified": true
+        }
+      },
+      "failureExample": {
+        "code": 404,
+        "msg": "记录不存在"
+      },
+      "parameterDescriptions": {
+        "code": "业务状态码。",
+        "msg": "业务说明。",
+        "id": "本人飞书直录题的编号。",
+        "data.questionId": "本人直录题编号。",
+        "data.rowVersion": "当前行版。",
+        "data.contentRevisionId": "当前内容修订号。",
+        "data.linked": "当前三项关联完整且版本可用。",
+        "data.kpId": "考点编号。",
+        "data.kpName": "考点名称。",
+        "data.kpVersion": "考点行版。",
+        "data.nodeId": "所属章节编号。",
+        "data.nodeName": "章节名称。",
+        "data.nodeVersion": "章节行版。",
+        "data.outlineId": "教材编号。",
+        "data.outlineName": "教材名称。",
+        "data.outlineVersion": "教材行版。",
+        "data.methodId": "解法编号。",
+        "data.methodCode": "方法代码。",
+        "data.methodName": "解法名称。",
+        "data.definitionVersion": "解法定义版本。",
+        "data.evidenceRef": "独立提案证据引用。",
+        "data.reviewRef": "独立复核证据引用。",
+        "data.solutionVerified": "同题版解答及方法已核验。"
+      }
+    },
+    "personalQuestion.teachingApply": {
+      "group": "question",
+      "action": "WRITE",
+      "summary": "按独立审核结论关联本人题版",
+      "responsibility": "只处理本人飞书直录题。校验同版双签、归属、版本和有效定义，原子保留历史题版并记录三项关系。有已核且完整的原解答时另存同版解答凭据。",
+      "prdRefs": [
+        "PRD-117-02"
+      ],
+      "contractRefs": [
+        "docs/knowledge-api-contract.md#个人题库与收藏",
+        ".prd_ccw/PRD-117/PRD-117-02-批改全流程标准化/01-需求澄清.md"
+      ],
+      "permissionRule": "@ss.hasPermi('knowledge:question:list') and @ss.hasPermi('knowledge:question:query')",
+      "invocationRules": {
+        "pagination": "每次一题，无分页。",
+        "limits": "仅限本人飞书直录题。签名载荷最多 24576 字符，剩余有效期最多 900 秒。",
+        "idempotency": "相同提案与审核凭据在原题版重放只读回，不重复创建。",
+        "concurrency": "题目行和定义行加锁。版本与归属不符则拒绝。",
+        "partialSuccess": "无部分提交。缺原始解析或复核时不记为已核解答。",
+        "recovery": "先 GET 核已办结果。版本冲突重新读回并按新版本复核。"
+      },
+      "businessErrors": [
+        {
+          "httpStatus": 200,
+          "code": 401,
+          "condition": "未登录或登录过期",
+          "message": "身份认证失败",
+          "retryable": false,
+          "recovery": "当前账号重新登录。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "缺少操作对应的权限",
+          "message": "没有权限，请联系管理员授权",
+          "retryable": false,
+          "recovery": "核对账号当前角色及必要权限。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 400,
+          "condition": "参数不符合本操作的契约",
+          "message": "请求参数无效",
+          "retryable": false,
+          "recovery": "使用有效的分页、编号或版本。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 404,
+          "condition": "本人对象或指定可用公共题不存在",
+          "message": "记录不存在",
+          "retryable": false,
+          "recovery": "确认当前账号和记录来源，刷新后重试。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 409,
+          "condition": "客户端版本落后于服务端",
+          "message": "副本已变化，请刷新后重试",
+          "retryable": false,
+          "recovery": "读回本人的最新版本后重新操作。"
+        },
+        {
+          "httpStatus": 200,
+          "code": 403,
+          "condition": "签名、审核范围或本人归属不一致",
+          "message": "教学关联需有效的原提案和独立复核凭证",
+          "retryable": false,
+          "recovery": "核对账号与原题版，重新获得有效双签。"
+        }
+      ],
+      "requestExample": {
+        "id": "31",
+        "payload": "{\"questionId\":\"31\",\"rowVersion\":\"0\",\"contentRevisionId\":\"201\",\"kpId\":\"17\",\"kpVersion\":\"1\",\"nodeId\":\"8\",\"nodeVersion\":\"1\",\"outlineId\":\"4\",\"outlineVersion\":\"1\",\"methodId\":\"2\",\"methodCode\":\"MATH_ADD\",\"definitionVersion\":\"1\",\"evidenceRef\":\"growth:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"reviewRef\":\"growth:v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"solutionVerified\":true,\"ownerId\":\"7\",\"expires\":1798603200,\"scope\":\"link\"}",
+        "proposal": "示意：提案签名",
+        "review": "示意：独立复核签名"
+      },
+      "successExample": {
+        "code": 200,
+        "msg": "操作成功",
+        "data": {
+          "questionId": "31",
+          "rowVersion": "1",
+          "contentRevisionId": "202",
+          "linked": true,
+          "kpId": "17",
+          "kpName": "两位数加法",
+          "kpVersion": "1",
+          "nodeId": "8",
+          "nodeName": "加法",
+          "nodeVersion": "1",
+          "outlineId": "4",
+          "outlineName": "小学数学",
+          "outlineVersion": "1",
+          "methodId": "2",
+          "methodCode": "MATH_ADD",
+          "methodName": "列竖式",
+          "definitionVersion": "1",
+          "evidenceRef": "growth:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "reviewRef": "growth:v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "solutionVerified": true
+        }
+      },
+      "failureExample": {
+        "code": 409,
+        "msg": "副本已变化，请刷新后重试"
+      },
+      "parameterDescriptions": {
+        "code": "业务状态码。",
+        "msg": "业务说明。",
+        "id": "本人飞书直录题的编号。",
+        "data.questionId": "本人直录题编号。",
+        "data.rowVersion": "当前行版。",
+        "data.contentRevisionId": "当前内容修订号。",
+        "data.linked": "当前三项关联完整且版本可用。",
+        "data.kpId": "考点编号。",
+        "data.kpName": "考点名称。",
+        "data.kpVersion": "考点行版。",
+        "data.nodeId": "所属章节编号。",
+        "data.nodeName": "章节名称。",
+        "data.nodeVersion": "章节行版。",
+        "data.outlineId": "教材编号。",
+        "data.outlineName": "教材名称。",
+        "data.outlineVersion": "教材行版。",
+        "data.methodId": "解法编号。",
+        "data.methodCode": "方法代码。",
+        "data.methodName": "解法名称。",
+        "data.definitionVersion": "解法定义版本。",
+        "data.evidenceRef": "独立提案证据引用。",
+        "data.reviewRef": "独立复核证据引用。",
+        "data.solutionVerified": "同题版解答及方法已核验。",
+        "payload": "原样签名的 link 载荷，含 ownerId、questionId、题目及三项关联的编号与版本、审核引用、解答核验布尔值、expires 秒及 scope。",
+        "proposal": "原提案的 Ed25519 签名，Base64 编码。",
+        "review": "独立审核的 Ed25519 签名，Base64 编码。"
+      }
+    },
     "personalQuestion.reviseRelationships": {
       "group": "question",
       "action": "WRITE",

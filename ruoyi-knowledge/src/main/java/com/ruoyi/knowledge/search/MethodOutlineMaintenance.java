@@ -129,6 +129,12 @@ public final class MethodOutlineMaintenance {
     private record Key(long id, int version, long node) {}
     private record Proof(long book, long bv, long nv, Long kp, Long kv, String evidence) {}
 
+    // Independently reviewed positions have their own revision proof. MethodPositions checks
+    // every stamp on read. An automatic title sweep must never delete or rewrite that evidence.
+    static boolean reviewed(String evidence) {
+        return evidence != null && evidence.startsWith("growth:v1:");
+    }
+
     private void sync(List<Term> methods) {
         if (methods.isEmpty()) { return; }
         Map<Key,Proof> stored = new HashMap<>();
@@ -146,7 +152,9 @@ public final class MethodOutlineMaintenance {
             for (Link link : catalog.match(t)) {
                 Place p=link.place();
                 Proof proof=new Proof(p.book(),p.bookVersion(),p.nodeVersion(),p.kp(),p.kpVersion(),link.evidence());
-                if (!proof.equals(stored.remove(new Key(t.id(),t.version(),p.node())))) {
+                Proof previous = stored.remove(new Key(t.id(),t.version(),p.node()));
+                if (previous != null && reviewed(previous.evidence())) { continue; }
+                if (!proof.equals(previous)) {
                     writes.add(new Object[]{t.id(),t.version(),p.node(),p.book(),p.bookVersion(),p.nodeVersion(),
                         p.kp(),p.kpVersion(),link.evidence()});
                 }
@@ -156,16 +164,21 @@ public final class MethodOutlineMaintenance {
             INSERT INTO kb_method_outline_node
             (method_id,definition_version,node_id,outline_id,outline_version,node_version,kp_id,kp_version,evidence)
             VALUES (?,?,?,?,?,?,?,?,?) AS incoming ON DUPLICATE KEY UPDATE
-            outline_id=incoming.outline_id,outline_version=incoming.outline_version,node_version=incoming.node_version,
-            kp_id=incoming.kp_id,kp_version=incoming.kp_version,evidence=incoming.evidence
+            outline_id=IF(kb_method_outline_node.evidence LIKE 'growth:v1:%',kb_method_outline_node.outline_id,incoming.outline_id),
+            outline_version=IF(kb_method_outline_node.evidence LIKE 'growth:v1:%',kb_method_outline_node.outline_version,incoming.outline_version),
+            node_version=IF(kb_method_outline_node.evidence LIKE 'growth:v1:%',kb_method_outline_node.node_version,incoming.node_version),
+            kp_id=IF(kb_method_outline_node.evidence LIKE 'growth:v1:%',kb_method_outline_node.kp_id,incoming.kp_id),
+            kp_version=IF(kb_method_outline_node.evidence LIKE 'growth:v1:%',kb_method_outline_node.kp_version,incoming.kp_version),
+            evidence=IF(kb_method_outline_node.evidence LIKE 'growth:v1:%',kb_method_outline_node.evidence,incoming.evidence)
             """, writes); }
         // Never delete a newer version from a concurrent sweep or historical versions.
         Set<Key> current = new HashSet<>();
         for (Term t : methods) { current.add(new Key(t.id(),t.version(),0)); }
-        var obsolete = stored.keySet().stream().filter(k -> current.contains(new Key(k.id,k.version,0)))
+        var obsolete = stored.keySet().stream().filter(k -> !reviewed(stored.get(k).evidence()))
+                .filter(k -> current.contains(new Key(k.id,k.version,0)))
                 .map(k -> new Object[]{k.id,k.version,k.node}).toList();
         if (!obsolete.isEmpty()) { jdbc.batchUpdate("""
-            DELETE FROM kb_method_outline_node WHERE method_id=? AND definition_version=? AND node_id=?
+            DELETE FROM kb_method_outline_node WHERE method_id=? AND definition_version=? AND node_id=? AND evidence NOT LIKE 'growth:v1:%'
             """, obsolete); }
     }
 }

@@ -94,6 +94,12 @@ final class PersonalQuestionSnapshot {
     }
 
     static void update(ObjectNode record, CopyRow previous, Content edited) {
+        if (!Objects.equals(previous.stemHtml(), edited.stemHtml())
+                || !Objects.equals(previous.answerHtml(), edited.answerHtml())
+                || !Objects.equals(previous.analysisHtml(), edited.analysisHtml())
+                || !Objects.equals(previous.title(), edited.title())) {
+            PersonalTeachingRecord.invalidate(record, false);
+        }
         record.withObjectProperty("metadata").put("title", edited.title());
         if (!Objects.equals(previous.stemHtml(), edited.stemHtml())) {
             updateRegion(record, "stemHtml", edited.stemHtml());

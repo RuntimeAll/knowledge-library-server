@@ -264,6 +264,7 @@ public class PersonalQuestionService {
         if (!QuestionRelationshipRevision.replace(snapshot, edit.metadata(), reason)) {
             return copy(owner, current);
         }
+        PersonalTeachingRecord.invalidate(snapshot, true);
         if (mapper.touchCopy(owner, id, current.rowVersion()) != 1) {
             throw conflict();
         }
