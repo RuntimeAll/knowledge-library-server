@@ -13,6 +13,9 @@ import com.ruoyi.knowledge.personallibrary.LibraryModels.Outlines;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Revision;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Row;
+import com.ruoyi.knowledge.personallibrary.InboxModels.Entry;
+import com.ruoyi.knowledge.personallibrary.InboxModels.Page;
+import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,10 +69,63 @@ class PersonalLibraryRepository {
         check(!active||r.trashedAt==null,"请先恢复已回收的内容",409);
         return r;
     }
+    Entry delivery(String space, String deliveryId) {
+        var rows = db.query("SELECT payload FROM kb_personal_record WHERE space_id=? AND kind='inbox' AND record_id=?",
+                (r,n) -> read(r.getString(1), Entry.class), space, id(deliveryId));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    Page inbox(String space, int page, int size, String status, String resultId) {
+        check(page > 0 && page <= 100000 && size > 0 && size <= 100, "分页无效", 400);
+        var args = new ArrayList<Object>();
+        args.add(space);
+        var where = " FROM kb_personal_record WHERE space_id=? AND kind='inbox'";
+        if (status != null) {
+            where += " AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.status'))=?";
+            args.add(LibraryData.oneOf(status,"PENDING","IGNORED","SAVED"));
+        }
+        if (resultId != null) {
+            where += " AND record_id=?";
+            args.add(PersonalInbox.key(resultId));
+        }
+        long total = db.queryForObject("SELECT COUNT(*)" + where, Long.class, args.toArray());
+        args.add(size);
+        args.add((page-1)*size);
+        var rows = db.query("SELECT payload" + where + " ORDER BY changed_seq DESC,record_id DESC LIMIT ? OFFSET ?",
+                (r,n) -> read(r.getString(1), Entry.class), args.toArray());
+        return new Page(space, rows, total, page, size);
+    }
+
+    // An edition can be announced before its predecessor has been accepted. Repairs do not own it.
+    Entry announced(String space, String edition) {
+        var rows = db.query("""
+                SELECT payload FROM kb_personal_record WHERE space_id=? AND kind='inbox'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.editionId'))=?
+                    AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.mode')) IN ('CREATE','APPEND')
+                LIMIT 1
+                """, (r,n) -> read(r.getString(1), Entry.class), space, id(edition));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    void checkWork(String space, String workKey, String itemId, boolean create) {
+        var rows = db.query("""
+                SELECT JSON_UNQUOTE(JSON_EXTRACT(payload,'$.workKey')),JSON_UNQUOTE(JSON_EXTRACT(payload,'$.itemId'))
+                FROM kb_personal_record WHERE space_id=? AND kind='inbox'
+                    AND (JSON_UNQUOTE(JSON_EXTRACT(payload,'$.workKey'))=?
+                        OR JSON_UNQUOTE(JSON_EXTRACT(payload,'$.itemId'))=?)
+                LIMIT 1
+                """, (r,n) -> workKey.equals(r.getString(1)) && itemId.equals(r.getString(2)), space, workKey, itemId);
+        check(rows.isEmpty() || (!create && rows.get(0)), "作品和个人资料标识不匹配，请核对原交付", 409);
+    }
+
+    void unused(String space, String kind, String key) {
+        check(db.queryForObject("SELECT COUNT(*) FROM kb_personal_record WHERE space_id=? AND kind IN (?,?) AND record_id=?",
+                Long.class,space,kind,"_"+kind,key)==0,"标识已被使用",409);
+    }
+
     void save(String space,Row row,long version,long seq) {
         if(version==0) {
-            check(db.queryForObject("SELECT COUNT(*) FROM kb_personal_record WHERE space_id=? AND kind IN (?,?) AND record_id=?",
-                    Long.class,space,row.kind(),"_"+row.kind(),row.key())==0,"标识已被使用",409);
+            unused(space,row.kind(),row.key());
             db.update("INSERT INTO kb_personal_record(space_id,kind,record_id,row_version,changed_seq,payload) VALUES(?,?,?,?,?,?)",
                     space,row.kind(),row.key(),1,seq,payload(row));
         } else {

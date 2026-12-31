@@ -20,7 +20,7 @@ public final class LibraryModels {
     public record ShelfNode(String id, String name) {}
     public record ShelfRow(String id, String title, String resourceType, String currentVersionId,
                            int currentVersionNo, List<ShelfNode> path, boolean full, boolean pure,
-                           boolean available, String reason, List<String> versionIds) {}
+                           boolean available, String reason, List<String> versionIds, long updatedAt) {}
     public record ShelfFolder(String id, String name, long count) {}
     public record ShelfType(String code, String label, long count) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -185,6 +185,9 @@ public final class LibraryModels {
         public Boolean favorite;
         public String updatedAt;
         public String trashedAt;
+        public String deliveryId;
+        public String resultId;
+        public String status;
         public String uploadId;
         public Integer partSize;
         public List<Integer> receivedParts;
@@ -224,9 +227,14 @@ public final class LibraryModels {
         @Override String kind() { return "item"; }
     }
     public record Slot(String slot, String blobId, String memberId, String sha256, String size, Integer pages,
-                       String mimeType, String itemId, String editionId) {
+                       String mimeType, String itemId, String editionId,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) String fileName) {
+        public Slot(String slot, String blobId, String memberId, String sha256, String size, Integer pages,
+                    String mimeType, String itemId, String editionId) {
+            this(slot, blobId, memberId, sha256, size, pages, mimeType, itemId, editionId, null);
+        }
         Slot as(String role,String item,String edition) {
-            return new Slot(role,blobId,memberId,sha256,size,pages,mimeType,item,edition);
+            return new Slot(role,blobId,memberId,sha256,size,pages,mimeType,item,edition,fileName);
         }
     }
     public static final class AnswerSet extends Row {
