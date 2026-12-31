@@ -3,7 +3,12 @@ package com.ruoyi.knowledge.personallibrary;
 import static com.ruoyi.knowledge.personallibrary.LibraryData.check;
 import static com.ruoyi.knowledge.personallibrary.LibraryData.id;
 import static com.ruoyi.knowledge.personallibrary.LibraryData.oneOf;
-import com.ruoyi.knowledge.personallibrary.LibraryModels.*;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.NewEdition;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.NewItem;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Slot;
+import com.ruoyi.knowledge.personallibrary.LibraryModels.Write;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,7 +37,7 @@ public final class PersonalBundles {
         var analysis=verify(blobs,t,b,"ANSWER_INLINE",b.analysis);
         check(!main.sha256().equals(answer.sha256()) && !main.sha256().equals(analysis.sha256()),
                 "不能把题面作为答案或解析",400);
-        var files=List.of(main,answer,analysis);
+        var files=new ArrayList<>(List.of(main,answer,analysis));
         if (!"REPAIR".equals(mode)) {
             check(b.baseSetId==null,"新题面不能带入旧配套",409);
         }
@@ -62,6 +67,9 @@ public final class PersonalBundles {
                 check(base.files.stream().allMatch(s -> b.editionId.equals(s.editionId())
                     && b.itemId.equals(s.itemId()) || PersonalCompanions.generated(t.space,base,s)),
                     "请先核对人工关联的配套",409);
+                // A pre-inbox client does not know about extra delivery attachments.
+                files.set(0,old);
+                base.files.stream().filter(f -> f.slot().startsWith("ATTACHMENT_")).forEach(files::add);
                 if (base.files.equals(files)) { return Receipt.of(base); }
             }
         }

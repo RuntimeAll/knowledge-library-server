@@ -1,6 +1,7 @@
 package com.ruoyi.web.controller.knowledge;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.knowledge.personallibrary.InboxModels;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Bootstrap;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.BootstrapResult;
 import com.ruoyi.knowledge.personallibrary.LibraryModels.Changes;
@@ -53,9 +54,10 @@ public class PersonalLibraryController {
         return AjaxResult.success(service.bootstrap(body));
     }
     @GetMapping("/manifest")
-    @CoreApi(value="personalLibrary.manifest",response=Snapshot.class,published=false,queryFields={"spaceId","deviceId"})
-    public AjaxResult manifest(@RequestParam String spaceId,@RequestParam(required=false) String deviceId){
-        return AjaxResult.success(service.manifest(spaceId,deviceId));
+    @CoreApi(value="personalLibrary.manifest",response=Snapshot.class,published=false,queryFields={"spaceId","deviceId","inboxProtocol"})
+    public AjaxResult manifest(@RequestParam String spaceId,@RequestParam(required=false) String deviceId,
+                               @RequestParam(defaultValue="0") int inboxProtocol){
+        return AjaxResult.success(service.manifest(spaceId, deviceId, false, inboxProtocol));
     }
     @GetMapping("/changes")
     @CoreApi(value="personalLibrary.changes",response=Changes.class,published=false,queryFields={"spaceId","after"})
@@ -63,8 +65,39 @@ public class PersonalLibraryController {
         return AjaxResult.success(service.changes(spaceId,after));
     }
     @GetMapping("/trash")
-    @CoreApi(value="personalLibrary.trash",response=Snapshot.class,published=false)
-    public AjaxResult trash(){return AjaxResult.success(service.manifest(null,true));}
+    @CoreApi(value="personalLibrary.trash",response=Snapshot.class,published=false,queryFields={"inboxProtocol"})
+    public AjaxResult trash(@RequestParam(defaultValue="0") int inboxProtocol) {
+        return AjaxResult.success(service.manifest(null, null, true, inboxProtocol));
+    }
+
+    @GetMapping("/inbox")
+    @CoreApi(value="personalLibrary.inbox",response=InboxModels.Page.class,published=false,
+            queryFields={"spaceId","pageNum","pageSize","status","resultId"})
+    public AjaxResult inbox(@RequestParam String spaceId, @RequestParam(defaultValue="1") int pageNum,
+                            @RequestParam(defaultValue="50") int pageSize,
+                            @RequestParam(required=false) String status, @RequestParam(required=false) String resultId) {
+        return AjaxResult.success(service.inbox(spaceId, pageNum, pageSize, status, resultId));
+    }
+
+    @PostMapping("/inbox")
+    @CoreApi(value="personalLibrary.deliver",response=Receipt.class,published=false)
+    public AjaxResult deliver(@RequestBody InboxModels.Delivery body) {
+        return AjaxResult.success(service.transact("inbox", null, body));
+    }
+
+    @PostMapping("/inbox/{deliveryId}/actions")
+    @CoreApi(value="personalLibrary.inboxAction",response=Receipt.class,published=false)
+    public AjaxResult inboxAction(@PathVariable String deliveryId, @RequestBody InboxModels.Action body) {
+        return AjaxResult.success(service.transact("inbox/actions", deliveryId, body));
+    }
+
+    @GetMapping("/inbox/{deliveryId}/files/{slot}")
+    @CoreApi(value="personalLibrary.inboxFile",response=byte[].class,shape=CoreApi.Shape.BINARY,
+            mediaType="application/octet-stream",published=false,queryFields={"spaceId"})
+    public void inboxFile(@PathVariable String deliveryId, @PathVariable String slot, @RequestParam String spaceId,
+                          HttpServletResponse response) throws IOException {
+        stream(service.inboxFile(spaceId, deliveryId, slot), response);
+    }
     @GetMapping("/usage")
     @CoreApi(value="personalLibrary.usage",response=Usage.class,published=false)
     public AjaxResult usage(){return AjaxResult.success(service.usage());}
