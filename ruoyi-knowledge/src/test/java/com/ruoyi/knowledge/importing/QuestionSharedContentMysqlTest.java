@@ -306,14 +306,26 @@ class QuestionSharedContentMysqlTest {
         } finally {
             gate.leave();
         }
+        var secondAnalysis = "<p>以另一种方式再次解释。</p>";
+        var rejected = submitLifecycle(intake, "lifecycle:ready-update-rejected",
+                lifecycleUpdate(id, key, 4, secondAnalysis)).batch();
+        assertEquals("FAILED", rejected.getStatus());
+        assertTrue(rejected.getItems().get(0).getMessage().contains("正式题请使用同版审校修订"));
+        assertEquals("READY", questions.selectById(id).getStatus());
+        assertEquals(4L, questions.selectById(id).getRowVersion());
+        assertEquals(1, reviewMapper.draft(List.of(id), ACTOR));
+        assertEquals(5L, questions.selectById(id).getRowVersion());
         assertEquals("SUCCESS", submitLifecycle(intake, "lifecycle:second-official-revision",
-                lifecycleUpdate(id, key, 4, "<p>以另一种方式再次解释。</p>")).batch().getStatus());
+                lifecycleUpdate(id, key, 5, secondAnalysis)).batch().getStatus());
         var newRevision = autoItem(reviews, id, key);
+        assertEquals(6L, newRevision.rowVersion());
         var reusedEvidence = autoReview(reviews, "lifecycle:reused-evidence", newRevision, false);
         assertEquals("STALE_EVIDENCE", reusedEvidence.reasonCode(), reusedEvidence.toString());
         var fresh = new ReviewModels.AutoBatchItem(id, key, newRevision.rowVersion(), newRevision.contentRevisionId(),
                 newRevision.contentHash(), "d".repeat(64), "e".repeat(64));
-        assertEquals("6", autoReview(reviews, "lifecycle:second-official-auto", fresh, false).rowVersion());
+        var secondCommit = autoReview(reviews, "lifecycle:second-official-auto", fresh, false);
+        assertEquals("APPROVED", secondCommit.status(), secondCommit.toString());
+        assertEquals("7", secondCommit.rowVersion());
     }
 
     private void assertRevisedBeforeFirstApproval(QuestionIntakeService intake, KbReviewService reviews) {
@@ -1269,7 +1281,8 @@ class QuestionSharedContentMysqlTest {
                 "knowledge-kp-hierarchy.sql",
                 "knowledge-textbook-dictionaries.sql", "knowledge-kp-textbook-bindings.sql", "knowledge-catalog.sql",
                 "knowledge-prd108-v2-contracts.sql", "knowledge-question-v2-extensions-20261204.sql",
-                "knowledge-personal-question-20261205.sql", "knowledge-product-library-20261107.sql",
+                "knowledge-personal-question-20261205.sql", "knowledge-personal-question-intake-20261229.sql",
+                "knowledge-product-library-20261107.sql",
                 "knowledge-prd108-outline-coverage.sql", "knowledge-outline-verification-20261130.sql")) script(sql);
         jdbc.update("INSERT INTO kb_kp(id,name,subject) VALUES (11,'数量关系','MATH'),(12,'运算','MATH')");
         jdbc.update("INSERT INTO kb_outline(id,title,catalog_kind,subject,grade,status) VALUES"
