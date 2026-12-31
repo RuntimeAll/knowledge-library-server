@@ -81,8 +81,27 @@ class TaskCenterProductionAccessTest {
 
     @Test
     void withoutAcceptanceConfigurationExistingRegistryBehaviorIsUnchanged() {
+        catalog.configureWorkerOwner("formal-owner");
+        login(7, "formal-owner");
         assertTrue(practice().executionReady());
         assertEquals(ref, catalog.freeze(modernSpec()));
+    }
+
+    @Test
+    void withoutAcceptanceConfigurationAnonymousAndUnboundUsersCannotFreeze() {
+        clearLogin();
+        assertRegistryUnavailable();
+        login(7, "formal-owner");
+        assertRegistryUnavailable();
+        catalog.configureWorkerOwner("formal-owner");
+        login(8, "other-owner");
+        assertRegistryUnavailable();
+    }
+
+    private void assertRegistryUnavailable() {
+        assertFalse(practice().executionReady());
+        assertTrue(practice().executionCriteria().isEmpty());
+        assertEquals(409, assertThrows(ServiceException.class, () -> catalog.freeze(modernSpec())).getCode());
     }
 
     private TaskCenterModels.Skill practice() {

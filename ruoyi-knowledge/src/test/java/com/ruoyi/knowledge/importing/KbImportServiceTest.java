@@ -239,9 +239,15 @@ class KbImportServiceTest {
     void staleWorkerCannotWriteQuestionOrFailureReceipt() {
         KbImportBatch batch = prepareInterruptedBatch();
         IKbQuestionService questions = mock(IKbQuestionService.class);
-        KbImportItemWorker fenced = new KbImportItemWorker(questions, mock(IKbSourceService.class), mapper, new KbHtmlCodec());
-        assertThrows(ServiceException.class, () -> fenced.write(batch, 0, null));
-        assertThrows(ServiceException.class, () -> fenced.recordFailure(batch, new KbImportItem()));
+        KbHtmlCodec codec = new KbHtmlCodec();
+        KbImportItemWorker fenced = new KbImportItemWorker(questions, mock(IKbSourceService.class), mapper, codec);
+        HtmlQuestionDocument document = codec.readArticle(org.jsoup.Jsoup.parse(question("stale", "create")).selectFirst("article"));
+        ResolvedArticle article = new ResolvedArticle(document, codec.sanitize(document.stem()), null, null,
+                List.of(), document.fingerprint());
+        assertEquals(409, assertThrows(ServiceException.class, () -> fenced.write(batch, 0, article)).getCode());
+        assertEquals(409, assertThrows(ServiceException.class, () -> fenced.recordFailure(batch, new KbImportItem())).getCode());
+        verify(mapper, times(2)).lockOwnedBatch(1L, "old-token");
+        verify(mapper, never()).insertIdentity(any());
         verifyNoInteractions(questions);
         verify(mapper, never()).insertItem(any());
     }
