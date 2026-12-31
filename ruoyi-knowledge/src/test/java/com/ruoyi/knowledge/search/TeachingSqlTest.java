@@ -26,23 +26,35 @@ import static org.mockito.Mockito.when;
 
 @EnabledIfSystemProperty(named="kb.teaching.fixture",matches="isolated-no229")
 class TeachingSqlTest {
-    private static final String URL="jdbc:mysql://127.0.0.1:23308/kb_development?autoReconnect=false&allowMultiQueries=false&connectTimeout=3000&socketTimeout=10000";
+    private static final String URL="jdbc:mysql://127.0.0.1:23308/%s?autoReconnect=false&allowMultiQueries=false&connectTimeout=3000&socketTimeout=10000";
 
     @Test void flow() throws Exception {
         var input=new DataInputStream(System.in);
         assertEquals(229_023_308,input.readInt());
         String uuid=read(input);
-        try (var conn=DriverManager.getConnection(URL,"kb_developer",read(input))) {
+        String marker=System.getenv("KB_TEACHING_TEST_MARKER");
+        assertTrue(marker!=null && marker.matches("[0-9a-f]{32}"), "Require a disposable teaching schema");
+        String schema="kb_teaching_"+marker;
+        try (var conn=DriverManager.getConnection(URL.formatted(schema),"kb_teaching_fixture",read(input))) {
             var ds=new SingleConnectionDataSource(conn,true);
             var jdbc=new JdbcTemplate(ds);
             jdbc.setQueryTimeout(3);
             assertEquals(Boolean.TRUE,jdbc.queryForObject("""
-                SELECT DATABASE()='kb_development' AND @@port=23308 AND @@server_uuid=?
-                AND SUBSTRING_INDEX(CURRENT_USER(),'@',1)='kb_developer'
-                """,Boolean.class,uuid));
+                SELECT DATABASE()=? AND @@port=23308 AND @@server_uuid=?
+                AND CURRENT_USER()='kb_teaching_fixture@127.0.0.1'
+                """,Boolean.class,schema,uuid));
+            assertEquals(marker,jdbc.queryForObject("SELECT run_id FROM test_teaching_run",String.class));
+            // MySQL cannot reopen a temporary table in the self-correlated method revision query.
+            // Keep both sides of the method FK on empty transactional tables in this disposable schema.
+            assertEquals(2,jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
+                AND table_name IN ('kb_method','kb_method_revision') AND table_type='BASE TABLE' AND engine='InnoDB'
+                """,Integer.class));
+            assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM kb_method",Integer.class));
+            assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM kb_method_revision",Integer.class));
             jdbc.execute("CREATE TEMPORARY TABLE kb_question(id BIGINT PRIMARY KEY,row_version BIGINT) ENGINE=InnoDB");
-            jdbc.execute("CREATE TEMPORARY TABLE kb_kp(id BIGINT PRIMARY KEY,subject VARCHAR(40),name VARCHAR(40)) ENGINE=InnoDB");
-            for (String name:List.of("kb_kp_alias","kb_method","kb_method_revision","kb_method_alias","kb_question_part_kp")) {
+            jdbc.execute("CREATE TEMPORARY TABLE kb_kp(id BIGINT PRIMARY KEY,subject VARCHAR(40),name VARCHAR(40),row_version BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+            for (String name:List.of("kb_kp_alias","kb_method_alias","kb_question_part_kp")) {
                 try (var stmt=conn.createStatement();var rs=stmt.executeQuery("SHOW CREATE TABLE "+name)) {
                     assertTrue(rs.next());
                     String definition=rs.getString(2).replaceFirst("^CREATE TABLE ","CREATE TEMPORARY TABLE ")
@@ -53,7 +65,7 @@ class TeachingSqlTest {
                     jdbc.execute(definition);
                 }
             }
-            for (String table:List.of("kb_kp_alias","kb_method","kb_method_revision","kb_method_alias","kb_question_part_kp","kb_question","kb_kp")) {
+            for (String table:List.of("kb_kp_alias","kb_method_alias","kb_question_part_kp","kb_question","kb_kp")) {
                 try (var stmt=conn.createStatement();var rs=stmt.executeQuery("SHOW CREATE TABLE "+table)) {
                     assertTrue(rs.next() && rs.getString(2).startsWith("CREATE TEMPORARY TABLE "));
                 }
@@ -70,6 +82,7 @@ class TeachingSqlTest {
                         signals.stream().map(s->((SearchIndex.Changed)s).kind()).toList());
             });
             assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM kb_method",Integer.class));
+            assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM kb_method_revision",Integer.class));
         }
     }
 
