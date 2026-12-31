@@ -148,8 +148,28 @@ final class PersonalBlobs {
     void syncEdition(String space,LibraryModels.Edition e) {
         PersonalExpiryRepository.detach(db,space,e.editionId,false);
         for(var f:e.files) {
-            if(f.blobId()!=null) { reference(space,f.blobId(),"edition",e.editionId,"PDF"); }
+            if(f.blobId()!=null) { reference(space,f.blobId(),"edition",e.editionId,purpose(f)); }
         }
+    }
+
+    static String purpose(LibraryModels.Slot file) {
+        return file.mimeType() == null || "application/pdf".equalsIgnoreCase(file.mimeType()) ? "PDF" : "ASSET";
+    }
+
+    void releaseDelivery(String space, String deliveryId) {
+        // The edition acquired the files in this same transaction. No second quota charge.
+        db.update("DELETE FROM kb_personal_ref WHERE space_id=? AND kind='inbox' AND record_id=?",space,deliveryId);
+    }
+
+    PersonalLibraryService.FileStream inbox(String space, String deliveryId, LibraryModels.Slot slot) {
+        // Inbox-only references do not grant access through the legacy /files endpoint.
+        check(db.queryForObject("""
+                SELECT COUNT(*) FROM kb_personal_ref WHERE space_id=? AND kind='inbox'
+                    AND record_id=? AND upload_id=?
+                """, Long.class, space, deliveryId, slot.blobId()) == 1, "收件文件不可用", 404);
+        var file = require(space, slot.blobId(), purpose(slot));
+        check(file.hash().equals(slot.sha256()), "收件文件已变化", 409);
+        return stream(space, file);
     }
 
     // Under the owner lock, charge a cleared object before deduplication or direct blob reuse.
@@ -197,7 +217,11 @@ final class PersonalBlobs {
     PersonalLibraryService.FileStream download(String space,String id) {
         Upload file=get(space,id);
         check(file.ready() && activeReference(space,id),"找不到已关联的私人文件",404);
-        var pieces=parts(space,id);
+        return stream(space, file);
+    }
+
+    private PersonalLibraryService.FileStream stream(String space, Upload file) {
+        var pieces=parts(space,file.id());
         return new PersonalLibraryService.FileStream(file.mime(),file.size(),file.hash(),
                 out->{for(var p:pieces) { out.write(load(file,p)); }});
     }

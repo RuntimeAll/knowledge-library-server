@@ -234,6 +234,10 @@ class CoreApiExportTest {
         var personalLibraryRoutes = Set.of(
                 "POST /knowledge/personal-library/bootstrap",
                 "POST /knowledge/personal-library/bundles",
+                "GET /knowledge/personal-library/inbox",
+                "POST /knowledge/personal-library/inbox",
+                "GET /knowledge/personal-library/inbox/{deliveryId}/files/{slot}",
+                "POST /knowledge/personal-library/inbox/{deliveryId}/actions",
                 "GET /knowledge/personal-library/retention",
                 "POST /knowledge/personal-library/retention",
                 "GET /knowledge/personal-library/manifest",
@@ -670,6 +674,49 @@ class CoreApiExportTest {
                 new com.ruoyi.knowledge.personallibrary.LibraryModels.ShelfPage(java.util.List.of(), 0, 1, 100));
         mvc.perform(get(route).header("Authorization", "Bearer isolated"))
                 .andExpect(jsonPath("$.code").value(200)).andExpect(jsonPath("$.data.rows").isArray());
+    }
+
+    @Test
+    void authenticatedInboxSupportsListDeliveryActionAndBinaryDownload() throws Exception {
+        String base = "/knowledge/personal-library/inbox";
+        String auth = "Bearer isolated";
+        mvc.perform(get(base + "?spaceId=s")).andExpect(jsonPath("$.code").value(401));
+        authenticate(Set.of("knowledge:source:query"));
+        mvc.perform(post(base).contentType("application/json").content("{}").header("Authorization", auth))
+                .andExpect(jsonPath("$.code").value(403));
+        mvc.perform(get(base + "/entry/files/MAIN?spaceId=s").header("Authorization", auth))
+                .andExpect(jsonPath("$.code").value(403));
+        authenticate(Set.of("knowledge:question:list"));
+        var service = context.getBean(com.ruoyi.knowledge.personallibrary.PersonalLibraryService.class);
+        var result = new com.ruoyi.knowledge.personallibrary.LibraryModels.Receipt();
+        result.deliveryId = "entry";
+        result.status = "PENDING";
+        when(service.transact(eq("inbox"), isNull(), argThat(r ->
+                r instanceof com.ruoyi.knowledge.personallibrary.InboxModels.Delivery d
+                        && "r1".equals(d.resultId) && "b1".equals(d.main.blobId())))).thenReturn(result);
+        mvc.perform(post(base).contentType("application/json").content("""
+                {"spaceId":"s","resultId":"r1","main":{"blobId":"b1"}}
+                """).header("Authorization", auth)).andExpect(jsonPath("$.data.deliveryId").value("entry"));
+        when(service.inbox("s",1,50,null,"r1")).thenReturn(
+                new com.ruoyi.knowledge.personallibrary.InboxModels.Page("s", List.of(), 0, 1, 50));
+        mvc.perform(get(base + "?spaceId=s&resultId=r1").header("Authorization", auth))
+                .andExpect(jsonPath("$.data.pageSize").value(50)).andExpect(jsonPath("$.data.spaceId").value("s"));
+        when(service.inboxFile("s","entry","MAIN")).thenReturn(
+                new com.ruoyi.knowledge.personallibrary.PersonalLibraryService.FileStream(
+                        "text/html",3,"hash",stream -> stream.write(new byte[]{1,2,3})));
+        mvc.perform(get(base + "/entry/files/MAIN?spaceId=s").header("Authorization", auth))
+                .andExpect(header().string("Cache-Control","private, no-store"))
+                .andExpect(header().string("X-Content-SHA256","hash"))
+                .andExpect(header().string("Content-Disposition","attachment"))
+                .andExpect(content().contentType("application/octet-stream")).andExpect(content().bytes(new byte[]{1,2,3}));
+        result.status = "SAVED";
+        when(service.transact(eq("inbox/actions"), eq("entry"), argThat(r ->
+                r instanceof com.ruoyi.knowledge.personallibrary.InboxModels.Action a
+                        && "SAVE".equals(a.action) && "9".equals(a.baseRowVersion)))).thenReturn(result);
+        mvc.perform(post(base + "/entry/actions").contentType("application/json").content("""
+                {"spaceId":"s","action":"SAVE","baseRowVersion":"9"}
+                """).header("Authorization", auth)).andExpect(jsonPath("$.data.status").value("SAVED"));
+        reset(tokens, service);
     }
 
     @Test

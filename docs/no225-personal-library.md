@@ -22,11 +22,32 @@
 | GET `/trash` | 返回本人回收目录、文件和手稿。 | 无 | Snapshot |
 | GET `/usage` | 按空间内完成上传的字节计量，引用重用不重复计。 | 无 | usedBytes, quotaBytes?, trashBytes |
 
+## 本人收件箱
+
+PRD-115-31、32、33 共用已有个人空间。新增内部接口与已有个人资料使用相同的登录权限、空间归属和 JSON 包装。所有收件记录在 kb_personal_record 的 inbox 种类内保存。文件继续使用已有私有分段和 kb_personal_ref。没有新增表，也不迁移历史个人资料。
+
+| 方法与相对路径 | 输入 | 返回 |
+|---|---|---|
+| POST `/inbox` | 公共写字段、workKey、taskId、resultId、channel、channelReceipt?、sourceVersion、suggestedPath?、mode、itemId、editionId、title、typeCode、baseEditionId?、baseSetId?、main、answer?、analysis?、attachments? | Receipt，含 deliveryId、resultId、status、rowVersion、itemId、editionId、answerSetId? |
+| GET `/inbox` | spaceId，status?，resultId?，pageNum 默认 1，pageSize 默认 50、上限 100 | spaceId、rows、total、pageNum、pageSize。按变更序倒排，缺省返回全部状态 |
+| POST `/inbox/{deliveryId}/actions` | 公共写字段、action、baseRowVersion、folderId? | Receipt，另含实际保存目录 folderId，根目录时省略 |
+| GET `/inbox/{deliveryId}/files/{slot}` | spaceId、交付号、部件 | 本人私有文件流及 X-Content-SHA256，禁止缓存，主动内容以附件下载 |
+
+同一空间用稳定业务结果号 resultId 去重。workKey 对应固定 itemId，文件名、标题和摘要均不用于猜测作品。channel 取 CODEX 或 FEISHU，渠道转发须沿用原 resultId、作品、版本、目标、文件身份，使用新的 opId。重复投递只追记来源 channels 和 origins，同一结果对应异件返回 409。收件操作重放时返回当前状态。网络中断时可按 resultId 对账，未确认请求保留原字段和原操作号重试。
+
+上传沿用本人 uploads。每个部件传 blobId、sha256、fileName?，须已完成封存，PDF 使用 PDF 用途，其他文件使用 ASSET。标题、作品号、任务号和结果号最多 256 字符，来源版本最多 128 字符，建议路径和渠道回执最多 512 字符。文件名不得带目录。main 为 MAIN，答案为 ANSWER_ONLY，解析为 ANSWER_INLINE，最多 16 个附加文件按 ATTACHMENT_1 起编号。仅 PDF 题面可附答案和解析。收件行的 files 提供 slot、blobId、sha256、size、mimeType、fileName。文件已关联时沿用原对象，不重复计量。
+
+CREATE 使用新 itemId、editionId。APPEND 指向原 itemId 与 baseEditionId，另给新 editionId。REPAIR 明确传 baseSetId（首次为 null），editionId 与 baseEditionId 一致，提交原题面和要更新的答案或解析。已有配套的更新绑定先前的 answerSetId。本人既有 IPAD、WEB 和已加入的书架 PDF 也可修订私人配套。已授权的公共主件仅传 sha256，blobId 为空，沿用原 memberId，投递、下载、采纳时重验书架权限。仅 CODEX 私件支持新增正文版本。待收阶段预留配套号，允许将后续交付关联到尚未采纳的前版。前版尚未保存、目标已回收、已换版或旧配套已变化时，不采纳更新，保留待收记录。仅替换指定部件，保留其他附件和原手稿。源版本 sourceVersion 与归档后的 versionLabel 分开。
+
+READ 只标记已读。IGNORE 将 PENDING 收起至 IGNORED，RESTORE 将 IGNORED 找回到 PENDING。SAVE 只采纳 PENDING，首次选择 folderId，空值表示根目录。更新只追加版次或修订对应配套，不能指定新目录。已保存后再点保存，返回首次去向。待收或忽略不触发历史版本清理，文件由收件引用保护。采纳在同一所有者事务内转接到版次并释放收件引用。保存后的旧收件下载链接须重新核对本人资料、版次、部件与当前摘要，回收或已替换后不提供原文。未归档笔迹由客户端本机暂存，保存成功后再走既有草稿同步。
+
+GET `/manifest` 与 `/trash` 传 inboxProtocol=1 可见已保存的 FILE 和附件。缺省不投影这些新增格式，旧客户端不会见到待收、忽略项。已保存 PDF 保持原个人版次协议。GET `/shelf` 增加 updatedAt，供公共空间按原作品更新时间排序。
+
 ## 目录与文件
 
 目录动作包括 folder.create、folder.generate、folder.rename、folder.move、folder.trash、folder.restore。生成目录传已确认教材 outlineId，可传 parentId。默认学科、册次及大纲节点，资料类型仅作标签。文件使用 item.update、item.trash、item.restore，手稿可执行 draft.trash、draft.restore。修改与回收动作需传对应 ID 和 baseRowVersion。keepContents=true 时只回收当前目录并提升其直接内容，默认连同内容回收。恢复须从同批回收根节点发起。
 
-文件 source 取 WEB 或 IPAD，私人 PDF 另支持 CODEX。format 为 PDF 时必须提供独立 editionId 和已上传的 PDF blobId。纯 NOTE 不设置这两个值。typeCode 支持讲义、练习、试卷、笔记、其他。移动目录或文件时传 parentId 或 folderId，显式 null 表示根目录。收藏与续写指针为 favorite、lastDraftId。书架通过 from-product 按授权成员引用，同一成品同一版次不重复加入。当前版本范围为 PDF 与原生笔记。
+文件 source 取 WEB 或 IPAD，私人 PDF 另支持 CODEX。format 为 PDF 时必须提供独立 editionId 和已上传的 PDF blobId。纯 NOTE 不设置这两个值。typeCode 支持讲义、练习、试卷、笔记、其他。移动目录或文件时传 parentId 或 folderId，显式 null 表示根目录。收藏与续写指针为 favorite、lastDraftId。书架通过 from-product 按授权成员引用，同一成品同一版次不重复加入。旧协议支持 PDF 与原生笔记。启用收件协议后可读取已保存的 FILE 文件。
 
 | 方法与相对路径 | 用途 | 请求 | 返回 |
 |---|---|---|---|

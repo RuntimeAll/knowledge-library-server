@@ -165,7 +165,7 @@ final class PersonalShelf {
         }
         String reason = available ? null : "当前版 PDF 不可用或无下载权限";
         var row = new ShelfRow(w.id(), w.title(), type, w.currentVersionId(), w.currentVersionNo(), path,
-                full, pure, reason == null, reason, versions.stream().map(Version::id).toList());
+                full, pure, reason == null, reason, versions.stream().map(Version::id).toList(), w.updatedAt());
         return new Selection(row, versions);
     }
 }

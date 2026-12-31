@@ -43,7 +43,7 @@ final class PersonalEditions {
     }
     private PersonalLibraryService.FileStream fetch(LibraryTransaction t,Edition e,Slot file){
         if(file.blobId()!=null){
-            blobs.require(t.space,file.blobId(),"PDF");
+            blobs.require(t.space,file.blobId(),PersonalBlobs.purpose(file));
             return blobs.download(t.space,file.blobId());
         }
         return sources.download(e,file);
@@ -64,8 +64,11 @@ final class PersonalEditions {
         return fetch(t,e,file);
     }
     static void saveAnswers(LibraryTransaction t,Edition e,List<Slot> files) {
+        saveAnswers(t, e, files, uuid());
+    }
+    static void saveAnswers(LibraryTransaction t, Edition e, List<Slot> files, String setId) {
         AnswerSet set=new AnswerSet();
-        set.answerSetId=uuid();set.editionId=e.editionId;set.previousSetId=e.answerSetId;set.files=List.copyOf(files);
+        set.answerSetId=id(setId);set.editionId=e.editionId;set.previousSetId=e.answerSetId;set.files=List.copyOf(files);
         t.save(set);e.answerSetId=set.answerSetId;e.files=set.files;
     }
     // One personal PDF, one immutable base, one slot. The owner lock also covers publishing the set.
@@ -96,11 +99,13 @@ final class PersonalEditions {
     }
 
     Receipt assign(LibraryTransaction t,String edition,SetAnswers r){
-        var e=t.edition(edition);t.item(e.itemId);
+        var e=t.edition(edition);
+        check(!"FILE".equals(t.item(e.itemId).format), "该文件不支持 PDF 配套", 400);
         check(!"RECYCLED".equals(e.retentionState),"请先恢复本版资料",409);
         check(r.setPresent && Objects.equals(r.baseSetId,e.answerSetId),"答案配置已更新，请刷新后重试",409);
         check(r.answers!=null && r.answers.size()<=2,"请指定配套文件",400);
         var files=new ArrayList<Slot>();files.add(main(e).as("MAIN",e.itemId,e.editionId));
+        e.files.stream().filter(s -> s.slot().startsWith("ATTACHMENT_")).forEach(files::add);
         var seen=new HashSet<String>();
         for(var answer:r.answers){
             check(answer!=null,"缺少答案引用",400);
@@ -115,6 +120,7 @@ final class PersonalEditions {
             }
             Edition target=resolve(t,answer.itemId(),answer.editionId());
             Slot selected=main(target);
+            check("application/pdf".equalsIgnoreCase(selected.mimeType()), "请选择 PDF 配套", 400);
             fetch(t,target,selected);
             files.add(selected.as(slot,target.itemId,target.editionId));
         }

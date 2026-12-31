@@ -64,7 +64,26 @@ public class PersonalLibraryService {
     @Transactional(readOnly=true)
     public Snapshot manifest(String expected,String device){
         var t=space(expected,false);
-        return PersonalCompanions.project(t,t.snapshot(false,device));
+        return PersonalInbox.project(PersonalCompanions.project(t,t.snapshot(false,device)), 0);
+    }
+
+    @Transactional(readOnly=true)
+    public Snapshot manifest(String expected, String device, boolean trash, int inboxProtocol) {
+        var t = space(expected, false);
+        var data = t.snapshot(trash, device);
+        return PersonalInbox.project(trash ? data : PersonalCompanions.project(t, data), inboxProtocol);
+    }
+
+    @Transactional(readOnly=true)
+    public InboxModels.Page inbox(String expected, int page, int size, String status, String resultId) {
+        var t = space(id(expected), false);
+        return db.inbox(t.space, page, size, status, resultId);
+    }
+
+    @Transactional(readOnly=true)
+    public FileStream inboxFile(String expected, String deliveryId, String slot) {
+        var t = space(id(expected), false);
+        return PersonalInbox.file(t, editions, blobs, deliveryId, id(slot));
     }
     @Transactional(readOnly=true)
     public PersonalRetention.Report retention(String expected,String item){
@@ -74,7 +93,7 @@ public class PersonalLibraryService {
     public Snapshot manifest(String expected,boolean trash){
         var t=space(expected,false);
         var data=t.snapshot(trash);
-        return trash?data:PersonalCompanions.project(t,data);
+        return PersonalInbox.project(trash ? data : PersonalCompanions.project(t, data), 0);
     }
     @Transactional(readOnly=true)
     public Changes changes(String expected,String after){
@@ -154,6 +173,8 @@ public class PersonalLibraryService {
                     Operation r=(Operation)request;
                     yield "folder.generate".equals(r.action)?sources.generate(t,r):t.operation(r);
                 }
+                case "inbox" -> PersonalInbox.deliver(t, editions, blobs, (InboxModels.Delivery) request);
+                case "inbox/actions" -> PersonalInbox.action(t, editions, blobs, target, (InboxModels.Action) request);
                 case "bundles" -> PersonalBundles.publish(editions,blobs,t,(PersonalBundles.Bundle)request);
                 case "items" -> editions.create(t,(NewItem)request);
                 case "items/editions" -> editions.append(t,target,(NewEdition)request);
@@ -167,7 +188,7 @@ public class PersonalLibraryService {
                 case "retention" -> PersonalRetention.process(t,(PersonalRetention.Request) request);
                 default -> throw new ServiceException("未定义的操作",400);
             };
-            if(!"uploads".equals(path) && !"retention".equals(path) &&
+            if(result.deliveryId == null && !"uploads".equals(path) && !"retention".equals(path) &&
                     (first!=t.seq || request instanceof NewDraft)) {
                 PersonalRetention.afterWrite(t,request,target);
             }
@@ -179,6 +200,12 @@ public class PersonalLibraryService {
             result=blobs.begin(t.space,(Upload)request);
             result.opId=op;result.seq=""+t.seq;result.spaceId=t.space;
             db.replaceRetiredUpload(result,hash);
+        } else if (result.deliveryId != null) {
+            // Reply with the authoritative disposition even when a second device acted after a lost reply.
+            result = db.row(t.space, "inbox", result.deliveryId, InboxModels.Entry.class, true).receipt();
+            result.opId = op;
+            result.spaceId = t.space;
+            result.seq = Long.toString(t.seq);
         } else if (result.editionId!=null && !"retention".equals(path)) {
             // Historical idempotency receipts must never resurrect an expired base.
             t.edition(result.editionId);
@@ -188,6 +215,7 @@ public class PersonalLibraryService {
     }
     private Receipt createDraft(LibraryTransaction t,NewDraft r){
         var item=t.item(r.itemId);
+        check(!"FILE".equals(item.format), "该文件不支持 PDF 手稿", 400);
         if(r.editionId==null) { check("NOTE".equals(item.format),"缺少版次",400); }
         else { check(r.itemId.equals(t.edition(r.editionId).itemId),"版次不属于该资料",409); }
         boolean primary=Boolean.TRUE.equals(r.isPrimary);

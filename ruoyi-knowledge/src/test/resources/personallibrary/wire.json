@@ -1,0 +1,39 @@
+{
+  "spaceId": "space-test-85",
+  "opId": "cx-a45e7c95987d90c694ceed0dbb4f11fcb7ad1881b95c3dad2d2406521be9c7b8",
+  "deviceId": "codex-personal",
+  "workKey": "cx-00000000-0000-0000-0000-000000000085",
+  "taskId": "NO.085",
+  "resultId": "cx-5c3cbd4a454753163903526b267b8f08a9b0a7af7fe06408ff8f58eb2d4737fa",
+  "channel": "CODEX",
+  "sourceVersion": "V1",
+  "mode": "CREATE",
+  "itemId": "cx-00000000-0000-0000-0000-000000000085",
+  "editionId": "cx-00000000-0000-0000-0000-000000000085-v1",
+  "baseEditionId": null,
+  "baseSetId": null,
+  "title": "离线测试",
+  "typeCode": "练习",
+  "main": {
+    "blobId": "b-1572c03216ceab966e8097ff",
+    "sha256": "1572c03216ceab966e8097ff2a00009d70ada655ed5d3bd4397cabf5c9e95c32",
+    "fileName": "练习.pdf"
+  },
+  "answer": {
+    "blobId": "b-af1781d342b6facff72c1719",
+    "sha256": "af1781d342b6facff72c17191da68e27b46f57245ca95594d4c6ed78d60cef93",
+    "fileName": "answer.pdf"
+  },
+  "analysis": {
+    "blobId": "b-3e27fc1e6d793aef85fa2e7b",
+    "sha256": "3e27fc1e6d793aef85fa2e7b60bd98c54cd35a20dcf8c3abb6ec80b91655b3a8",
+    "fileName": "analysis.pdf"
+  },
+  "attachments": [
+    {
+      "blobId": "b-9f86d081884c7d659a2feaa0",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "fileName": "notes.txt"
+    }
+  ]
+}
